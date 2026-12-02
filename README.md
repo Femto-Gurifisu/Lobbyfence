@@ -115,6 +115,7 @@ runs on these routers:
 | Router | Firmware | Lag simulator |
 |---|---|---|
 | ASUS RT-AX88U (Wi-Fi 6) | Asuswrt-Merlin | netem works |
+| ASUS TUF-AX5400 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | netem works |
 | ASUS GT-AXE16000 (Wi-Fi 6E) | Asuswrt-Merlin | netem works |
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
 | GL.iNet GL-MT6000 (Flint 2) | OpenWrt | netem works |
