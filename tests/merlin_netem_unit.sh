@@ -90,7 +90,13 @@ for d in "$REPO"/asuswrt-merlin/netem/*-[0-9]*; do
 	run M 'echo 4.19.999 > kver' 'echo "ko=$(merlin_netem_ko)"' "$mdl"
 	grep -qx "ko=" "$W/out.M" || no "$mdl on another kernel: $(cat "$W/out.M")"
 done
-[ "$n" = 18 ] && ok "18 models carry a module with its kernel's options, none is used on another kernel version" || no "module folders: $n"
+[ "$n" = 19 ] && ok "19 models carry a module with its kernel's options, none is used on another kernel version" || no "module folders: $n"
+# the TUF-AX5400 (GNUton): its kernel tree and configuration are the RT-AX58U's, and so is the module
+cmp -s "$REPO/asuswrt-merlin/netem/tuf-ax5400-4.1.52/sch_netem.ko" "$REPO/asuswrt-merlin/netem/rt-ax58u-4.1.52/sch_netem.ko" \
+	&& cmp -s "$REPO/asuswrt-merlin/netem/tuf-ax5400-4.1.52/kernel-options.gz" "$REPO/asuswrt-merlin/netem/rt-ax58u-4.1.52/kernel-options.gz" \
+	&& [ "$(gunzip -c "$REPO/asuswrt-merlin/netem/tuf-ax5400-4.1.52/kernel-config.gz" | grep -E '^(CONFIG_|# CONFIG_)' | sort | cksum)" = \
+		"$(gunzip -c "$REPO/asuswrt-merlin/netem/rt-ax58u-4.1.52/kernel-config.gz" | grep -E '^(CONFIG_|# CONFIG_)' | sort | cksum)" ] \
+	&& ok "TUF-AX5400: the RT-AX58U module and options list, its own configuration the same option for option" || no "TUF-AX5400 module folder"
 run M ':' 'echo "ko=$(merlin_netem_ko)"' 'ZENWIFI_PRO_XT12' 'XT12'
 grep -qx "ko=$W/home/netem/xt12-4.19.183/sch_netem.ko" "$W/out.M" && ok "found by odmpid when productid is another name" || no "odmpid: $(cat "$W/out.M")"
 run M ':' 'echo "ko=$(merlin_netem_ko)"' 'RT-AX56U'

@@ -84,4 +84,40 @@ s="$W/sk.none"
 	&& [ "$(cat "$s/run/skiplog.load")" = "no xt_SKIPLOG module in this firmware" ] && [ "$(cat "$s/offload")" = true ] \
 	&& ok "no module in the firmware: no SKIPLOG rules, diag says why, the page is told the flow cache wins (offload)" \
 	|| no "no module: prep=$(cat "$s/prep") load=$(cat "$s/run/skiplog.load" 2>/dev/null) offload=$(cat "$s/offload") $(cat "$s/err")"
+
+# answers over 128 KB - the list LobbyFence comes with is 180 KB, a debug report or a
+# zone's servers can be more. Merlin's printf is a program of its own (its BusyBox has no
+# builtin printf), and one argument over 128 KB stops it: the answer has to be streamed.
+# Run with Merlin's BusyBox as the shell (merlin_unit.sh <workdir> "<merlin-busybox> sh").
+b="$W/big"; mkdir -p "$b/d" "$b/run" "$b/home"
+awk 'BEGIN { print "lobbyfence-servers 1"; print "game cod Call of Duty"
+	for (i = 0; i < 4000; i++) printf "%d.%d.%d.%d 50.11 8.68 DE 1796165182\n", 20 + i % 200, i % 250, 7, i % 254 + 1 }' > "$b/big.out"
+: > "$b/big.err"
+cat > "$b/merlin.sh" <<EOT
+DATA="$b/d"; LF_RUN="$b/run"
+$(sed -n '/^jstr() {/,/^}/p; /^put() {/,/^}/p; /^answer() {/,/^}/p; /^answered() {/,/^}/p' "$HERE/../asuswrt-merlin/lobbyfence")
+now() { date +%s; }
+answer big 0 "$b/big.out" "$b/big.err"
+EOT
+$SH "$b/merlin.sh" 2> "$b/merlin.stderr"
+jlines() { python3 -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+print(len(d[sys.argv[2]].split("\n")))' "$@" 2>/dev/null; }
+[ "$(jlines "$b/d/res-big.json" stdout)" = 4002 ] && [ ! -s "$b/merlin.stderr" ] \
+	&& ok "an answer over 128 KB reaches the page whole (Merlin)" || no "Merlin big answer: $(wc -c < "$b/d/res-big.json" 2>/dev/null) bytes, $(head -c 200 "$b/merlin.stderr")"
+# the page's link on FreshTomato and DD-WRT: the same with its CGI
+cat > "$b/home/lobbyfence" <<EOT
+#!/bin/sh
+cat "$b/big.out"
+EOT
+chmod 755 "$b/home/lobbyfence"
+echo tok > "$b/token"
+sed 1d "$b/big.out" | sed 1d > "$b/run/game.servers"
+for q in "exec builtin-servers:stdout:4002" "read servers game:text:4000"; do
+	printf 'tok\n%s\n' "${q%%:*}" | LF_HOME="$b/home" LF_RUN="$b/run" LF_TOKEN_FILE="$b/token" $SH "$HERE/../freshtomato/www/lobbyfence.cgi" > "$b/cgi.json" 2> "$b/cgi.stderr"
+	k="${q#*:}"; n="${k#*:}"; k="${k%%:*}"
+	[ "$(jlines "$b/cgi.json" "$k")" = "$n" ] && [ ! -s "$b/cgi.stderr" ] \
+		&& ok "an answer over 128 KB reaches the page whole (FreshTomato / DD-WRT: ${q%%:*})" \
+		|| no "CGI big answer (${q%%:*}): $(wc -c < "$b/cgi.json") bytes, $(head -c 200 "$b/cgi.stderr")"
+done
 [ "$F" = 0 ] && echo "ALL MERLIN UNIT TESTS PASSED" || exit 1

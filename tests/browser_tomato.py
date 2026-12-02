@@ -196,7 +196,6 @@ def main():
         staged = (RUN / "staged.conf").read_text() if (RUN / "staged.conf").exists() else ""
         check("a good value is kept on the router", "option interval '30'" in staged, staged[:300])
         frame.locator("[data-zone=game] .lfs-zhead").click() if not frame.locator("[data-zone=game] textarea[data-opt=device]").is_visible() else None
-        dv = frame.locator("[data-zone=game] textarea[data-opt=device]")
         sel = frame.locator("[data-zone=game] [data-row=device] select")
         opts = sel.locator("option").all_inner_texts()
         check("device suggestions from the router; a host name with HTML is cleaned, never run", any("Console - 192.168.1.100" in o and "<" not in o for o in opts)

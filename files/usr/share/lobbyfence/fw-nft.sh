@@ -546,5 +546,5 @@ fw_debug() {
 	have "$TC" && { echo "traffic control (lag simulator):"; $TC qdisc show 2>&1 | head -n 40; }
 	echo "packages:"
 	if have apk; then apk list -I 2>/dev/null; elif have opkg; then opkg list-installed 2>/dev/null; fi | \
-		grep -E '^(lobbyfence|luci-app-lobbyfence|nftables|kmod-sched|kmod-nft|tc|conntrack|curl|firewall4)' | sed 's/^/  /'
+		grep -E '^(lobbyfence|luci-app-lobbyfence|nftables|kmod-sched|kmod-nft|kmod-netem|kmod-ifb|tc|conntrack|curl|firewall4)' | sed 's/^/  /'
 }

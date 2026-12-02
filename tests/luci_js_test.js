@@ -45,7 +45,7 @@ const stubs = {
 	rpc: { declare: () => () => Promise.resolve({}) }, poll: { add() {} },
 	network: { getHostHints: () => Promise.resolve(null) }
 };
-const HELPERS = [ 'distanceKm', 'destination', 'circleRing', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
+const HELPERS = [ 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
 	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
 	'themedStyle', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
@@ -64,8 +64,10 @@ function inRing(ring, lon, lat) {
 	}
 	return inside;
 }
+// a polygon's rings (outer and holes), even-odd
+const inRings = (rings, lon, lat) => rings.filter((r) => inRing(r, lon, lat)).length % 2 === 1;
 // drawn polygons may extend past +-180; a point shows inside if any world copy is inside
-const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lon + k, lat));
+const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings, lon + k, lat));
 
 (async () => {
 	for (const f of [ 'map.js', 'zones.js' ])
@@ -116,35 +118,104 @@ const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lo
 		assert(Math.abs(d - 479) < 3, d);
 	});
 
-	await check('destination keeps the radius on every bearing', () => {
-		for (let b = 0; b < 360; b += 30) {
-			const p = h.destination(50, 8, 800, b);
-			assert(Math.abs(h.distanceKm(50, 8, p[1], p[0]) - 800) < 0.01, b);
+	// circles are round on the flat (Mercator) map; the router decides in the same plane
+	const mercOf = (lat) => { const la = Math.max(-85.05, Math.min(85.05, lat)) * Math.PI / 180; return Math.log((1 + Math.sin(la)) / Math.cos(la)); };
+	await check('circle: the radius is the distance east-west at its middle', () => {
+		for (const c of [ { lat: 50.11, lon: 8.68, r: 800 }, { lat: 0, lon: 0, r: 5000 }, { lat: -60, lon: 120, r: 1500 } ]) {
+			const p = h.circlePoint(c, 90);
+			assert(Math.abs(p[1] - c.lat) < 1e-9, 'east of the middle on its parallel');
+			const along = (p[0] - c.lon) * Math.PI / 180 * 6371.0088 * Math.cos(c.lat * Math.PI / 180);
+			assert(Math.abs(along - c.r) < 1e-6, along);
+		}
+	});
+	await check('circle: round on the flat map - its edge all the same distance from the middle there', () => {
+		const c = { lat: 40, lon: -100, r: 6000 }, m = h.circleMerc(c);
+		for (let a = 0; a < 360; a += 15) {
+			const p = h.circlePoint(c, a), dx = (p[0] - c.lon) * Math.PI / 180, dy = mercOf(p[1]) - m.y;
+			assert(Math.abs(Math.hypot(dx, dy) - m.r) < 1e-9, a);
+		}
+		// as wide as tall on the map (it was an oval: taller than wide)
+		const n = h.circlePoint(c, 0), e = h.circlePoint(c, 90);
+		assert(Math.abs((mercOf(n[1]) - m.y) - (e[0] - c.lon) * Math.PI / 180) < 1e-9);
+	});
+	await check('circle: a point dragged to sets the radius and where the handle sits', () => {
+		const c = { lat: 35, lon: 20, r: 1000 };
+		for (const a of [ 90, 45, -120, 180 ]) {
+			const p = h.circlePoint({ lat: 35, lon: 20, r: 4321 }, a), t = h.circleThrough(c, p[1], p[0]);
+			assert(Math.abs(t.r - 4321) < 1e-6 && Math.abs(((t.a - a + 540) % 360) - 180) < 1e-6, JSON.stringify([ a, t ]));
 		}
 	});
 
-	// compare drawn polygons with the haversine rule the router uses
-	function ringMatches(c, label) {
-		const ring = h.circleRing(c, 180);
-		assert.deepStrictEqual(ring[0], ring[ring.length - 1], label + ': ring not closed');
+	// compare drawn polygons with the router's rule (lobbyfence.awk in_circle)
+	function shapeMatches(c, label) {
+		const s = h.circleShape(c, 180), m = h.circleMerc(c);
+		s.rings.forEach((r, i) => assert.deepStrictEqual(r[0], r[r.length - 1], label + ': ring ' + i + ' not closed'));
 		let wrong = 0, total = 0;
 		for (let lat = -84; lat <= 84; lat += 3)
 			for (let lon = -179; lon <= 179; lon += 3) {
-				const d = h.distanceKm(c.lat, c.lon, lat, lon);
-				if (Math.abs(d - c.r) < 60) continue;          // skip the boundary band
+				if (Math.abs(h.circleReach(c, lat, lon) - 1) < 0.04) continue;   // skip the boundary band
 				total++;
-				if (inDrawn(ring, lon, lat) !== (d < c.r)) wrong++;
+				if (inDrawn(s.rings, lon, lat) !== h.inCircle(c, lat, lon)) wrong++;
 			}
 		assert(wrong === 0, label + ': ' + wrong + ' of ' + total + ' sample points disagree');
+		// the outline is the circle's own edge: never along a cut (the top / bottom of the map, the far side of a
+		// circle wider than the world) - a user's recording showed a line from the circle straight up the map
+		s.edge.forEach((run) => run.forEach((p, i) => {
+			const dx = ((p[0] - c.lon + 540) % 360 - 180) * Math.PI / 180, dy = mercOf(p[1]) - m.y;
+			const onEdge = Math.abs(Math.hypot(dx, dy) - m.r) < 1e-6;
+			assert(onEdge || i === 0 || i === run.length - 1, label + ': outline off the edge ' + JSON.stringify(p));
+		}));
+		s.rings.concat(s.edge).forEach((r) => r.forEach((p) => assert(Math.abs(p[0]) <= 360, label + ': ' + p[0])));
+		return s;
 	}
-	await check('circle polygon: ordinary circle', () => ringMatches({ lat: 50.11, lon: 8.68, r: 800 }, 'Frankfurt'));
-	await check('circle polygon: across the antimeridian', () => ringMatches({ lat: -17.7, lon: 178.1, r: 1500 }, 'Fiji'));
-	await check('circle polygon: around the north pole', () => ringMatches({ lat: 72, lon: -40, r: 2500 }, 'Greenland'));
-	await check('circle polygon: around the south pole', () => ringMatches({ lat: -75, lon: 120, r: 2200 }, 'Antarctica'));
-	await check('circle polygon: huge circle', () => ringMatches({ lat: 10, lon: 20, r: 9000 }, 'huge'));
-	await check('circle polygon: both poles -> whole map', () => {
-		const ring = h.circleRing({ lat: 0, lon: 0, r: 15000 });
-		assert(inDrawn(ring, 120, 60) && inDrawn(ring, -120, -60));
+	await check('circle polygon: ordinary circle', () => shapeMatches({ lat: 50.11, lon: 8.68, r: 800 }, 'Frankfurt'));
+	await check('circle polygon: across the antimeridian', () => shapeMatches({ lat: -17.7, lon: 178.1, r: 1500 }, 'Fiji'));
+	await check('circle polygon: big ones, middle anywhere', () => {
+		for (const lon of [ -179, -41.6, 0, 95, 179.5 ])
+			[ [ 23.75, 10646 ], [ 5.2, 8700 ], [ -30, 7000 ], [ 60, 4000 ] ].forEach(([ lat, r ]) => shapeMatches({ lat, lon, r }, lat + ',' + lon + ',' + r));
+	});
+	await check('circle polygon: past the top of the map - cut there at latitude 90 (a globe fills its pole cap from it), no line along the cut', () => {
+		const s = shapeMatches({ lat: 75, lon: 30, r: 3000 }, 'Svalbard');
+		assert(s.rings[0].some((p) => p[1] === 90), 'cut at 90');
+		assert(!s.edge.some((run) => run.some((p) => p[1] > 85.06)), 'outline over the cut');
+		assert(s.edge.length === 1 && s.edge[0].length < 180, 'one outline, the circle\'s own part');
+		const b = shapeMatches({ lat: -70, lon: -60, r: 4000 }, 'Antarctic');
+		assert(b.rings[0].some((p) => p[1] === -90));
+	});
+	await check('circle polygon: wider than the world - one world round its middle, no line down the far side', () => {
+		const c = { lat: 40, lon: 0, r: 18000 }, s = shapeMatches(c, 'huge');
+		const xs = s.rings[0].map((p) => p[0]);
+		assert(Math.abs(Math.max(...xs) - Math.min(...xs) - 360) < 1e-9, 'a world wide');
+		assert(h.inCircle(c, 0, 180) && h.inCircle(c, 0, -179.9), 'the far side, inside');
+		assert(!s.edge.some((run) => run.some((p, i) => i > 0 && i < run.length - 1 && Math.abs(Math.abs(p[0]) - 180) < 1e-6)), 'no outline down the far side');
+	});
+	await check('circle: grown far enough it takes in the whole map, from anywhere (it was capped at 20 000 km, short of that)', () => {
+		for (const [ lat, lon ] of [ [ 0, 0 ], [ 35.5, 6.6 ], [ -60, 170 ], [ 84, -40 ], [ 90, 0 ] ]) {
+			const c = { lat, lon, r: h.circleCoverKm({ lat, lon }) };
+			for (let la = -90; la <= 90; la += 5)
+				for (let lo = -180; lo <= 180; lo += 5)
+					assert(h.inCircle(c, la, lo), JSON.stringify([ c, la, lo ]));
+			const s = h.circleShape(c);
+			assert.strictEqual(s.edge.length, 0, 'no outline left on the map');
+			assert(!h.inCircle({ lat, lon, r: c.r * 0.97 }, lat > 0 ? -90 : 90, lon + 180), 'and no more than needed');
+			// its handle stays on the map, to make it smaller again
+			for (const a of [ 0, 90, 200 ]) {
+				const p = h.circleHandle(c, a);
+				assert(Math.abs(p[1]) <= 84.0001 && Math.abs(p[0]) <= 179.0001, JSON.stringify([ a, p ]));
+			}
+		}
+		assert(h.circleCoverKm({ lat: 0, lon: 0 }) > 20000, 'past the old cap');
+		// dragged past the world's side: no shrinking round the world, and once it is as wide as the world, `out`
+		const w = { lat: 30, lon: 10, r: 1000 };
+		assert(h.circleThrough(w, 30, 200).r > h.circleThrough(w, 30, 185).r - 1e-6, 'no shrinking past the side');
+		assert(h.circleThrough(w, 30, 200).out && !h.circleThrough(w, 30, 100).out && !h.circleThrough(w, 84, 30).out);
+		// an ordinary circle's handle is on its edge
+		const c = { lat: 50, lon: 8, r: 800 }, p = h.circleHandle(c, 90), q = h.circlePoint(c, 90);
+		assert(Math.abs(p[0] - q[0]) < 1e-9 && Math.abs(p[1] - q[1]) < 1e-9);
+	});
+	await check('circle polygon: more points on a big circle, the same 96 on a small one', () => {
+		assert.strictEqual(h.circleShape({ lat: 50, lon: 8, r: 800 }).rings[0].length, 97);
+		assert.strictEqual(h.circleShape({ lat: 50, lon: 8, r: 15000 }).rings[0].length, 361);
 	});
 
 	await check('parseCircles keeps valid, drops junk', () => {
@@ -496,6 +567,19 @@ const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lo
 		assert.deepStrictEqual(out.layers, sample.layers);
 		assert(!('center' in out));
 	});
+	await check('no ice fills in any theme (Antarctica the same at every zoom)', () => {
+		const ice = JSON.parse(JSON.stringify(sample));
+		ice.layers.splice(2, 0,
+			{ id: 'landcover_ice_shelf', type: 'fill', 'source-layer': 'landcover', maxzoom: 8, paint: { 'fill-color': '#fafafa', 'fill-opacity': 0.7 } },
+			{ id: 'landcover_glacier', type: 'fill', 'source-layer': 'landcover', maxzoom: 8, paint: { 'fill-color': '#fafafa' } },
+			{ id: 'landcover_wood', type: 'fill', 'source-layer': 'landcover', paint: { 'fill-color': '#dce0dc' } });
+		[ 'midnight', 'light', 'winter' ].forEach((t) => {
+			const ids = h.themedStyle(ice, h.THEMES[t]).layers.map((l) => l.id);
+			assert(!ids.includes('landcover_ice_shelf') && !ids.includes('landcover_glacier'), t + ': ' + ids);
+			assert(ids.includes('landcover_wood') && ids.includes('water'), t + ': the rest kept');
+		});
+		assert.strictEqual(ice.layers.length, sample.layers.length + 3, 'input untouched');
+	});
 	await check('every theme is complete', () => {
 		assert(h.THEMES[h.DEFAULT_THEME] && h.DEFAULT_THEME === 'midnight');
 		h.THEME_ORDER.forEach((k) => {
@@ -520,8 +604,14 @@ const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lo
 		assert.strictEqual(h.ago(0, 5), 'never');
 	});
 	await check('ringBounds', () => {
-		const b = h.ringBounds(h.circleRing({ lat: 0, lon: 0, r: 111.2 }, 64));
+		const b = h.ringBounds(h.circleShape({ lat: 0, lon: 0, r: 111.2 }, 64).rings[0]);
 		assert(Math.abs(b[0][0] + 1) < 0.01 && Math.abs(b[1][1] - 1) < 0.01, JSON.stringify(b));
+	});
+	await check('circleBounds: the circle, the whole width when it is wider than the world', () => {
+		const b = h.circleBounds({ lat: 0, lon: 0, r: 111.2 });
+		assert(Math.abs(b[0][0] + 1) < 0.01 && Math.abs(b[1][1] - 1) < 0.01, JSON.stringify(b));
+		const w = h.circleBounds({ lat: 40, lon: 0, r: 18000 });
+		assert(w[0][0] === -180 && w[1][0] === 180 && w[1][1] === h.WORLD_BOUNDS[1][1], JSON.stringify(w));
 	});
 	await check('handleSave writes circles and unsets empty lists', async () => {
 		const calls = [];
@@ -615,6 +705,9 @@ const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lo
 		assert(lab['source-layer'] === 'place' && lab.layout['text-font'][0] === 'Noto Sans Bold');
 		assert.strictEqual(line.layout.visibility, 'none', 'off until switched on');
 		assert.strictEqual(h.addStateLayers(JSON.parse(JSON.stringify(base)), h.THEMES.midnight, true).layers[5].layout.visibility, 'visible');
+		const noNames = h.addStateLayers(JSON.parse(JSON.stringify(base)), h.THEMES.midnight, true, false).layers;
+		assert.strictEqual(noNames[5].layout.visibility, 'none', 'Place names off: no short names');
+		assert.strictEqual(noNames[2].layout.visibility, 'visible', '...the state lines still drawn');
 		assert.strictEqual(line.paint['line-color'], h.THEMES.midnight.map.border);
 		assert.strictEqual(h.addStateLayers(JSON.parse(JSON.stringify(base)), h.THEMES.light, true).layers[2].paint['line-color'], '#9aa1ab', 'Light: a grey of its own');
 		// the short forms: by the set whose area the state is in, then its English name
@@ -797,6 +890,32 @@ const inDrawn = (ring, lon, lat) => [ -360, 0, 360 ].some((k) => inRing(ring, lo
 			});
 			assert.strictEqual(bad, 0, bad + ' of ' + pts.length + ' points disagree (' + awk + ')');
 			assert(out.filter((l) => l.split(' ')[1] === 'in').length > 20, 'enough points inside to be meaningful');
+		}
+	});
+	await check('map and router agree on every circle decision', () => {
+		const { execFileSync } = require('child_process');
+		const AWK = path.join(__dirname, '../files/usr/share/lobbyfence/lobbyfence.awk');
+		const circles = [ '50.1109,8.6821,800', '-17.7,178.1,1500', '75,30,3000', '23.7521,-41.6226,10646', '40,0,18000', '89.9,10,500' ];
+		let rnd = 777;
+		const r = () => (rnd = (rnd * 1103515245 + 12345) % 2147483648) / 2147483648;
+		const pts = [];
+		for (let i = 0; i < 2000; i++) pts.push([ +(r() * 180 - 90).toFixed(3), +(r() * 360 - 180).toFixed(3) ]);
+		const tmp = require('os').tmpdir();
+		const cache = path.join(tmp, 'lf_circ_cache'), ips = path.join(tmp, 'lf_circ_ips');
+		fs.writeFileSync(cache, pts.map((p, i) => `10.${i >> 8 & 255}.${i & 255}.1 ${p[0]} ${p[1]} XX 1`).join('\n') + '\n');
+		fs.writeFileSync(ips, pts.map((p, i) => `10.${i >> 8 & 255}.${i & 255}.1 1`).join('\n') + '\n');
+		for (const one of circles) {
+			const c = h.parseCircles([ one ])[0];
+			const out = execFileSync(process.env.LF_TEST_AWK || 'awk', [ '-v', 'op=classify', '-v', 'circles=' + one, '-f', AWK, cache, ips ]).toString().trim().split('\n');
+			let bad = 0, inside = 0;
+			out.forEach((line, i) => {
+				if (Math.abs(h.circleReach(c, pts[i][0], pts[i][1]) - 1) < 1e-6) return;   // (rounding, right on the edge)
+				const js = h.inCircle(c, pts[i][0], pts[i][1]) ? 'in' : 'out';
+				if (js === 'in') inside++;
+				if (line.split(' ')[1] !== js) bad++;
+			});
+			assert.strictEqual(bad, 0, one + ': ' + bad + ' of ' + pts.length + ' points disagree');
+			assert(inside > 3, one + ': enough points inside to be meaningful');
 		}
 	});
 	await check('Align makes every edge straight: squares, rectangles, L-shapes', () => {

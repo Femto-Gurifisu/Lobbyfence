@@ -5,6 +5,10 @@
 # (after the "#", so it never goes over the network) and opens that page.
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 LF_HOME="${LF_HOME:-@LFHOME@}"
 PORT="$(cat "$LF_HOME/.webport" 2>/dev/null)"
 # (a port number, 1-65535 - anything else is not used, as by LobbyFence's web server)

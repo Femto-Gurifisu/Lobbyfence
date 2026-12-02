@@ -12,6 +12,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 JFFS="${LF_JFFS:-/jffs}"
@@ -215,6 +219,9 @@ if [ -x "$DEST/lobbyfence" ]; then
 fi
 
 mkdir -p "$DEST/bin" "$DEST/share" "$DEST/www/lobbyfence" "$DEST/data" || die "cannot write to $DEST"
+# (an earlier install where scripts ran with umask 0 left folders every program
+# could put files into - the ones the router runs as root among them)
+chmod -R go-w "$DEST" 2>/dev/null
 # the netem modules of this package only (a model dropped from it goes too);
 # a new module starts a new trial by itself (.netem-ok names the module), and
 # the record of a restart while netem was in use (.netem-loading) stays

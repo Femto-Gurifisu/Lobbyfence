@@ -233,18 +233,32 @@ ipt_load() { # 4|6 file
 		fi
 		rm -f "$LF_RUN/v6.noct"
 	fi
-	log err "IPv6 rules rejected - IPv6 traffic is not filtered: $(ipt_err_text "$try")"
-	# for the debug report: what was refused, and what the kernel said
+	ipt_v6_off rejected "$(ipt_err_text "$try")" "$try"
+	return 0
+}
+
+# why IPv6 is left out, for diag
+v6_off_why() {
+	case "$(head -n 1 "$LF_RUN/v6.refused" 2>/dev/null)" in
+		incomplete*) echo "its rules were not all there after loading - see the debug report";;
+		*) echo "ip6tables refused the rules";;
+	esac
+}
+
+# IPv6 left out until the next apply (each one tries again): LobbyFence's IPv6
+# rules taken away, IPv6 traffic passes unfiltered, IPv4 goes on as usual. For
+# the debug report: what went wrong, what the kernel said, the rules
+ipt_v6_off() { # rejected|incomplete detail rules-file
+	log err "IPv6 rules $1 - IPv6 traffic is not filtered: $2"
 	{
-		echo "refused $(date '+%F %T' 2>/dev/null): $(ipt_err_text "$try")"
+		echo "$( [ "$1" = rejected ] && echo refused || echo "$1") $(date '+%F %T' 2>/dev/null): $2"
 		echo "kernel messages (last 5):"
 		dmesg 2>/dev/null | tail -n 5 | sed 's/^/  /'
 		echo "the rules:"
-		awk '{ printf "%4d  %s\n", NR, $0 }' "$try" 2>/dev/null | head -n 120
+		awk '{ printf "%4d  %s\n", NR, $0 }' "$3" 2>/dev/null | head -n 120
 	} > "$LF_RUN/v6.refused" 2>/dev/null
 	: > "$LF_RUN/v6.off"
 	ipt_remove 6
-	return 0
 }
 
 ipset_restore() { # file
@@ -485,41 +499,197 @@ ipt_jump() {
 
 # (re)write the rules files for every family -> $FW_RULES.<4|6>
 ipt_rules() {
-	local f z cmd ctf=0 old want
+	local f ctf=0
 	fw_ctf && ctf=1
 	fw_prepare
 	ipt_lag_zones
 	for f in $(fw_families); do
-		cmd="$(ipt_of "$f")"
-		want="$LF_RUN/chains.want"
-		{
-			echo "*filter"
-			echo ":LF_FWD - [0:0]"
-			for z in $ZONES_ON; do
-				zone_load "$z"
-				Z_LAG_MARK="$(ipt_lag_mark "$z")"
-				ipt_zone "$z" "$f"
-			done > "$LF_RUN/zone.rules"
-			awk '/^:/ { print substr($1, 2) }' "$LF_RUN/zone.rules" > "$want"
-			echo LF_FWD >> "$want"
-			# chains of zones that are gone: emptied, then removed below
-			for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo ":$old - [0:0]"; done
-			cat "$LF_RUN/zone.rules"
-			ipt_jump "$f" filter FORWARD LF_FWD 1
-			for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo "-X $old"; done
-			echo "COMMIT"
-			# (some firmware has no mangle table for IPv6)
-			$cmd -t mangle -n -L FORWARD >/dev/null 2>&1 && ipt_mangle "$f" "$ctf"
-		} > "$FW_RULES.$f"
+		ipt_rules_file "$f" "$ctf" || return 1
 	done
-	rm -f "$LF_RUN/zone.rules" "$want"
+	return 0
+}
+
+# one family's rules file, which must hold every zone's chains: one that came
+# out without them (an Asus router's IPv6 file once did, its IPv4 file written
+# just before was complete) is written again. Still incomplete: IPv4 fails the
+# apply; IPv6 is loaded as it is and found incomplete there (ipt_load_all)
+ipt_rules_file() { # 4|6 ctf
+	local f="$1" n=0 miss
+	while :; do
+		ipt_rules_write "$f" "$2"
+		miss="$(ipt_file_missing "$f")"
+		[ -z "$miss" ] && return 0
+		n=$((n + 1))
+		ipt_file_note "$f" "$miss" "$n"
+		[ "$n" -lt 2 ] || break
+		log warning "the IPv$f rules came out without$miss - writing them again"
+	done
+	log err "the IPv$f rules keep coming out without$miss"
+	[ "$f" = 6 ]
+}
+
+ipt_rules_write() { # 4|6 ctf
+	local f="$1" z cmd old want="$LF_RUN/chains.want.$$" zr="$LF_RUN/zone.rules.$$" e="$LF_RUN/rules.err.$$"
+	cmd="$(ipt_of "$f")"
+	# (the temporary files are this command's own: no other one can empty them)
+	{
+		echo "*filter"
+		echo ":LF_FWD - [0:0]"
+		for z in $ZONES_ON; do
+			zone_load "$z"
+			Z_LAG_MARK="$(ipt_lag_mark "$z")"
+			ipt_zone "$z" "$f"
+		done > "$zr"
+		# (for a note when the file comes out without a zone: how big the zones' part was)
+		RW_PART="$(if [ -f "$zr" ]; then echo "$(wc -c < "$zr" | tr -d ' ') bytes"; else echo "no file"; fi)"
+		awk '/^:/ { print substr($1, 2) }' "$zr" > "$want"
+		echo LF_FWD >> "$want"
+		# chains of zones that are gone: emptied, then removed below
+		for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo ":$old - [0:0]"; done
+		cat "$zr"
+		ipt_jump "$f" filter FORWARD LF_FWD 1
+		for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo "-X $old"; done
+		echo "COMMIT"
+		# (some firmware has no mangle table for IPv6)
+		$cmd -t mangle -n -L FORWARD >/dev/null 2>&1 && ipt_mangle "$f" "$2"
+	} > "$FW_RULES.$f" 2> "$e"
+	# what the shell and the tools said meanwhile: kept for that note, and passed on
+	RW_ERR="$(head -n 3 "$e" 2>/dev/null | tr '\n' ' ')"
+	cat "$e" >&2 2>/dev/null
+	rm -f "$zr" "$want" "$e"
+}
+
+# the zones a family's rules file has no chains for: " zone <a> zone <b>"
+# (nothing when it is complete). A chain counts when the filter part declares
+# it and does not delete it again: a file whose zone part went missing still
+# declares the zone's chains the firewall has now - to empty them and delete
+# them (-X) as chains no longer wanted
+ipt_file_missing() { # 4|6
+	local z want=""
+	for z in $ZONES_ON; do want="$want $z"; done
+	[ -n "$want" ] || return 0
+	awk -v f="$1" -v zones="$want" '/^\*/ { t = substr($1, 2); next }
+		t != "filter" { next }
+		/^:/ { have[substr($1, 2)] = 1; next }
+		$1 == "-X" { delete have[$2] }
+		END { n = split(zones, z, " ")
+			for (i = 1; i <= n; i++)
+				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = o (o == "" ? " " : ", ") "zone " z[i]
+			printf "%s", o }' "$FW_RULES.$1" 2>/dev/null
+}
+
+# what of LobbyFence's filter rules the firewall lacks right now: the jump into
+# them, each zone's chains (nothing when all is there - or iptables could not
+# be asked: that is never taken for "missing"). The listing goes through a
+# file: a whole filter table can be over 128 KB, more than one argument may be
+# where printf is a program of its own (Asus)
+ipt_missing() { # 4|6 zones
+	local f="$1" t="$LF_RUN/ipt.S.$$"
+	$(ipt_of "$f") -t filter -S > "$t" 2>/dev/null || { rm -f "$t"; return 0; }
+	awk -v f="$f" -v zones="$2" '
+		/^-P FORWARD / { asked = 1 }
+		$0 == "-A FORWARD -j LF_FWD" { jump = 1 }
+		$1 == "-N" { have[$2] = 1 }
+		END {
+			if (!asked) exit
+			if (!jump) o = " the jump into its rules"
+			n = split(zones, z, " ")
+			for (i = 1; i <= n; i++)
+				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = o (o == "" ? " " : ", ") "zone " z[i]
+			printf "%s", o
+		}' "$t"
+	rm -f "$t"
+}
+
+# every family's rules loaded, then looked for in the firewall itself. Rules
+# iptables-restore took without a complaint, yet not all there (an Asus
+# router's IPv4 rules once lacked their zone's chains right after loading; a
+# load moments later was fine): that family's LobbyFence rules taken out,
+# written again for the firewall as it is then and loaded once more. Still
+# not all there: IPv4 fails; IPv6 is left out (ipt_v6_off) - IPv6 problems
+# never stop IPv4
+ipt_load_all() {
+	local f miss try ctf
+	for f in $(fw_families); do
+		try=1
+		while :; do
+			ipt_load "$f" "$FW_RULES.$f" || return 1
+			miss=""
+			[ "$f" = 6 ] && [ -f "$LF_RUN/v6.off" ] && break
+			miss="$(ipt_missing "$f" "$ZONES_ON")"
+			[ -n "$miss" ] || break
+			ipt_incomplete_note "$f" "$miss" "$try"
+			[ "$try" = 1 ] || break
+			try=2
+			log warning "the IPv$f rules were loaded, but the firewall lacks$miss - taking them out and loading them again"
+			ipt_remove "$f"
+			ctf=0; fw_ctf && ctf=1
+			ipt_rules_file "$f" "$ctf" || return 1
+		done
+		[ -z "$miss" ] && continue
+		if [ "$f" != 6 ]; then
+			log err "the IPv4 rules were loaded, but the firewall lacks$miss"
+			return 1
+		fi
+		ipt_v6_off incomplete "they were loaded, but the firewall lacks$miss" "$FW_RULES.6"
+	done
+	# (what the learning pass checks: the zones put in place, not ones saved
+	# meanwhile that the next apply puts in)
+	echo "$ZONES_ON" > "$LF_RUN/zones.applied"
+	return 0
+}
+
+# for the debug report: a rules file that came out without a zone - the zones
+# it was written for, how big their part came out, the files the command had
+# open, what the shell and the tools said while it was written
+ipt_file_note() { # family missing write
+	{
+		echo "$(date '+%F %T' 2>/dev/null) IPv$1 rules file, write $3 of 2: it came out without$2"
+		echo "  zones: ${ZONES_ON:-none}; their part: ${RW_PART:-?}; open files: $(ls /proc/$$/fd 2>/dev/null | wc -l | tr -d ' ') (limit $(ulimit -n 2>/dev/null))"
+		echo "  the shell and the tools said: ${RW_ERR:-nothing}"
+	} >> "$LF_RUN/ipt.incomplete" 2>/dev/null
+	ipt_note_trim
+}
+
+# the notes keep their last 60 lines (RAM, until the router restarts)
+ipt_note_trim() {
+	tail -n 60 "$LF_RUN/ipt.incomplete" > "$LF_RUN/ipt.incomplete.tmp" 2>/dev/null && mv "$LF_RUN/ipt.incomplete.tmp" "$LF_RUN/ipt.incomplete"
+}
+
+# for the debug report: rules not all there right after loading - what was
+# missing, what the rules file declared (and deleted), what the firewall had then
+ipt_incomplete_note() { # family missing try
+	local f="$1"
+	{
+		echo "$(date '+%F %T' 2>/dev/null) IPv$f, load $3 of 2: the firewall lacks$2"
+		awk '/^\*/ { t = substr($1, 2); next } t != "filter" { next }
+			/^:/ { d = d " " substr($1, 2); nd++; next } $1 == "-X" { x = x " " $2 } $1 == "-A" || $1 == "-I" { nr++ }
+			END { printf "  the rules file: %d chain(s), %d rule(s)%s\n  declared:%s\n", nd, nr, (x != "" ? ", deleted:" x : ""), d }' "$FW_RULES.$f" 2>/dev/null
+		$(ipt_of "$f") -t filter -S 2>/dev/null | awk '$1 == "-N" { n++; if ($2 ~ /^LF_/) lf = lf " " $2 } $0 == "-A FORWARD -j LF_FWD" { j++ }
+			END { printf "  the firewall right after: %d chain(s) in its filter table, jumps to LF_FWD: %d, LobbyFence chains:%s\n", n, j, (lf == "" ? " none" : lf) }'
+	} >> "$LF_RUN/ipt.incomplete" 2>/dev/null
+	ipt_note_trim
+}
+
+# the learning pass: all of LobbyFence's rules still there, in both families?
+# (fw_exists only looks for IPv4's hook) -> FW_MISSING says what is not
+fw_complete() {
+	local zones
+	zones="$(cat "$LF_RUN/zones.applied" 2>/dev/null)"
+	FW_MISSING="$(ipt_missing 4 "$zones")"
+	[ -z "$FW_MISSING" ] || { FW_MISSING="IPv4:$FW_MISSING"; return 1; }
+	if fw_v6 && [ ! -f "$LF_RUN/v6.off" ]; then
+		FW_MISSING="$(ipt_missing 6 "$zones")"
+		[ -z "$FW_MISSING" ] || { FW_MISSING="IPv6:$FW_MISSING"; return 1; }
+	fi
+	return 0
 }
 
 # the mangle table: CTF bypass chains (FreshTomato) and what the platform adds
 # (fw_mangle_extra: chain lines and rules on stdout, its hooks in MANGLE_HOOKS
 # as "BUILTIN:CHAIN ..."); LobbyFence chains no longer wanted are taken out
 ipt_mangle() { # family ctf
-	local f="$1" ctf="$2" body="$LF_RUN/mangle.rules" want="$LF_RUN/mchains.want" z old h b
+	local f="$1" ctf="$2" body="$LF_RUN/mangle.rules.$$" want="$LF_RUN/mchains.want.$$" z old h b
 	MANGLE_HOOKS=""
 	{
 		if [ "$ctf" = 1 ]; then
@@ -600,12 +770,10 @@ fw_build() {
 
 # sets first (the rules refer to them), then the rules, then old sets away
 fw_commit() {
-	local f n
+	local n
 	ipset_restore "$FW_RULES.ipset" || return 1
 	ipset_restore "$FW_SETS" || return 1
-	for f in $(fw_families); do
-		ipt_load "$f" "$FW_RULES.$f" || return 1
-	done
+	ipt_load_all || return 1
 	# IPv6 switched off since the last apply: take the IPv6 rules away
 	if ! fw_v6 && have "$IP6T_BIN" && $IP6T -n -L LF_FWD >/dev/null 2>&1; then
 		ipt_remove 6
@@ -913,7 +1081,7 @@ fw_remove() {
 	for n in $($IPSET list -n 2>/dev/null); do
 		case "$n" in lf_*) $IPSET destroy "$n" 2>/dev/null;; esac
 	done
-	rm -f "$LF_RUN/ctf.on" "$LF_RUN/sets.last"
+	rm -f "$LF_RUN/ctf.on" "$LF_RUN/sets.last" "$LF_RUN/zones.applied"
 	# (what ip6tables could not do is found out again at the next start)
 	rm -f "$LF_RUN/v6.off" "$LF_RUN/v6.noset" "$LF_RUN/v6.noct"
 	ipt_lag_clear
@@ -930,20 +1098,18 @@ fw_check() {
 	[ "$want" = "$have" ] && return 0
 	log notice "hardware acceleration (CTF) changed - updating the rules"
 	FW_V6=""
-	ipt_rules
-	for f in $(fw_families); do ipt_load "$f" "$FW_RULES.$f"; done
+	ipt_rules && ipt_load_all
 	fw_post_apply
 }
 
 # Tomato rebuilt its firewall (the "Firewall" script hook): the sets are still
 # there, only the chains are gone - put them back without the full apply
 fw_rules_only() {
-	local f
 	$IPSET list -n "lf_priv4" >/dev/null 2>&1 || return 1
 	SEEN_TIMEOUT=$((G_INTERVAL * 2)); [ "$SEEN_TIMEOUT" -ge 120 ] || SEEN_TIMEOUT=120
 	FW_V6=""
-	ipt_rules
-	for f in $(fw_families); do ipt_load "$f" "$FW_RULES.$f" || return 1; done
+	ipt_rules || return 1
+	ipt_load_all || return 1
 	fw_post_apply
 }
 
@@ -1063,7 +1229,7 @@ counters_load() {
 
 fw_diag() {
 	fw_v6
-	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo 'not filtered (ip6tables refused the rules)'; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; elif [ -f "$LF_RUN/v6.noct" ]; then echo 'filtered, without the rules that look at connection states'; else echo filtered; fi)"
+	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo "not filtered ($(v6_off_why))"; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; elif [ -f "$LF_RUN/v6.noct" ]; then echo 'filtered, without the rules that look at connection states'; else echo filtered; fi)"
 	echo "hardware acceleration (CTF): $(fw_ctf && echo 'on - game devices are marked so their traffic is still checked' || echo off)"
 	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo "netem module for $(uname -r) $(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" && echo loaded || echo 'not loaded')" || echo "no netem module for $(uname -r)")"
 }
@@ -1095,8 +1261,16 @@ fw_debug() {
 	echo "IPv6 state: ${v:-normal (no IPv6 fallback in use)}"
 	if [ -f "$LF_RUN/v6.refused" ]; then
 		echo
-		echo "IPv6 rules that ip6tables refused:"
+		case "$(head -n 1 "$LF_RUN/v6.refused")" in
+			incomplete*) echo "IPv6 rules that were not all there after loading:";;
+			*) echo "IPv6 rules that ip6tables refused:";;
+		esac
 		head -n 140 "$LF_RUN/v6.refused"
+	fi
+	if [ -s "$LF_RUN/ipt.incomplete" ]; then
+		echo
+		echo "rules files or loads that were not complete (newest last):"
+		cat "$LF_RUN/ipt.incomplete"
 	fi
 	return 0
 }

@@ -89,6 +89,16 @@ seq 1 30000 | awk '{ printf "10.%d.%d.%d %d\n", int($1 / 65536), int($1 / 256) %
 t "merge: 30000 servers cut to 20000, the newest kept" "20000 1700010001 0 0 0 10000" \
 	"$(ra merge -v now=1800000000 -v zmax=20000 -v statf=/tmp/lf_st.$$ /tmp/lf_big.$$ /tmp/lf_empty.$$ | awk 'NR == 1 || $2 < m { m = $2 } END { printf "%d %d ", NR, m }')$(cat /tmp/lf_st.$$)"
 rm -f /tmp/lf_cap.$$ /tmp/lf_big.$$
+# the clock not set yet (an Asus router just after a boot says 2024): servers
+# seen then get the newest time known, and no time goes back
+printf '1.0.0.1 1790000000\n1.0.0.2 1795000000\n' > /tmp/lf_clk.$$
+t "merge, clock not set: a known server keeps its time, a new one gets the newest known" "1.0.0.1 1795000000|1.0.0.2 1795000000|9.9.9.9 1795000000|1 1 0 0" \
+	"$(printf '1.0.0.1\n1.0.0.2\n9.9.9.9\n' | ra merge -v now=1704067300 -v unset=1 -v statf=/tmp/lf_st.$$ /tmp/lf_clk.$$ - | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+t "merge, clock not set but ahead of what is known: now is used" "1.0.0.1 1800000000|1.0.0.2 1795000000|0 1 0 0" \
+	"$(echo 1.0.0.1 | ra merge -v now=1800000000 -v unset=1 -v statf=/tmp/lf_st.$$ /tmp/lf_clk.$$ - | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+t "merge, clock set: a time from the future is put right (as before)" "1.0.0.1 1790000000|1.0.0.2 1792000000|0 0 0 0" \
+	"$(echo 1.0.0.2 | ra merge -v now=1792000000 -v statf=/tmp/lf_st.$$ /tmp/lf_clk.$$ - | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+rm -f /tmp/lf_clk.$$
 
 t "geojson drops junk" '["8.8.8.8","2606:4700::1111"]' \
 	"$(printf '8.8.8.8\n"bad\n10.0.0.1\n2606:4700::1111\n' | ra geojson)"
@@ -185,6 +195,17 @@ printf 'lobbyfence-servers 1\ngame cod Call of Duty\n4.4.4.4 10 20 FR 1\n' > /tm
 t "export: ...and so is a kept or imported one" \
 	"lobbyfence-servers 1|game fortnite Fortnite EU|8.8.8.8 37.75 -97.82 US 500 imported|game apex Apex|9.9.9.9 47.1 8.5 CH 600|" \
 	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ /tmp/lf_gb2.$$ | grep -v '^#' | tr '\n' '|')"
+t "export: says per game how many of the router's servers were left out that way (a comment the Servers file window reads)" \
+	"# builtin apex 1 Apex|" \
+	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ /tmp/lf_gb.$$ | grep '^# builtin ' | tr '\n' '|')"
+printf '4.4.4.4 10 20 FR 50 cod\n8.8.8.8 37.75 -97.82 US 50 fortnite\n9.9.9.9 47.1 8.5 CH 50 apex own\n' > /tmp/lf_gs4.$$
+printf 'lobbyfence-servers 1\ngame apex Apex Legends\n9.9.9.9 47.1 8.5 CH 1\ngame cod Call of Duty\n4.4.4.4 1 1 FR 1\n' > /tmp/lf_gb4.$$
+t "export: ...a server both learned and kept counted once; a game with no zone has no name there" \
+	"# builtin apex 1 Apex|# builtin cod 1|lobbyfence-servers 1|game fortnite Fortnite EU|8.8.8.8 37.75 -97.82 US 500 imported|" \
+	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs4.$$ /tmp/lf_gb4.$$ | grep -v '^# [^b]' | grep -v '^# $' | tr '\n' '|')"
+t "export: nothing left out - no such comment" "" \
+	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ | grep -i 'builtin')"
+rm -f /tmp/lf_gs4.$$ /tmp/lf_gb4.$$
 t "export: each game and address once, whatever it came from" "" \
 	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ /tmp/lf_gb2.$$ | awk '$1 == "game" { g = $2; next } /^[0-9]/ { print g, $1 }' | sort | uniq -d)"
 # a zone set to Apex picks up a server already filed under another game (kept / imported,

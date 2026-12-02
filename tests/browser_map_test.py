@@ -471,6 +471,51 @@ def main():
             live[1].fire('drag'); live[1].fire('dragend'); }""")
         check("resizing does not move the map", len(page.evaluate("window.__map.calls")) == before)
         check("Fit still active after editing", "lf-on" in page.locator("button", has_text="Fit").get_attribute("class"))
+        # resizing a circle (a user's recording): the panel's numbers follow the handle while it is dragged - they stayed
+        # at the old size until it was let go, while the circle on the map had grown to thousands of km
+        page.wait_for_timeout(50)
+        live = page.evaluate("""() => { const live = window.__markers.filter(m => !m.removed);
+            live[1].p = { lng: 8.6821 + 1500 / (111.32 * Math.cos(50.1109 * Math.PI / 180)), lat: 50.1109 }; live[1].fire('drag');
+            return [document.querySelector('.lf-crow[data-ci="0"] .lf-rad').value, Math.round(window.view.circles[window.view.zone][0].r)]; }""")
+        check("the radius in the panel follows the edge handle while it is dragged", live[0] == str(live[1]) and live[1] > 1300, live)
+        # let go up and to the right of the middle: the handle stays there - it went back to the circle's east (a big
+        # circle's east is low on its right side on a flat map: the handle jumped away from under the pointer)
+        drop = page.evaluate("""() => { const live = window.__markers.filter(m => !m.removed), c = window.view.circles[window.view.zone][0];
+            live[1].p = { lng: c.lon + 25, lat: c.lat + 15 }; live[1].fire('drag'); live[1].fire('dragend'); return [live[1].p.lng, live[1].p.lat]; }""")
+        page.wait_for_timeout(50)
+        pos = page.evaluate("() => { const m = window.__markers.filter(m => !m.removed)[1]; return [m.p.lng, m.p.lat]; }")
+        check("the edge handle stays where it was let go", abs(pos[0] - drop[0]) < 1e-6 and abs(pos[1] - drop[1]) < 1e-6, [pos, drop])
+        # dragged far out, a circle takes in the whole map (a user's recording: capped at 20 000 km, it never did)
+        cover = page.evaluate("""() => { const live = window.__markers.filter(m => !m.removed), c = window.view.circles[window.view.zone][0];
+            live[1].p = { lng: c.lon + 120, lat: 30 }; live[1].fire('drag');
+            const part = c.r;
+            live[1].p = { lng: c.lon + 200, lat: 40 }; live[1].fire('drag');   // (past the world's right side)
+            if (part > 15000) return [0, 'not yet'];
+            const r = c.r; live[1].fire('dragend'); return [r, document.querySelector('.lf-crow[data-ci="0"] .lf-rad').value]; }""")
+        page.wait_for_timeout(50)
+        whole = page.evaluate("""() => { const c = window.view.circles[window.view.zone][0], pts = [[-89, -179], [89, 179], [0, c.lon + 180], [-85, c.lon + 180]];
+            return pts.every(p => window.view.classify({ lat: p[0], lon: p[1], cc: 'XX' }) === 'in'); }""")
+        check("dragged far out, the circle takes in the whole map", cover[0] > 20000 and whole and cover[1] == str(round(cover[0])), cover)
+        hpos = page.evaluate("() => { const m = window.__markers.filter(m => !m.removed)[1]; return [m.p.lng, m.p.lat]; }")
+        check("...its handle stays on the map, to make it smaller again", abs(hpos[1]) <= 84.001, hpos)
+        page.evaluate("""r => { const i = document.querySelector('.lf-crow[data-ci="0"] .lf-rad'); i.value = r; i.dispatchEvent(new Event('change')); }""", "99999")
+        page.evaluate("""r => { const i = document.querySelector('.lf-crow[data-ci="0"] .lf-rad'); i.value = r; i.dispatchEvent(new Event('change')); }""", "40000")
+        check("...typing more than that gives just the whole map", page.evaluate("window.view.circles[window.view.zone][0].r") == cover[0])
+        # circles are round on the flat map now (a user's recording: one grew as an oval); on the globe a big one is
+        # not, and the panel says why
+        setr = """r => { const i = document.querySelector('.lf-crow[data-ci="0"] .lf-rad'); i.value = r; i.dispatchEvent(new Event('change')); }"""
+        page.evaluate(setr, "5000")
+        check("a big circle on the flat map: no note (it is round there)", page.locator(".lf-stretch").count() == 0)
+        page.get_by_role("button", name="Globe").click()
+        check("...on the globe the panel says it is round on the flat map, which the router goes by",
+              page.locator(".lf-stretch").count() == 1 and "flat map" in page.locator(".lf-stretch").inner_text())
+        page.evaluate(setr, "800")
+        check("...not for a small one", page.locator(".lf-stretch").count() == 0)
+        page.get_by_role("button", name="Globe").click()
+        page.evaluate(setr, "1000")
+        page.wait_for_timeout(50)
+        check("the radius field says what the km means (east-west, at its middle)",
+              "east-west" in (page.locator('.lf-crow[data-ci="0"] .lf-rad').get_attribute("title") or ""))
 
         # ---- 2b. polygons: draw, close on the first corner, double-click, Esc, edit
         page.get_by_role("button", name="Draw polygon").click()
@@ -699,9 +744,12 @@ def main():
         check("...remembered", json.loads(page.evaluate("localStorage.getItem('lobbyfence.viewopts')")).get("states") is True)
         menu.get_by_text("Place names").click()
         lay = page.evaluate("window.__map.layout || {}")
-        check("...the short names stay with Place names off (a switch of their own)",
-              lay.get("lf-state-labels.visibility") == "visible" and lay.get("place_city.visibility") == "none" and lay.get("place_state.visibility") == "none", lay)
+        check("...Place names off hides the short names too (they are names), the state lines stay",
+              lay.get("lf-state-labels.visibility") == "none" and lay.get("lf-state-lines.visibility") == "visible" and
+              lay.get("place_city.visibility") == "none" and lay.get("place_state.visibility") == "none", lay)
         menu.get_by_text("Place names").click()
+        lay = page.evaluate("window.__map.layout || {}")
+        check("...and back with Place names", lay.get("lf-state-labels.visibility") == "visible" and lay.get("place_state.visibility") == "none", lay)
         menu.get_by_text("States").click()
         lay = page.evaluate("window.__map.layout || {}")
         check("States off: ours hidden, the basemap's state names back",
@@ -1420,6 +1468,21 @@ def main():
         w = wide()
         check("a page as wide as the window: the map spans it, the panel over its top-right corner",
               w["mapw"] == w["body"] and w["pos"] == "absolute" and w["over"] and w["panel"] == 470, w)
+
+        # the server search box: its "Search IP / country" never cut off at the end (it was, in a 470 pixel panel
+        # in print a size up); where the row is too narrow, the lists and Clear move together to the next line
+        def search_row():
+            return page.evaluate("""() => { const i = document.querySelector('.lf-search input'), cs = getComputedStyle(i),
+                    c = document.createElement('canvas').getContext('2d'), row = document.querySelector('.lf-search').getBoundingClientRect();
+                c.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+                const kids = [ i ].concat([ ...document.querySelectorAll('.lf-search-opts > *') ]).map((e) => e.getBoundingClientRect());
+                return { need: Math.ceil(c.measureText(i.placeholder).width), have: Math.floor(i.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)),
+                         font: cs.fontSize, inside: kids.every((k) => k.left >= row.left - 0.5 && k.right <= row.right + 0.5),
+                         lines: [ ...new Set(kids.map((k) => Math.round(k.top))) ].length,
+                         optsTogether: new Set(kids.slice(1).map((k) => Math.round(k.top))).size === 1 }; }""")
+        sr = search_row()
+        check("...the search box shows all of \"Search IP / country\" (the lists beside it or under it, all inside the panel)",
+              sr["have"] >= sr["need"] and sr["inside"] and sr["optsTogether"] and sr["font"] == "15px", sr)
         if SHOTS:
             page.screenshot(path=str(SHOTS / "wide-page.png"))
         page.locator(".lf-ptab").click()
@@ -1436,6 +1499,8 @@ def main():
         page.wait_for_timeout(150)
         w = wide()
         check("back in a window as wide as the page: as before", w["width"] == narrow["width"] and w["left"] == narrow["left"] and w["panel"] == narrow["panel"], [narrow, w])
+        sr = search_row()
+        check("...the search box whole there too", sr["have"] >= sr["need"] and sr["inside"] and sr["optsTogether"], sr)
 
         # a crash and an error the router recorded an hour ago by its own clock (years behind this PC's)
         page.evaluate("""() => { const s = window.view.status; window.__upd = s.updated; s.updated = 1700000000;
@@ -1478,8 +1543,9 @@ def main():
         check("no built-in list from the router: that part is just not shown",
               page.locator(".lf-builtin-game").count() == 0 and "Could not" not in page.locator(".lf-servers-state").inner_text())
         page.locator("#modal").get_by_role("button", name="Close").click()
-        page.evaluate("t => { window.__builtin = t; }", "lobbyfence-servers 1\ngame apex Apex Legends\n3.67.124.64 50.1 8.7 DE 1794184212\n"
-                      "13.113.128.68 35.7 139.7 JP 1794184212\n63.177.165.222 50.1 8.7 DE 1794184212\ngame cod Call of Duty series\n45.32.7.134 40.5 -74.4 US 1794182174\n")
+        # (what the router's builtin-servers gives: address and country, by game)
+        page.evaluate("t => { window.__builtin = t; }", "lobbyfence-builtin 1\ngame apex Apex Legends\n3.67.124.64 DE\n"
+                      "13.113.128.68 JP\n63.177.165.222 DE\ngame cod Call of Duty series\n45.32.7.134 US\n")
         page.get_by_role("button", name="Servers file…").click()
         sm = page.locator("#modal")
         page.wait_for_function("document.querySelectorAll('.lf-servers-game').length === 2")
@@ -1581,9 +1647,22 @@ def main():
         page.wait_for_function("document.querySelector('.lf-servers-empty')")
         check("nothing saved yet says so", "No located servers saved yet" in page.locator("#modal").inner_text())
         page.locator("#modal").get_by_role("button", name="Close").click()
+        # every server on the router comes with LobbyFence now (its finds were sent in and added):
+        # the window says where they went rather than looking empty
+        page.evaluate("window.__execResult = { code: 0, stdout: '# builtin cod 735 Call of Duty series\\nlobbyfence-servers 1\\n' }")
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelector('.lf-servers-empty')")
+        t = page.locator("#modal .lf-servers-empty").inner_text()
+        check("all of the router's servers come with LobbyFence: it says so, with how many",
+              "comes with LobbyFence now (Call of Duty series: 735)" in t and "No located servers" not in t, t)
+        page.locator("#modal").get_by_role("button", name="Send to LobbyFence…").click()
+        t = page.locator("#modal .lf-servers-state").inner_text()
+        check("...and Send says there is nothing new (they come with LobbyFence already)", "come with LobbyFence already" in t, t)
+        page.locator("#modal").get_by_role("button", name="Close").click()
         # where each server came from: one from an imported file keeps that label after the device
         # has played on it - not "this router" (the ones LobbyFence comes with are not in the file)
         page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }",
+                      "# builtin apex 12 Apex Legends\n# builtin cod 735 Call of Duty series\n"
                       "lobbyfence-servers 1\ngame apex Apex Legends\n"
                       "45.77.0.9 51.5 -0.1 GB 1794184300\n3.120.9.9 50.11 8.68 DE 1794184000 imported\n")
         page.get_by_role("button", name="Servers file…").click()
@@ -1592,6 +1671,11 @@ def main():
         s1 = sm.locator(".lf-servers-game").nth(0).locator("summary").inner_text()
         check("imported servers are counted apart from this router's finds",
               "2 server(s)" in s1 and "1 from this router, 1 imported" in s1, s1)
+        check("...a game's servers that come with LobbyFence now are counted next to it",
+              "12 more come with LobbyFence" in s1, s1)
+        t = sm.locator(".lf-servers-builtin-rest").inner_text()
+        check("...and a game with all of them in LobbyFence is named under the list",
+              "Not listed, as LobbyFence comes with them now: Call of Duty series: 735." in t, t)
         sm.locator(".lf-servers-game").nth(0).locator("summary").click()
         trs = sm.locator(".lf-servers-game").nth(0).locator("tr")
         froms = {trs.nth(k).locator("td").nth(1).inner_text(): trs.nth(k).locator("td").nth(4).inner_text() for k in range(1, trs.count())}
@@ -1908,6 +1992,31 @@ def main():
         check("phone width: no sideways overflow", wide[0] <= wide[1] + 1 and not wide[2], wide)
         if SHOTS:
             page.screenshot(path=str(SHOTS / "phone.png"), full_page=True)
+        page.set_viewport_size({"width": 1400, "height": 900})
+
+        # ---- 7a++. the Region rows: every number whole in its box ("-87.6298" lost its
+        # last digit to the spin arrows), the longest ones too, on a phone and a wide panel
+        cfg_reg = {"globals": {".name": "globals", ".type": "globals", "enabled": "1"},
+                   "fortnite": {".name": "fortnite", ".type": "zone", "enabled": "1", "label": "Fortnite", "mode": "enforce",
+                                "strict": "1", "device": ["c0:15:1b:aa:bb:02"], "proto": "udp", "game": "fortnite", "platform": "pc",
+                                "remote_port": ["9000-9199"], "circle": ["41.8781,-87.6298,1250", "-33.8688,-122.4194,20000"]}}
+        boot(page, cfg_reg)
+        def region_fit():
+            return page.evaluate("""() => [ ...document.querySelectorAll('.lf-crow .lf-input') ].map((i) => {
+                const cs = getComputedStyle(i), c = document.createElement('canvas').getContext('2d'), r = i.getBoundingClientRect();
+                c.font = cs.fontStyle + ' ' + cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily;
+                const box = r.width - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+                return { v: i.value, need: Math.ceil(c.measureText(i.value).width), box: Math.floor(box), arrows: cs.appearance !== 'textfield',
+                         inside: r.right <= i.closest('.lf-crow').getBoundingClientRect().right + 0.5 }; })""")
+        for vw in (1400, 2100, 390):
+            page.set_viewport_size({"width": vw, "height": 900})
+            page.wait_for_timeout(200)
+            rf = region_fit()
+            check("Region rows at %d px: each latitude, longitude and radius shown whole (no spin arrows over them)" % vw,
+                  len(rf) == 6 and all(x["need"] <= x["box"] and not x["arrows"] and x["inside"] for x in rf)
+                  and [x["v"] for x in rf] == ["41.8781", "-87.6298", "1250", "-33.8688", "-122.4194", "20000"], rf)
+        if SHOTS:
+            page.locator(".lf-circles").screenshot(path=str(SHOTS / "region-rows.png"))
         page.set_viewport_size({"width": 1400, "height": 900})
 
         # ---- 7b. nothing learned: diagnostics + stopped service

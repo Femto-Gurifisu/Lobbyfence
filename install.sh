@@ -12,6 +12,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 set -e
 
 FILES="

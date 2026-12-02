@@ -37,12 +37,20 @@ fail() { printf '{"error":"%s"}\n' "$(printf '%s' "$1" | jstr)"; exit 0; }
 valid_zone() { case "$1" in ''|*[!A-Za-z0-9_]*) return 1;; esac; [ "${#1}" -le 64 ]; }
 valid_addr() { case "$1" in ''|*[!0-9A-Fa-f:./]*) return 1;; esac; [ "${#1}" -le 49 ]; }
 
-# run a command, answer like LuCI's fs.exec: {"code":..,"stdout":"..","stderr":".."}
+# the answer to a command, like LuCI's fs.exec: {"code":..,"stdout":"..","stderr":".."}.
+# Its texts are streamed, never one argument: where printf is a program of its
+# own, one argument over 128 KB stops it ("Argument list too long") - the list
+# LobbyFence comes with is 180 KB, a zone's servers and a debug report can be more
+answer() { # code stdout-file stderr-file
+	printf '{"code":%d,"stdout":"' "$1"; jstr < "$2"; printf '","stderr":"'; jstr < "$3"; printf '"}\n'
+}
+
+# run a command, answer like LuCI's fs.exec
 run() {
 	local out="$LF_RUN/cgi.out.$$" err="$LF_RUN/cgi.err.$$" rc
 	"$@" > "$out" 2> "$err" < /dev/null
 	rc=$?
-	printf '{"code":%d,"stdout":"%s","stderr":"%s"}\n' "$rc" "$(jstr < "$out")" "$(jstr < "$err")"
+	answer "$rc" "$out" "$err"
 	rm -f "$out" "$err"
 }
 
@@ -77,7 +85,7 @@ case "$cmd" in
 			servers)
 				valid_zone "$2" || fail "bad zone"
 				if [ -f "$LF_RUN/$2.servers" ]; then
-					printf '{"text":"%s"}\n' "$(jstr < "$LF_RUN/$2.servers")"
+					printf '{"text":"'; jstr < "$LF_RUN/$2.servers"; printf '"}\n'
 				else
 					fail "no servers"
 				fi;;
@@ -122,12 +130,12 @@ case "$cmd" in
 		out="$LF_RUN/cgi.out.$$"; err="$LF_RUN/cgi.err.$$"
 		"$LF" import-servers - > "$out" 2> "$err"
 		rc=$?
-		printf '{"code":%d,"stdout":"%s","stderr":"%s"}\n' "$rc" "$(jstr < "$out")" "$(jstr < "$err")"
+		answer "$rc" "$out" "$err"
 		rm -f "$out" "$err";;
 	config)
 		# what the page shows: changes waiting to be applied, else the live settings
 		if [ -f "$STAGED" ]; then f="$STAGED"; st=true; else f="$CONF"; st=false; fi
-		printf '{"staged":%s,"text":"%s"}\n' "$st" "$( [ -f "$f" ] && jstr < "$f")";;
+		printf '{"staged":%s,"text":"' "$st"; [ -f "$f" ] && jstr < "$f"; printf '"}\n';;
 	stage)
 		# the rest of the body is the whole configuration: cleaned, then kept
 		# aside until "apply" (like LuCI's Save)

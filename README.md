@@ -441,7 +441,7 @@ What is different on Asuswrt-Merlin:
     | --- | --- |
     | GT-BE98 Pro, RT-BE96U, RT-BE88U / RT-BE7200, RT-BE86U, RT-BE92U, RT-BE58 Go | 4.19.294 |
     | GT-AXE16000, GT-AX6000, GT-AX11000 Pro, RT-AX86U Pro, RT-AX88U Pro, ZenWiFi Pro XT12 | 4.19.183 |
-    | RT-AX86U / RT-AX86S, RT-AX68U, GT-AXE11000, RT-AX58U / RT-AX3000 | 4.1.52 |
+    | RT-AX86U / RT-AX86S, RT-AX68U, GT-AXE11000, RT-AX58U / RT-AX3000, TUF-AX5400 (GNUton) | 4.1.52 |
     | RT-AX88U, GT-AX11000 | 4.1.51 |
 
     ASUS's firmware has no netem, so LobbyFence carries a module built from
@@ -450,7 +450,9 @@ What is different on Asuswrt-Merlin:
     precompiled drivers for that model (the kernel structures both use are
     laid out identically); ASUS ships none with debug information for the
     RT-AX58U and RT-BE58 Go, so those two rest on the build and the check on
-    the router. The details are in `asuswrt-merlin/netem/README.md`. A
+    the router. The TUF-AX5400 (firmware from GNUton's fork of Merlin) is the
+    RT-AX58U's platform with the same kernel source and configuration, so it
+    gets the RT-AX58U's module. The details are in `asuswrt-merlin/netem/README.md`. A
     module is used only on a matching model and kernel (`nvram get
     productid` or `odmpid`, `uname -r`), and it has to pass four safety
     steps:
@@ -496,6 +498,8 @@ Supported models: the ones Merlin builds firmware for, on 3004.388.x or
 * Wi-Fi 6 / 6E: RT-AX86U / S / Pro, RT-AX88U / Pro, RT-AX68U, RT-AX58U /
   RT-AX3000 (V1), GT-AX6000, GT-AX11000 / Pro, GT-AXE11000, GT-AXE16000,
   ZenWiFi Pro XT12.
+* TUF-AX5400 with GNUton's build of Merlin (3004.388.11_1-gnuton1): the
+  RT-AX58U's platform, and the RT-AX58U's netem module.
 * Wi-Fi 7: GT-BE98 Pro, RT-BE96U, RT-BE88U / RT-BE7200, RT-BE86U, RT-BE92U,
   RT-BE58 Go. Their firmware has the same firewall parts, flow cache and
   add-on support as the Wi-Fi 6 models (checked in Merlin 3006.102.9's
@@ -632,7 +636,7 @@ If matchmaking breaks, put the login / matchmaking / relay servers in
 | `port`          | List: ports / ranges matched on either side (server or device) |
 | `remote_port`   | List: server-side ports / ranges |
 | `local_port`    | List: device-side ports / ranges |
-| `circle`        | List: `latitude,longitude,radius_km` |
+| `circle`        | List: `latitude,longitude,radius_km` - the radius east-west at the circle's middle (circles are round on the map) |
 | `polygon`       | List: `lat,lon;lat,lon;lat,lon...` (at least 3 corners; may cross the antimeridian) |
 | `country`       | List: two-letter country codes |
 | `allow_ip`      | List: always allowed addresses / subnets (wins over everything) |
@@ -1077,6 +1081,15 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
 * **Polygons** are checked on the same flat (Web-Mercator) map you draw them
   on, so a server inside the drawn shape is inside for the router too - the
   test suite checks that the map and the router agree point for point.
+* **Circles** are round on that map too, at any size, and the router decides
+  inside the same way. Their radius is the distance east-west at the middle,
+  so a circle reaches a little less far north than south in real kilometres
+  (on the Globe a big one looks squeezed on its side toward the pole, and the
+  panel says why). The radius in the panel follows the edge handle while you
+  drag it. Grown far enough, a circle takes in the whole map: once it is as
+  wide as the world, drag its edge handle off the map's side (or type a big
+  radius - more than the whole map is the whole map). Its handle then stays on
+  the map, to make it smaller again.
 * **View menu** on the map: *Borderless* (the map fills the browser window
   without a frame - Esc leaves it), *Endless map* (keep scrolling sideways; the
   world repeats - off by default), *Country borders* (on by default), *Place
@@ -1140,6 +1153,18 @@ thing an add-on can do. What LobbyFence does and doesn't do about that:
   takes out the old ones too, so the router works as it would without
   LobbyFence - never with old or half-loaded rules. The page shows the reason,
   and LobbyFence tries again on every learning pass.
+* **Every learning pass checks the rules are all there**, for IPv4 and IPv6,
+  zone by zone - not just that LobbyFence is hooked into the firewall - and
+  puts back what is missing (the log says what it was). If IPv6 rules are
+  still not all there right after loading, IPv6 is left unfiltered and IPv4
+  goes on; diag and the debug report say why, and every Save & Apply tries
+  again.
+* **No other program on the router can change its files.** Some firmware
+  (Asus) runs scripts so that every file they create is writable by any
+  program on the router - LobbyFence's scripts, which the router runs as
+  root, included. LobbyFence writes its files and folders for root only, and
+  an update takes the extra write access away from what an older version
+  left.
 * **It never fills the flash or the memory.** Learned servers are saved
   sparingly, files have size limits, and LobbyFence leaves the last 256 KB of
   the flash / JFFS to the router: when space runs out it keeps its data in
@@ -1207,21 +1232,27 @@ impossible. LobbyFence also runs on the real routers listed under
   running (Merlin: still one page slot and one tab); install from the release
   package (unpacked by that firmware's BusyBox) and `purge` leaving nvram,
   JFFS, hooks, cron, web folders, firewall and ipsets exactly as before.
-* `unit_awk.sh` — the awk helpers (address handling, distance, parsing, the
-  20000-server limit per zone).
+* `unit_awk.sh` — the awk helpers (address handling, circles, parsing, the
+  20000-server limit per zone, the last-seen times while the router's clock
+  is not set yet). Run with BusyBox's awk and with mawk.
 * `netns_test.sh` — end-to-end: a LAN client, a router running LobbyFence and
   fake game servers in Linux network namespaces, with a fake geolocation API.
   Needs root, `nft`, `python3`, a BusyBox binary and OpenWrt's `uci`; the lag
   simulator checks also need an iproute2 `tc` (`LF_REAL_TC=/path/to/tc`).
 * `luci_js_test.js` — syntax, map geometry and zone-creation logic of the LuCI
-  views (Node.js).
+  views (Node.js), and the map and the router (lobbyfence.awk, with BusyBox's
+  awk or mawk) agreeing on every circle and polygon decision.
 * `browser_map_test.py` — the map page in headless Chromium (Playwright) with
   LuCI and MapLibre stand-ins: welcome screen, new-zone dialog, drawing,
   saving, server dots, WebGL2 failure.
 * `browser_real_maplibre.py <maplibre-dist> [shots] [positron.json]` — the
   same page on the **real** MapLibre GL JS build (WebGL via SwiftShader):
   shapes, server dots, the home pin, every theme, the globe, the View menu and
-  real mouse drags. Pass the `dist` folder of a maplibre-gl release (its
+  real mouse drags. Circles of every size - across the antimeridian, past the
+  top or bottom of the map, wider than the world, taking in the whole map - are
+  checked pixel by pixel against the router's rule, flat and on the globe (its
+  pole caps too), with no line drawn where a shape is cut; the edge handle
+  dragged off the map's side, with the endless map off and on. Pass the `dist` folder of a maplibre-gl release (its
   `dist.zip` on GitHub); with OpenFreeMap's `styles/positron/style.json`
   (github.com/hyperknot/openfreemap-styles) it also checks the real basemap
   layers: country borders on/off and the Antarctica label in every theme.
@@ -1292,6 +1323,20 @@ impossible. LobbyFence also runs on the real routers listed under
   tier, against `fake_geo.py` behaving like ip-api.com (15 a minute, `X-Rl`,
   `X-Ttl`, 429, 100 per request): a burst of 2500 new servers, `whereis` and
   *Test API* counted, other devices using up the count, a 429, a clock jump.
+* `ipt_complete_unit.sh <workdir> [busybox]` — whether the iptables rules
+  are all there, in both families, with stand-ins for `iptables` /
+  `ip6tables` that keep their tables in files: a learning pass puts back a
+  zone's chains that went missing (IPv6 - what happened on an Asus router -
+  and IPv4), not on a guess when `ip6tables` doesn't answer, and not for a
+  zone that is saved but not applied yet; IPv6 rules that are not all there
+  after loading (IPv6 left out with the reason in diag and the debug
+  report, IPv4 goes on, the next apply tries again); a rules file that came
+  out without its zone is written again; nothing writable by others under
+  Asus's umask 0, and a RAM folder an older version left that way is fixed;
+  the debug report's time with its UTC offset; a crash in the learning pass's
+  server-list step pinned to the part it came in (the real loop, with an `ip`
+  that crashes), a sort by region that fails half way leaving the last
+  verdicts and doing it again next pass, a deleted zone's leftover files swept.
 * `merlin_unit.sh <workdir> [shell]` — the Merlin rules this test kernel
   can't load: `SKIPLOG` in the zone chains, the lag queue per direction.
   Also `SKIPLOG` as a module (4.19 kernels): loaded once per boot, then

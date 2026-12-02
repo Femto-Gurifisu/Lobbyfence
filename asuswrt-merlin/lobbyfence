@@ -18,6 +18,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 LF_HOME="${LF_HOME:-/jffs/addons/lobbyfence}"
 export LF_HOME
 export LF_SHARE="${LF_SHARE:-$LF_HOME/share}"
@@ -53,8 +57,10 @@ have() { type "$1" >/dev/null 2>&1; }
 # place in /tmp before LobbyFence started, is removed - never written through
 run_dir() {
 	local o
-	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 }')"
-	[ -z "$o" ] || [ "$o" = d0 ] || rm -rf "$LF_RUN"
+	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 (substr($1, 6, 1) substr($1, 9, 1) ~ /w/ ? "w" : "") }')"
+	[ -z "$o" ] || [ "$o" = d0 ] || [ "$o" = d0w ] || rm -rf "$LF_RUN"
+	# (made before 1.4.8 where scripts run with umask 0: writable by every program, its files too)
+	[ "$o" = d0w ] && chmod -R go-w "$LF_RUN"
 	mkdir -p "$LF_RUN"
 }
 log() {
@@ -179,7 +185,7 @@ put() { # file  (content on stdin)
 web_data() {
 	local z
 	mkdir -p "$DATA"
-	printf '{"text":"%s"}\n' "$( [ -f "$LF_CONF_FILE" ] && jstr < "$LF_CONF_FILE")" | put "$DATA/config.json"
+	{ printf '{"text":"'; [ -f "$LF_CONF_FILE" ] && jstr < "$LF_CONF_FILE"; printf '"}\n'; } | put "$DATA/config.json"
 	ln -sf "$LF_RUN/status.json" "$DATA/status.json"
 	[ -f "$CUSTOM" ] && ln -sf "$CUSTOM" "$DATA/cs.json"
 	for z in $(awk '$1 == "config" && $2 == "zone" { n = $3; gsub(/\047/, "", n); if (n ~ /^[A-Za-z0-9_]+$/) print n }' "$LF_CONF_FILE" 2>/dev/null); do
@@ -287,8 +293,17 @@ pdecode() {
 valid_zone() { case "$1" in ''|*[!A-Za-z0-9_]*) return 1;; esac; [ "${#1}" -le 64 ]; }
 valid_addr() { case "$1" in ''|*[!0-9A-Fa-f:./]*) return 1;; esac; [ "${#1}" -le 49 ]; }
 
+# (the texts are streamed, never one argument: Merlin's printf is a program of
+# its own, and one argument over 128 KB stops it - "Argument list too long" left
+# the list LobbyFence comes with, 180 KB, as an empty answer the page waited on)
 answer() { # id code stdout-file stderr-file
-	printf '{"done":true,"code":%d,"stdout":"%s","stderr":"%s"}\n' "$2" "$(jstr < "$3")" "$(jstr < "$4")" | put "$DATA/res-$1.json"
+	{
+		printf '{"done":true,"code":%d,"stdout":"' "$2"
+		jstr < "$3"
+		printf '","stderr":"'
+		jstr < "$4"
+		printf '"}\n'
+	} | put "$DATA/res-$1.json"
 	answered "$1"
 }
 

@@ -63,7 +63,7 @@ NV_WAN_IF=wan_ifname
 
 fw_diag() {
 	fw_v6
-	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo 'not filtered (ip6tables refused the rules)'; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; else echo filtered; fi)"
+	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo "not filtered ($(v6_off_why))"; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; else echo filtered; fi)"
 	echo "hardware acceleration (CTF): $(fw_ctf && echo 'on - game devices are excluded so their traffic is still checked' || echo off)"
 	fw_sfe && echo "software fast path (SFE): ON - connections that are already running skip the filter and the lag simulator; set Setup > Basic Setup > Shortcut Forwarding Engine to CTF or Disable"
 	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo "netem (built into the kernel), tc $TC" || echo "tc is missing")"

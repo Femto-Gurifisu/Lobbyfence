@@ -433,8 +433,9 @@ function stateAbbrExpr() {
 }
 
 /* the States layers, styled for the theme: state lines under the names, the
-   short forms on top (hidden until View → States is on) */
-function addStateLayers(s, theme, on) {
+   short forms on top (hidden until View → States is on; the short forms are
+   names, so they also follow View → Place names) */
+function addStateLayers(s, theme, on, names) {
 	var src = null, like = null, firstSymbol = -1, m, ex;
 	Object.keys(s.sources || {}).forEach(function(k) {
 		if (!src && s.sources[k].type === 'vector')
@@ -468,7 +469,7 @@ function addStateLayers(s, theme, on) {
 	s.layers.push({
 		id: 'lf-state-labels', type: 'symbol', source: src, 'source-layer': 'place', minzoom: 2,
 		filter: ex.filter,
-		layout: { 'visibility': vis, 'text-field': ex.text, 'text-font': like.layout['text-font'],
+		layout: { 'visibility': on && names !== false ? 'visible' : 'none', 'text-field': ex.text, 'text-font': like.layout['text-font'],
 		          'text-size': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 2, 10, 5, 13, 8, 16 ],
 		          'text-letter-spacing': 0.08, 'text-padding': 1 },
 		paint: { 'text-color': m.label, 'text-halo-color': m.halo, 'text-halo-width': 1.4 }
@@ -478,7 +479,7 @@ function addStateLayers(s, theme, on) {
 
 var DEFAULT_RADIUS_KM = 500;
 var EARTH_KM = 6371.0088;
-var POLE_LAT = 85;
+var BIG_CIRCLE_KM = 3000;   /* a circle this wide looks squeezed on the globe: the panel says why */
 var MAX_ROWS = 300;
 /* location pin for home, drawn in the theme's circle colour (no shadow box behind it) */
 var PIN_PATH = 'M12 1.5C7.6 1.5 4 5 4 9.4c0 5.9 8 13.1 8 13.1s8-7.2 8-13.1C20 5 16.4 1.5 12 1.5z';
@@ -729,6 +730,16 @@ function themedStyle(base, theme) {
 	var s = JSON.parse(JSON.stringify(base)), m = theme.map;
 
 	[ 'center', 'zoom', 'bearing', 'pitch' ].forEach(function(k) { delete s[k]; });
+	/* No ice fills (in every theme). The basemap's glacier and ice-shelf layers
+	   are see-through, end at zoom 8, take other shapes at each zoom and have no
+	   ice shelves below zoom 2: zooming in and out, Antarctica changed shade
+	   and its big ice shelves (Ross, Ronne) came and went - and with the world
+	   narrower than the map, the Ross Ice Shelf, which reaches the world's ends
+	   (180 degrees), showed as a tall straight cut there. Without them the ice
+	   is the land's colour and the ice shelves the sea's at every zoom up to 8. */
+	s.layers = (s.layers || []).filter(function(l) {
+		return !(l.type === 'fill' && l['source-layer'] === 'landcover' && /ice|glacier/.test(String(l.id).toLowerCase()));
+	});
 	if (!m)
 		return s;
 
@@ -1015,7 +1026,13 @@ var STYLE_CSS = [
 	'.lf-sm{font-size:12px}',
 	'.lf-circles{max-height:132px;overflow:auto}',
 	'.lf-crow{display:flex;align-items:center;gap:4px;margin:4px 0}',
-	'.lf-crow .lf-input{width:72px;padding:3px 5px;font-size:12px}',
+	/* (each box as wide as its longest value - "-122.4194" - no spin arrows eating into it;
+	   the arrow keys still step the number) */
+	'.lf-crow .lf-input{flex:0 1 auto;min-width:0;padding:3px 5px;font-size:12px;-moz-appearance:textfield;appearance:textfield}',
+	'.lf-crow .lf-input::-webkit-inner-spin-button,.lf-crow .lf-input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}',
+	'.lf-crow .lf-lat{width:calc(8.6ch + 12px)}',
+	'.lf-crow .lf-lon{width:calc(9.6ch + 12px)}',
+	'.lf-crow .lf-rad{width:calc(5.6ch + 12px)}',
 	'.lf-crow .lf-num{min-width:24px;cursor:pointer;color:var(--lf-muted)}',
 	'.lf-crow .lf-num:hover{color:var(--lf-text)}',
 	'.lf-app .lf-tabs{display:flex;border-bottom:1px solid var(--lf-border)}',
@@ -1023,7 +1040,11 @@ var STYLE_CSS = [
 	'.lf-app .lf-tab.lf-on{color:var(--lf-text);border-bottom-color:var(--lf-accent)}',
 	'.lf-search{padding:8px 12px;border-bottom:1px solid var(--lf-border)}',
 	'.lf-search{display:flex;flex-wrap:wrap;gap:6px}',
-	'.lf-search .lf-input{flex:1 1 120px;min-width:0;width:auto}',
+	/* the search box never narrower than its "Search IP / country" (it was cut
+	   off at the end beside the lists); where the row is too narrow for both,
+	   the lists and Clear go together to the next line */
+	'.lf-search .lf-input{flex:1 1 calc(9.75em + 20px);min-width:0;width:auto}',
+	'.lf-search-opts{display:flex;flex-wrap:wrap;gap:6px;flex:0 1 auto;min-width:0}',
 	'.lf-search .lf-select,.lf-search .lf-btn{flex:none}',
 	'.lf-app .lf-search .lf-select{font-size:12px;padding:4px 6px}',
 	'.lf-list{flex:1 0 auto;min-height:160px}',
@@ -1216,45 +1237,112 @@ function distanceKm(lat1, lon1, lat2, lon2) {
 	return EARTH_KM * 2 * Math.atan2(Math.sqrt(Math.min(1, a)), Math.sqrt(Math.max(0, 1 - a)));
 }
 
-/* [lon, lat] reached from lat/lon after `km` on `bearing` degrees;
- * the longitude is left unwrapped (relative to `lon`) */
-function destination(lat, lon, km, bearing) {
-	var d = km / EARTH_KM, p1 = toRad(lat), b = toRad(bearing);
-	var p2 = Math.asin(Math.sin(p1) * Math.cos(d) + Math.cos(p1) * Math.sin(d) * Math.cos(b));
-	var dl = Math.atan2(Math.sin(b) * Math.sin(d) * Math.cos(p1), Math.cos(d) - Math.sin(p1) * Math.sin(p2));
-	return [ lon + toDeg(dl), toDeg(p2) ];
+/* Circles are round on the flat (Web-Mercator) map: the radius is the
+ * distance east-west at the circle's middle, and "inside" is decided in the
+ * map's plane, like polygons - the router does exactly the same (in_circle in
+ * lobbyfence.awk). They used to cover the same km in every direction, which
+ * the flat map showed as an oval growing taller than wide (a user's recording).
+ * circleMerc: the middle (x: radians of longitude, y: Mercator y) and the
+ * radius in those units. */
+function circleMerc(c) {
+	var la = Math.max(-85.05, Math.min(85.05, c.lat));
+	return { x: toRad(c.lon), y: mercY(la), r: c.r / EARTH_KM / Math.cos(toRad(la)) };
 }
 
-/* GeoJSON ring approximating a geodesic circle, valid across the
- * antimeridian and around the poles */
-function circleRing(c, steps) {
-	var n = steps || 96, ring = [], i, p, prev = null;
-	var north = distanceKm(c.lat, c.lon, 90, 0) < c.r;
-	var south = distanceKm(c.lat, c.lon, -90, 0) < c.r;
+/* how far a place is from a circle's middle, in circle radii (inside: <= 1);
+   the nearest way round the world */
+function circleReach(c, lat, lon) {
+	var m = circleMerc(c), dx = toRad(wrapLon(lon - c.lon)), dy = mercY(lat) - m.y;
+	return Math.sqrt(dx * dx + dy * dy) / m.r;
+}
 
-	if (north && south)
-		return [ [ -180, -POLE_LAT ], [ 180, -POLE_LAT ], [ 180, POLE_LAT ], [ -180, POLE_LAT ], [ -180, -POLE_LAT ] ];
+function inCircle(c, lat, lon) {
+	var m = circleMerc(c), dx = toRad(wrapLon(lon - c.lon)), dy = mercY(lat) - m.y;
+	return dx * dx + dy * dy <= m.r * m.r;
+}
 
+/* [lon, lat] on a circle's edge, `a` degrees clockwise from straight up (on the flat map) */
+function circlePoint(c, a) {
+	var m = circleMerc(c), t = toRad(a);
+	return [ c.lon + toDeg(m.r * Math.sin(t)), invMercDeg(toDeg(m.y + m.r * Math.cos(t))) ];
+}
+
+/* the circle whose edge a handle dragged to lat/lon is on: its radius (km), where
+ * on it (degrees clockwise from up), and `out`: dragged past the world's side
+ * or its top or bottom (going on round the world there would shrink it) */
+function circleThrough(c, lat, lon) {
+	var m = circleMerc(c), dx = toRad(lon - c.lon), dy = mercY(lat) - m.y;
+	var out = Math.abs(dx) >= Math.PI || Math.abs(lat) >= 85;
+	dx = Math.max(-Math.PI, Math.min(Math.PI, dx));
+	return { r: Math.sqrt(dx * dx + dy * dy) * EARTH_KM * Math.cos(toRad(Math.max(-85.05, Math.min(85.05, c.lat)))),
+		a: toDeg(Math.atan2(dx, dy)), out: out && Math.sqrt(dx * dx + dy * dy) >= Math.PI };
+}
+
+/* the radius (km) at which a circle takes in the whole map: out to the map's
+   farthest corner from its middle. Radii were capped at 20 000 km, short of
+   that, so a big circle never quite took the map over (a user's recording). */
+function circleCoverKm(c) {
+	var la = Math.max(-85.05, Math.min(85.05, c.lat)), y = Math.abs(mercY(la)) + mercY(90);
+	return Math.ceil(Math.sqrt(Math.PI * Math.PI + y * y) * EARTH_KM * Math.cos(toRad(la)));
+}
+
+/* where a circle's edge handle sits: on its edge `a` degrees clockwise from up,
+   or - once the edge is past the map - at the map's edge on that line, so it can
+   still be grabbed to make the circle smaller */
+function circleHandle(c, a, back) {
+	var m = circleMerc(c), t = toRad(a), s = Math.sin(t), co = Math.cos(t), lim = mercY(84), d = m.r;
+	if (Math.abs(s) > 1e-9) d = Math.min(d, toRad(s > 0 ? 179 - wrapLon(c.lon) : wrapLon(c.lon) + 179) / Math.abs(s));   /* (on the world as drawn) */
+	if (Math.abs(co) > 1e-9) d = Math.min(d, ((co > 0 ? lim : -lim) - m.y) / co);
+	if (d < Math.min(m.r, 0.05) && !back)
+		return circleHandle(c, a + 180, true);   /* (a middle at the map's very top: the other way) */
+	if (d >= m.r)
+		return circlePoint(c, a);   /* (on its edge) */
+	d = Math.max(0, d);
+	return [ wrapLon(c.lon) + toDeg(d * s), invMercDeg(toDeg(Math.max(-lim, Math.min(lim, m.y + d * co)))) ];
+}
+
+/* A circle for the map: `rings`, the polygon to fill (GeoJSON coordinates),
+ * and `edge`, the lines to draw round it. A circle wider than the world is cut
+ * to one world's width round its middle (the rest is the same ground again);
+ * one past the top or bottom of the map is cut there, at latitude 90 so a
+ * globe fills the pole cap from it. Neither cut is part of the edge - drawn,
+ * they showed as a line straight up the map. Longitudes stay within a turn of 0. */
+function circleShape(c, steps) {
+	var m = circleMerc(c), top = mercY(90), n = steps || Math.min(360, Math.max(96, Math.ceil(c.r / 30)));
+	var ring = [], cut = [], line = [], runs = [], run = null, i, t, dx, y, cx, cy;
 	for (i = 0; i <= n; i++) {
-		p = destination(c.lat, c.lon, c.r, i * 360 / n);
-		if (prev !== null) {
-			while (p[0] - prev > 180) p[0] -= 360;
-			while (p[0] - prev < -180) p[0] += 360;
+		t = 2 * Math.PI * (i % n) / n;
+		dx = m.r * Math.sin(t); y = m.y + m.r * Math.cos(t);
+		cx = Math.abs(dx) > Math.PI; cy = Math.abs(y) > top;
+		dx = Math.max(-Math.PI, Math.min(Math.PI, dx));
+		y = Math.max(-top, Math.min(top, y));
+		line.push([ c.lon + toDeg(dx), invMercDeg(toDeg(y)) ]);
+		ring.push([ c.lon + toDeg(dx), cy ? (y > 0 ? 90 : -90) : invMercDeg(toDeg(y)) ]);
+		cut.push(cx || cy);
+	}
+	/* the edge: the runs between cuts, each reaching to the cut either side */
+	for (i = 0; i <= n; i++) {
+		if (!cut[i]) {
+			if (!run) runs.push(run = i > 0 && cut[i - 1] ? [ line[i - 1] ] : []);
+			run.push(line[i]);
 		}
-		prev = p[0];
-		ring.push(p);
+		else if (run) {
+			run.push(line[i]);
+			run = null;
+		}
 	}
+	if (runs.length > 1 && !cut[0] && !cut[n])
+		runs[0] = runs.pop().concat(runs[0].slice(1));   /* (round past the start: one run) */
+	return { rings: [ ring ], edge: runs.filter(function(r) { return r.length > 1; }) };
+}
 
-	if (north || south) {
-		/* the ring winds once around the pole, so its last point sits 360
-		 * degrees from the first: close it along the pole's edge */
-		var lat = north ? POLE_LAT : -POLE_LAT;
-		ring.push([ ring[ring.length - 1][0], lat ], [ ring[0][0], lat ], ring[0].slice());
-	}
-	else {
-		ring[ring.length - 1] = ring[0].slice();
-	}
-	return ring;
+/* the map area that shows a circle whole */
+function circleBounds(c) {
+	var b = ringBounds(circleShape(c, 64).rings[0]);
+	b[0][1] = Math.max(b[0][1], WORLD_BOUNDS[0][1]); b[1][1] = Math.min(b[1][1], WORLD_BOUNDS[1][1]);
+	if (b[1][0] - b[0][0] >= 359.9)
+		b[0][0] = -180, b[1][0] = 180;
+	return b;
 }
 
 function ringBounds(ring) {
@@ -2368,7 +2456,7 @@ var RELEASES_URL = 'https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest
  * servers in these data-centre networks are sent - never a player's own address,
  * which peer-to-peer games show too - and only for the games below. A copy of
  * files/usr/share/lobbyfence/server-networks.txt (tests/safety_static.py checks that they match). */
-var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/16 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.0.0/16 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/17 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 3.0.0.0/8 13.32.0.0/11 13.112.0.0/12 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/11 15.128.0.0/10 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/10 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.0.0.0/8 63.176.0.0/15 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 103.43.72.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24 208.76.222.0/24';
+var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/15 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 103.43.72.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24 208.76.222.0/24';
 /* not sent: peer-to-peer games (like the fighting games: players, not servers) and
    Minecraft (players' and communities' own servers) */
 var NOT_SHARED_GAMES = [ 'gta', 'minecraft' ];
@@ -2697,7 +2785,8 @@ return view.extend({
 						]),
 						E('div', { 'class': 'lf-pservers' }, [
 							this.tabsNode,
-							E('div', { 'class': 'lf-search' }, [ this.searchInput, this.countrySelect, this.rangeSelect, this.forgetButton ]),
+							E('div', { 'class': 'lf-search' }, [ this.searchInput,
+								E('div', { 'class': 'lf-search-opts' }, [ this.countrySelect, this.rangeSelect, this.forgetButton ]) ]),
 							this.listNode
 						])
 					])
@@ -2779,8 +2868,8 @@ return view.extend({
 	styleFor: function() {
 		var t = this.theme();
 		if (t.satellite)
-			return addStateLayers(addExtraLabels(satelliteStyle(this.baseStyle)), t, this.states);
-		return this.baseStyle ? addStateLayers(addExtraLabels(themedStyle(this.baseStyle, t)), t, this.states) : rasterStyle(t);
+			return addStateLayers(addExtraLabels(satelliteStyle(this.baseStyle)), t, this.states, this.labels);
+		return this.baseStyle ? addStateLayers(addExtraLabels(themedStyle(this.baseStyle, t)), t, this.states, this.labels) : rasterStyle(t);
 	},
 
 	applyTheme: function(name, initial) {
@@ -3204,18 +3293,20 @@ return view.extend({
 	addLayers: function() {
 		var map = this.map, t = this.theme(), o = t.overlay, empty = { type: 'FeatureCollection', features: [] };
 
-		[ 'lf-circles', 'lf-draft', 'lf-servers' ].forEach(function(id) {
+		[ 'lf-circles', 'lf-edges', 'lf-draft', 'lf-servers' ].forEach(function(id) {
 			if (!map.getSource(id))
 				map.addSource(id, { type: 'geojson', data: empty });
 		});
 
 		if (!map.getLayer('lf-circle-fill'))
 			map.addLayer({ id: 'lf-circle-fill', type: 'fill', source: 'lf-circles',
-				/* clear inside; a light tint only while a shape is selected for editing */
-				/* see-through blue; a little stronger while a shape is selected for editing */
-				paint: { 'fill-color': o.circle, 'fill-opacity': [ 'case', [ '==', [ 'get', 'sel' ], 1 ], 0.22, 0.1 ] } });
+				/* see-through blue; a little stronger while a shape is selected for editing.
+				   No anti-aliasing: the edge layer draws the outline, and a big circle is cut
+				   into pieces (at the antimeridian, over a pole) whose seams it would show */
+				paint: { 'fill-color': o.circle, 'fill-antialias': false,
+					'fill-opacity': [ 'case', [ '==', [ 'get', 'sel' ], 1 ], 0.22, 0.1 ] } });
 		if (!map.getLayer('lf-circle-line'))
-			map.addLayer({ id: 'lf-circle-line', type: 'line', source: 'lf-circles',
+			map.addLayer({ id: 'lf-circle-line', type: 'line', source: 'lf-edges',
 				paint: { 'line-color': [ 'case', [ '==', [ 'get', 'sel' ], 1 ], o.circleSel || o.circle, o.circle ],
 					'line-width': [ 'case', [ '==', [ 'get', 'sel' ], 1 ], 3.5, 2 ] } });
 		if (!map.getLayer('lf-draft-line'))
@@ -3400,7 +3491,7 @@ return view.extend({
 			this.borders, function(on) { self.setBorders(on); }));
 		this.viewMenu.appendChild(item(_('Place names'), _('Names of countries, cities, seas and so on - switch off for a plain map'),
 			this.labels, function(on) { self.setLabels(on); }));
-		this.viewMenu.appendChild(item(_('States'), _('The lines between states and provinces, and each one\'s short name (NY, CA, ON, NSW, SP ...)'),
+		this.viewMenu.appendChild(item(_('States'), _('The lines between states and provinces, and each one\'s short name (NY, CA, ON, NSW, SP ...) while Place names is on'),
 			this.states, function(on) { self.setStates(on); }));
 		this.viewMenu.style.display = '';
 		this.viewButton.classList.add('lf-on');
@@ -3455,14 +3546,17 @@ return view.extend({
 	},
 
 	/* our state lines and short names on or off; with them on, the basemap's own
-	   (long) state names make way */
+	   (long) state names make way. The short names are names: with Place names
+	   off they are hidden too, only the lines stay */
 	applyStates: function() {
 		var self = this, st = this.map && this.styleReady && this.map.getStyle && this.map.getStyle();
 		if (!st || !st.layers)
 			return;
 		st.layers.forEach(function(l) {
-			if (l.id === 'lf-state-lines' || l.id === 'lf-state-labels')
+			if (l.id === 'lf-state-lines')
 				self.map.setLayoutProperty(l.id, 'visibility', self.states ? 'visible' : 'none');
+			else if (l.id === 'lf-state-labels')
+				self.map.setLayoutProperty(l.id, 'visibility', self.states && self.labels ? 'visible' : 'none');
 			else if (l.type === 'symbol' && !/^lf-/.test(l.id) && /state/.test(String(l.id).toLowerCase()))
 				self.map.setLayoutProperty(l.id, 'visibility', self.labels && !self.states ? 'visible' : 'none');
 		});
@@ -3493,6 +3587,8 @@ return view.extend({
 		store('globe', this.globe);
 		this.applyProjection();
 		this.applyLimits();
+		if (this.regionSec)
+			this.renderRegions();   /* (the note on big circles is for the globe) */
 		/* (MapLibre swaps the projection a moment later: the limits once more then -
 		   the globe zoomed out further than the flat map goes comes back to the
 		   whole world) */
@@ -4140,7 +4236,7 @@ return view.extend({
 		if (this.countries.indexOf(String(s.cc).toUpperCase()) >= 0)
 			return 'in';
 		for (i = 0; i < list.length; i++)
-			if (distanceKm(s.lat, s.lon, list[i].lat, list[i].lon) <= list[i].r)
+			if (inCircle(list[i], s.lat, s.lon))
 				return 'in';
 		for (i = 0; i < polys.length; i++)
 			if (inPolygon(polys[i], s.lat, s.lon))
@@ -4161,11 +4257,11 @@ return view.extend({
 		return rule === 'allow' ? 'in' : rule === 'block' ? 'out' : (this.clsOn ? this.classifyFast(s) : this.classify(s));
 	},
 
-	/* km between a server and the nearest circle edge (null without circles) */
+	/* km between a server and the nearest circle edge, at the circle's scale (null without circles) */
 	kmOutside: function(s) {
 		var list = this.circles[this.zone] || [], best = null;
 		list.forEach(function(c) {
-			var d = distanceKm(s.lat, s.lon, c.lat, c.lon) - c.r;
+			var d = (circleReach(c, s.lat, s.lon) - 1) * c.r;
 			if (best === null || d < best) best = d;
 		});
 		return best;
@@ -5008,12 +5104,31 @@ return view.extend({
 			});
 			return games.filter(function(g) { return g.rows.length; });
 		}
-		function render(games) {
+		/* the router's servers the export left out because LobbyFence comes with them:
+		   "# builtin <game> <how many> [<name>]" -> [{ id, n, name }] */
+		function leftOut(text) {
+			var out = [], re = /^# builtin ([a-z0-9_]+) ([0-9]+) ?(.*?)\r?$/gm, m;
+			while ((m = re.exec(String(text)))) {
+				var p = presetById(m[1]);
+				if (+m[2] > 0)
+					out.push({ id: m[1], n: +m[2], name: m[3] || (p && (p.name || p.label)) || m[1] });
+			}
+			return out;
+		}
+		function leftList(left) {
+			return left.map(function(l) { return _('%s: %d').format(l.name, l.n); }).join(', ');
+		}
+		function render(games, left) {
+			left = left || [];
 			listNode.innerHTML = '';
 			if (!games.length) {
-				listNode.appendChild(E('p', { 'class': 'lf-servers-empty' }, _('No located servers saved yet. Play a little (or import a file), and the servers LobbyFence does not come with already show up here.')));
+				listNode.appendChild(E('p', { 'class': 'lf-servers-empty' }, left.length
+					? _('Every server on this router comes with LobbyFence now (%s), so none are listed here: they are under Comes with LobbyFence below, and are not downloaded or sent again. Servers it finds that LobbyFence does not have yet show up here.').format(leftList(left))
+					: _('No located servers saved yet. Play a little (or import a file), and the servers LobbyFence does not come with already show up here.')));
 				return;
 			}
+			var leftBy = {};
+			left.forEach(function(l) { leftBy[l.id] = l; });
 			var now = self.routerNow(), MAX = 300;
 			games.forEach(function(g) {
 				var imp = g.rows.filter(function(r) { return r.imported; }).length, cc = {}, top;
@@ -5057,7 +5172,8 @@ return view.extend({
 					E('summary', {}, [
 						E('strong', {}, g.name), ' - ',
 						E('span', { 'class': 'lf-servers-count' }, _('%d server(s)').format(g.rows.length)),
-						E('span', { 'class': 'lf-muted' }, ' (' + _('%d from this router, %d imported').format(g.rows.length - imp, imp) + (top ? ' · ' + top : '') + ')')
+						E('span', { 'class': 'lf-muted' }, ' (' + _('%d from this router, %d imported').format(g.rows.length - imp, imp) + (top ? ' · ' + top : '') + ')'),
+						leftBy[g.id] ? E('span', { 'class': 'lf-muted lf-servers-builtin-n' }, ' - ' + _('%d more come with LobbyFence').format(leftBy[g.id].n)) : ''
 					]),
 					table,
 					rows.length > MAX ? E('p', { 'class': 'lf-muted' }, _('…and %d more - Download or Copy to get them all.').format(rows.length - MAX)) : '',
@@ -5071,6 +5187,11 @@ return view.extend({
 					])
 				]));
 			});
+			/* games whose servers here all come with LobbyFence now: said, not listed */
+			var rest = left.filter(function(l) { return !games.some(function(g) { return g.id === l.id; }); });
+			if (rest.length)
+				listNode.appendChild(E('p', { 'class': 'lf-muted lf-servers-builtin-rest', 'style': 'font-size:90%;margin:6px 0 0' },
+					_('Not listed, as LobbyFence comes with them now: %s.').format(leftList(rest))));
 		}
 		/* a delete button that asks once more first (a second click within 6 s);
 		   what(): { ask, explain, head, ips } for the router's remove-servers */
@@ -5141,10 +5262,27 @@ return view.extend({
 				]));
 			});
 		}
+		/* the router's builtin-servers: "lobbyfence-builtin 1", "game <id> <name>", then
+		   "<address> <country>" a line (before 1.4.8 a whole servers file: read too) */
+		function parseBuiltin(text) {
+			var games = [], cur = null;
+			if (!/^lobbyfence-(builtin|servers) 1\r?$/m.test(String(text)))
+				return games;
+			String(text).split(/\r?\n/).forEach(function(l) {
+				var m;
+				if ((m = l.match(/^game ([a-z0-9_]+) ?(.*)$/))) {
+					var p = presetById(m[1]);
+					cur = { id: m[1], name: m[2] || (p && (p.name || p.label)) || m[1], rows: [] };
+					games.push(cur);
+				}
+				else if (cur && (m = l.match(/^([0-9a-fA-F:.]+) (?:-?[0-9.]+ -?[0-9.]+ )?([A-Z][A-Z]|--)(?: [0-9]+)?$/)))
+					cur.rows.push({ ip: m[1], cc: m[2] });
+			});
+			return games.filter(function(g) { return g.rows.length; });
+		}
 		function loadBuiltin() {
 			return fs.exec('/usr/sbin/lobbyfence', [ 'builtin-servers' ]).then(function(r) {
-				var text = r && r.code === 0 && r.stdout || '';
-				renderBuiltin(isFile(text) ? parse(text) : []);
+				renderBuiltin(parseBuiltin(r && r.code === 0 && r.stdout || ''));
 			}).catch(function() { renderBuiltin([]); });   /* (an older router: just not shown) */
 		}
 		function load(keepOpen) {
@@ -5154,7 +5292,7 @@ return view.extend({
 					throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
 				current = text;
 				var games = parse(text);
-				render(games);
+				render(games, leftOut(text));
 				if (keepOpen) {
 					var d = listNode.querySelector('details[data-game="' + keepOpen + '"]');
 					if (d) d.open = true;
@@ -5169,7 +5307,7 @@ return view.extend({
 		   you play - every 10 s (on ASUS every 30 s: each refresh there is a request through
 		   the router's add-on settings file); not while something is being done here,
 		   servers are ticked or the browser tab is in the background */
-		function servers(text) { return String(text).replace(/^#.*\n?/gm, ''); }
+		function servers(text) { return String(text).replace(/^#(?! builtin ).*\n?/gm, ''); }
 		function quiet() { return busy || armedN > 0 || !!listNode.querySelector('.lf-servers-pick:checked'); }
 		var followMs = self.serversFollowMs != null ? self.serversFollowMs : MERLIN ? 30000 : 10000;
 		var follow = followMs > 0 && window.setInterval(function() {
@@ -5186,7 +5324,7 @@ return view.extend({
 					return;
 				var open = openGame(), scroll = listNode.scrollTop, d;
 				current = text;
-				render(parse(text));
+				render(parse(text), leftOut(text));
 				if (open && (d = listNode.querySelector('details[data-game="' + open + '"]')))
 					d.open = true;
 				listNode.scrollTop = scroll;
@@ -5217,6 +5355,7 @@ return view.extend({
 				self.download(self.serversFileName(), current);
 				var n = count(games);
 				stateNode.textContent = (n ? _('Downloaded %d server(s) with their locations, for %d game(s).').format(n, games.length)
+					: leftOut(current).length ? _('Downloaded - but every server on this router comes with LobbyFence already, so the file has none: every LobbyFence has them.')
 					: _('Downloaded - but no located servers yet. Play a little first, then download again.'))
 					+ ' ' + _('If the browser blocks it as an insecure download (it does that on http:// router pages), choose Keep - or use Copy.');
 			}).catch(function(err) { fail(_('Could not download them: %s'), err); }).then(function() { setBusy(false); });
@@ -5265,6 +5404,7 @@ return view.extend({
 				shareBox.style.display = 'none';
 				stateNode.textContent = s.known
 					? _('Nothing new to send: the game servers here were imported. The ones your router finds itself can be sent.')
+					: leftOut(current).length ? _('Nothing new to send: the servers your router has found come with LobbyFence already. New ones it finds can be sent.')
 					: _('Nothing to send yet: your router has found no game servers for the listed games that LobbyFence does not come with already (peer-to-peer games have none).');
 				return;
 			}
@@ -5398,17 +5538,24 @@ return view.extend({
 
 	/* ------------------------------------------------------ regions */
 
+	/* the shapes as map features: `areas` to fill, `edges` to draw round them
+	 * (a circle's edge is not its area's outline when a pole is inside) */
 	regionFeatures: function() {
-		var sel = this.selected || {};
-		var feats = (this.circles[this.zone] || []).map(function(c, idx) {
-			return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ circleRing(c) ] },
-				properties: { kind: 'circle', idx: idx, sel: sel.kind === 'circle' && sel.idx === idx ? 1 : 0 } };
+		var sel = this.selected || {}, areas = [], edges = [];
+		function add(kind, idx, rings, edge) {
+			var props = { kind: kind, idx: idx, sel: sel.kind === kind && sel.idx === idx ? 1 : 0 };
+			areas.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: rings }, properties: props });
+			edges.push({ type: 'Feature', geometry: { type: 'MultiLineString', coordinates: edge }, properties: props });
+		}
+		(this.circles[this.zone] || []).forEach(function(c, idx) {
+			var s = circleShape(c);
+			add('circle', idx, s.rings, s.edge);
 		});
 		(this.polygons[this.zone] || []).forEach(function(pts, idx) {
-			feats.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: [ pts.concat([ pts[0] ]) ] },
-				properties: { kind: 'polygon', idx: idx, sel: sel.kind === 'polygon' && sel.idx === idx ? 1 : 0 } });
+			var ring = pts.concat([ pts[0] ]);
+			add('polygon', idx, [ ring ], [ ring ]);
 		});
-		return feats;
+		return { areas: areas, edges: edges };
 	},
 
 	/* ------------------------------------------------------------ home */
@@ -5705,6 +5852,8 @@ return view.extend({
 				orig.forEach(function(p, i) { shape[i] = [ p[0] + dx, clampLat(invMercDeg(mercDeg(p[1]) + dy)) ]; });
 			}
 			self.updateRegionSource();
+			if (kind === 'circle')
+				self.showCircleNumbers(idx);
 		}
 		function up() {
 			map.off(touch ? 'touchmove' : 'mousemove', move);
@@ -5720,8 +5869,25 @@ return view.extend({
 	},
 
 	updateRegionSource: function() {
-		if (this.map && this.styleReady && this.map.getSource('lf-circles'))
-			this.map.getSource('lf-circles').setData({ type: 'FeatureCollection', features: this.regionFeatures() });
+		if (!this.map || !this.styleReady || !this.map.getSource('lf-circles'))
+			return;
+		var f = this.regionFeatures();
+		this.map.getSource('lf-circles').setData({ type: 'FeatureCollection', features: f.areas });
+		if (this.map.getSource('lf-edges'))
+			this.map.getSource('lf-edges').setData({ type: 'FeatureCollection', features: f.edges });
+	},
+
+	/* a circle's numbers in the panel follow its handles while they are dragged
+	   (they stayed at the old size until the handle was let go) */
+	showCircleNumbers: function(ci) {
+		var c = (this.circles[this.zone] || [])[ci], row = c && this.regionSec && this.regionSec.querySelector('.lf-crow[data-ci="' + ci + '"]');
+		if (!row)
+			return;
+		[ [ '.lf-lat', c.lat.toFixed(4) ], [ '.lf-lon', wrapLon(c.lon).toFixed(4) ], [ '.lf-rad', String(Math.round(c.r)) ] ].forEach(function(f) {
+			var el = row.querySelector(f[0]);
+			if (el && el !== document.activeElement)
+				el.value = f[1];
+		});
 	},
 
 	/* a handle: the visible dot inside a target that is finger-sized on touch screens */
@@ -5836,22 +6002,35 @@ return view.extend({
 		list.forEach(function(c, ci) {
 			if (sel.kind !== 'circle' || sel.idx !== ci)
 				return;
+			/* the edge handle stays where it was let go (a big circle's east is
+			   not on its right on a flat map - it jumped there) */
+			var key = self.zone + '/' + ci, hb = self.edgeBearing && self.edgeBearing.key === key ? self.edgeBearing.b : 90;
 			var centre = new ml.Marker({ element: self.handleElement('centre'), draggable: true })
 				.setLngLat([ c.lon, c.lat ]).addTo(self.map);
 			var edge = new ml.Marker({ element: self.handleElement('edge'), draggable: true })
-				.setLngLat(destination(c.lat, c.lon, c.r, 90)).addTo(self.map);
+				.setLngLat(circleHandle(c, hb)).addTo(self.map);
 
 			centre.on('drag', function() {
 				var p = centre.getLngLat();
-				c.lat = Math.max(-89.9, Math.min(89.9, p.lat));
+				c.lat = Math.max(-85, Math.min(85, p.lat));
 				c.lon = wrapLon(p.lng);
-				edge.setLngLat(destination(c.lat, p.lng, c.r, 90));
+				edge.setLngLat(circleHandle({ lat: c.lat, lon: p.lng, r: c.r }, hb));
 				self.updateRegionSource();
+				self.showCircleNumbers(ci);
 			});
 			edge.on('drag', function() {
 				var p = edge.getLngLat();
-				c.r = Math.max(1, Math.min(20000, distanceKm(c.lat, c.lon, p.lat, p.lng)));
+				/* up to taking in the whole map: close to that, or dragged off the map once
+				   the circle is as wide as the world, it does (its far corners can't be
+				   reached with the handle) */
+				var t = circleThrough(c, p.lat, p.lng), all = circleCoverKm(c);
+				c.r = Math.max(1, t.r >= 0.95 * all || t.out ? all : t.r);
 				self.updateRegionSource();
+				self.showCircleNumbers(ci);
+			});
+			edge.on('dragend', function() {
+				var p = edge.getLngLat();
+				self.edgeBearing = { key: key, b: circleThrough(c, p.lat, p.lng).a };
 			});
 			[ centre, edge ].forEach(function(m) {
 				/* redraw after MapLibre has finished with the handle (it is replaced) */
@@ -5978,13 +6157,13 @@ return view.extend({
 
 		function num(c, key, step, min, max, title) {
 			return E('input', {
-				'type': 'number', 'class': 'lf-input', 'step': step, 'min': min, 'max': max, 'title': title,
+				'type': 'number', 'class': 'lf-input lf-' + (key === 'r' ? 'rad' : key), 'step': step, 'min': min, 'max': max, 'title': title,
 				'value': key === 'r' ? Math.round(c[key]) : c[key].toFixed(4),
 				'change': function() {
 					var v = parseFloat(this.value);
 					if (!isFinite(v) || v < min || v > max)
 						return;
-					c[key] = v;
+					c[key] = key === 'r' ? Math.min(v, circleCoverKm(c)) : v;   /* (more than the whole map is the whole map) */
 					self.regionsChanged();
 				}
 			});
@@ -5999,13 +6178,16 @@ return view.extend({
 
 		var sel = this.selected || {};
 		function rowAttrs(kind, idx, extra) {
-			return {
+			var a = {
 				'class': 'lf-crow' + (extra || '') + (sel.kind === kind && sel.idx === idx ? ' lf-sel' : ''),
 				'click': function(ev) {
 					if (/^(INPUT|BUTTON)$/.test(ev.target.tagName)) return;
 					self.select(kind, idx);
 				}
 			};
+			if (kind === 'circle')
+				a['data-ci'] = idx;   /* (showCircleNumbers finds the row by it) */
+			return a;
 		}
 
 		sec.innerHTML = '';
@@ -6027,11 +6209,11 @@ return view.extend({
 			return E('div', rowAttrs('circle', idx), [
 				E('span', {
 					'class': 'lf-num', 'title': _('Show on map'),
-					'click': function() { self.select('circle', idx); self.fitTo(ringBounds(circleRing(c, 32))); }
+					'click': function() { self.select('circle', idx); self.fitTo(circleBounds(c)); }
 				}, '○' + (idx + 1)),
 				num(c, 'lat', 'any', -90, 90, _('Latitude')),
 				num(c, 'lon', 'any', -180, 180, _('Longitude')),
-				num(c, 'r', '1', 1, 20000, _('Radius (km)')),
+				num(c, 'r', '1', 1, 40075, _('Radius (km) - east-west, at its middle')),
 				E('span', { 'class': 'lf-muted lf-sm' }, 'km'),
 				remove(list, idx)
 			]);
@@ -6059,6 +6241,11 @@ return view.extend({
 				: _('Selected - drag its handles to reshape, drag it to move it, Delete removes it, Esc deselects.'))
 				: this.touchScroll() ? _('Tap a shape to edit it (handles appear). One finger moves the map, two fingers zoom; swipe beside the map to scroll the page.')
 				: _('Click a shape to edit it (handles appear); drag a shape to move it.')));
+		/* circles are round on the flat map; on the globe a big one is not */
+		var big = sel.kind === 'circle' && list[sel.idx];
+		if (big && big.r >= BIG_CIRCLE_KM && this.globe)
+			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm lf-stretch', 'style': 'margin-top:4px' },
+				_('Circles are round on the flat map, which the router goes by. On the globe a big one looks squeezed on its side toward the pole.')));
 		this.renderListsSummary(sec);
 	},
 

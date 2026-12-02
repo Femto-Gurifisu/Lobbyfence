@@ -12,6 +12,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 set -u
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 JFFS="${LF_JFFS:-/jffs}"
@@ -187,6 +191,9 @@ if [ -x "$DEST/lobbyfence" ]; then
 fi
 
 mkdir -p "$DEST/bin" "$DEST/share" "$DEST/www/lobbyfence" "$DEST/www/cgi-bin" "$DEST/data" "$HOOKS" || die "cannot write to $DEST"
+# (an earlier install where scripts ran with umask 0 left folders every program
+# could put files into - the ones the router runs as root among them)
+chmod -R go-w "$DEST" 2>/dev/null
 echo "$FILES" | while IFS=: read -r src dst mode; do
 	[ -n "$src" ] || continue
 	[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }

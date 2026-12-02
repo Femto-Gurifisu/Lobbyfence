@@ -7,7 +7,11 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-LF_VERSION="1.4.7"
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
+LF_VERSION="1.4.8"
 LF_TABLE="lobbyfence"
 LF_SHARE="${LF_SHARE:-/usr/share/lobbyfence}"
 LF_RUN="${LF_RUN:-/tmp/lobbyfence}"
@@ -52,8 +56,10 @@ fw_tick() { :; }
 
 now() { date +%s; }
 
-# timestamps are only trusted once the clock has been set (NTP)
-clock_ok() { [ "$(now)" -gt 1704067200 ]; }
+# timestamps are only trusted once the clock has been set (NTP). Asus routers
+# start at 2024-01-01 until then (the limit used to be that very date); this
+# version did not exist before 2026
+clock_ok() { [ "$(now)" -gt 1767225600 ]; }
 
 log() {
 	local lvl="$1"; shift
@@ -75,13 +81,28 @@ lf_logfile() {
 log_trim() {
 	local f
 	for f in "$LF_RUN/log" "$LF_RUN/daemon.err"; do
-		[ -f "$f" ] && [ "$(wc -c < "$f")" -gt 65536 ] && tail -n 300 "$f" > "$f.trim" && cat "$f.trim" > "$f"
+		[ -f "$f" ] && [ "$(wc -c < "$f")" -gt 65536 ] && tail -n 300 "$f" > "$f.trim" && cat "$f.trim" > "$f" && \
+			case "$f" in *.err) : > "$f.seen";; esac
 		rm -f "$f.trim"
 	done
 }
 
-# what the learning loop is doing (a crash report says where it stopped)
-lf_phase() { [ "$LF_IS_DAEMON" = 1 ] && echo "$1" > "$LF_RUN/phase"; return 0; }
+# what the learning loop is doing (a crash report says where it stopped). Error
+# output since the step before gets a line saying which step it came during -
+# a "Segmentation fault" alone does not say which program it was
+lf_phase() {
+	[ "$LF_IS_DAEMON" = 1 ] || return 0
+	[ "$LF_RUN/daemon.err" -nt "$LF_RUN/daemon.err.seen" ] && lf_err_step
+	echo "$1" > "$LF_RUN/phase"
+	return 0
+}
+
+lf_err_step() {
+	local p=""
+	read -r p 2>/dev/null < "$LF_RUN/phase"
+	echo "  ^ during: ${p:-?} ($(date '+%F %T' 2>/dev/null))" >> "$LF_RUN/daemon.err"
+	: > "$LF_RUN/daemon.err.seen"
+}
 
 die() { echo "lobbyfence: $*" >&2; exit 1; }
 
@@ -131,14 +152,17 @@ words_fix() {
 # (no < > either: some router web servers treat "<%" in a file as code)
 json_str() { printf '%s' "$1" | tr -d '"\\\000-\037<>'; }
 
-lines() { [ -f "$1" ] && wc -l < "$1" | tr -d ' ' || echo 0; }
+# (always a number: a file removed between the test and the read counts 0, quietly)
+lines() { [ -f "$1" ] && { wc -l < "$1"; } 2>/dev/null | awk '{ n = $1 } END { print n + 0 }' || echo 0; }
 
 # The RAM folder is root's own: a link, or a folder someone else put in its
 # place in /tmp before LobbyFence started, is removed - never written through.
 ensure_dirs() {
 	local o
-	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 }')"
-	[ -z "$o" ] || [ "$o" = d0 ] || rm -rf "$LF_RUN"
+	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 (substr($1, 6, 1) substr($1, 9, 1) ~ /w/ ? "w" : "") }')"
+	[ -z "$o" ] || [ "$o" = d0 ] || [ "$o" = d0w ] || rm -rf "$LF_RUN"
+	# (made before 1.4.8 where scripts run with umask 0: writable by every program, its files too)
+	[ "$o" = d0w ] && chmod -R go-w "$LF_RUN"
 	mkdir -p "$LF_RUN" "$LF_STATE"
 }
 
@@ -479,10 +503,12 @@ resolve_macs() {
 # ------------------------------------------------------- firewall backend
 
 # Everything that talks to the firewall lives in $LF_SHARE/fw-<backend>.sh:
-# fw-nft.sh (OpenWrt, nftables) or fw-ipt.sh (FreshTomato, iptables + ipset).
+# fw-nft.sh (OpenWrt, nftables) or fw-ipt.sh (FreshTomato, iptables + ipset)
+# and the ones built on it (fw-merlin.sh, fw-ddwrt.sh).
 # They provide fw_exists, fw_build, fw_commit, fw_post_apply, fw_remove,
 # fw_check, fw_zone_servers, fw_zone_mip, fw_load_sets, fw_seen, fw_now,
-# fw_open_left, fw_override, fw_status_json and counters_load.
+# fw_open_left, fw_override, fw_status_json and counters_load. Some also
+# have fw_complete (are all the rules there?) and fw_tick (every 2 s).
 
 # ------------------------------------------------------- learned data files
 
@@ -612,8 +638,9 @@ zone_capped() { # zone dropped -> 0 when servers were dropped
 }
 
 harvest() {
-	local t="$1" z f exp added touched expired dropped last
+	local t="$1" z f exp added touched expired dropped last unset=0
 	HARVEST_NEW=0
+	clock_ok || unset=1
 	for z in $ZONES_ON; do
 		zone_load "$z"
 		f="$LF_STATE/$z.ips"
@@ -629,8 +656,8 @@ harvest() {
 		fi
 		echo "$t" > "$LF_RUN/$z.merged"
 		exp=0
-		clock_ok && [ "$Z_EXPIRE" -gt 0 ] && exp=$((Z_EXPIRE * 86400))
-		if lfawk merge -v now="$t" -v expire="$exp" -v zmax="$LF_ZONE_MAX" -v statf="$LF_RUN/merge.stat" \
+		[ "$unset" = 0 ] && [ "$Z_EXPIRE" -gt 0 ] && exp=$((Z_EXPIRE * 86400))
+		if lfawk merge -v now="$t" -v unset="$unset" -v expire="$exp" -v zmax="$LF_ZONE_MAX" -v statf="$LF_RUN/merge.stat" \
 			"$f" "$LF_RUN/harvest.tmp" > "$f.new"; then
 			mv "$f.new" "$f"
 		else
@@ -803,14 +830,20 @@ classify_zone() { # zone (zone_load done) [force] -> $LF_RUN/<zone>.servers
 	echo "$t" > "$LF_RUN/$z.cls"
 	[ -f "$LF_RUN/$z.servers" ] && [ "$(cat "$LF_RUN/$z.sig" 2>/dev/null)" = "$sig" ] && prev="$LF_RUN/$z.servers"
 	: > "$LF_RUN/$z.state.tmp"
-	lfawk classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -v prev="$prev" \
+	if ! lfawk classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -v prev="$prev" \
 		-v statef="$LF_RUN/$z.state.tmp" -v countf="$LF_RUN/$z.counts" \
-		"$LF_STATE/geo.cache" "$LF_STATE/$z.ips" > "$LF_RUN/$z.servers.tmp" && \
-		mv "$LF_RUN/$z.servers.tmp" "$LF_RUN/$z.servers" && echo "$sig" > "$LF_RUN/$z.sig" && {
-			# revision of the server list: the map only downloads it when this changes
-			last="$(cat "$LF_RUN/$z.rev" 2>/dev/null)"; is_uint "$last" || last=0
-			echo $((last + 1)) > "$LF_RUN/$z.rev"
-		}
+		"$LF_STATE/geo.cache" "$LF_STATE/$z.ips" > "$LF_RUN/$z.servers.tmp"; then
+		# it failed (a crash, /tmp full): no half verdicts - the last ones stay
+		# and it is done again next pass
+		rm -f "$LF_RUN/$z.servers.tmp" "$LF_RUN/$z.state.tmp"
+		: > "$LF_RUN/$z.new"
+		return 1
+	fi
+	mv "$LF_RUN/$z.servers.tmp" "$LF_RUN/$z.servers" && echo "$sig" > "$LF_RUN/$z.sig" && {
+		# revision of the server list: the map only downloads it when this changes
+		last="$(cat "$LF_RUN/$z.rev" 2>/dev/null)"; is_uint "$last" || last=0
+		echo $((last + 1)) > "$LF_RUN/$z.rev"
+	}
 }
 
 # classification -> set contents; only touches nft when something changed
@@ -824,7 +857,12 @@ refresh_sets() { # [1 = rewrite everything] [build = only write $FW_SETS]
 		zone_load "$z"
 		# (even a full rewrite reuses the last classification while the region,
 		# the server list and the locations are unchanged - it only depends on those)
+		# (each part named in the phase: a crash in this step is then pinned
+		# to it in the debug report - a DD-WRT router's loop hit "Segmentation
+		# fault" here now and then)
+		lf_phase "updating the firewall's server lists: sorting $z's servers by the region"
 		classify_zone "$z"
+		lf_phase "updating the firewall's server lists: finding $z's devices"
 		# where the zone's devices are right now: configured addresses plus
 		# the current IPv4/IPv6 addresses of its MAC devices - those of devices
 		# filtered on their type's own ports in <zone>.mip.<type tag>, and every
@@ -850,6 +888,7 @@ refresh_sets() { # [1 = rewrite everything] [build = only write $FW_SETS]
 		} | sort -u > "$LF_RUN/$z.dev"
 		[ -n "$macs" ] && echo "$macs" > "$LF_RUN/$z.macs" || rm -f "$LF_RUN/$z.macs"
 		[ "$Z_ENABLED" = 1 ] || continue
+		lf_phase "updating the firewall's server lists: writing $z's lists"
 		# nothing moved between allowed and blocked since the last pass: the
 		# firewall sets are already right (the usual case - only "last seen" changed)
 		# (no new list at all: classification was skipped because nothing was new)
@@ -873,6 +912,7 @@ refresh_sets() { # [1 = rewrite everything] [build = only write $FW_SETS]
 	rm -f "$NEIGH_TAB"; NEIGH_TAB=""
 	[ "$mode" = build ] && return 0
 	if [ "$force" = 1 ] || ! cmp -s "$out" "$LF_RUN/sets.last" 2>/dev/null; then
+		lf_phase "updating the firewall's server lists: loading them into the firewall"
 		if fw_load_sets "$out"; then
 			cp "$out" "$LF_RUN/sets.last"
 			rm -f "$LF_RUN/sets.force"
@@ -1004,6 +1044,18 @@ cleanup_zones() {
 			"$LF_RUN/$z.ct6" "$LF_RUN/live.$z.prev"
 		log info "removed the learned servers of deleted zone $z"
 	done
+	sweep_live
+}
+
+# live-rate files of zones that are gone (a map still showing a deleted zone
+# may ask for its rates just after the zone's clean-up)
+sweep_live() {
+	local f z
+	for f in "$LF_RUN"/live.*.prev; do
+		[ -f "$f" ] || continue
+		z="${f#"$LF_RUN"/live.}"; z="${z%.prev}"
+		case " $ZONES " in *" $z "*) ;; *) rm -f "$f";; esac
+	done
 }
 
 # A zone's learned servers belong to the game it was set to when it found
@@ -1118,6 +1170,11 @@ do_cycle() {
 		[ -f "$LF_RUN/stopped" ] && return 0
 		[ -f "$LF_RUN/apply.failed" ] || log warning "firewall rules missing, rebuilding them"
 		do_apply || return 1
+	elif have fw_complete && ! fw_complete; then
+		# hooked in, but a zone's chains (or IPv6's hook) are not there
+		[ -f "$LF_RUN/stopped" ] && return 0
+		log warning "firewall rules incomplete ($FW_MISSING), rebuilding them"
+		do_apply || return 1
 	fi
 	lf_phase "checking the firewall rules"
 	fw_check
@@ -1129,6 +1186,7 @@ do_cycle() {
 	lf_phase "updating the firewall's server lists"
 	refresh_sets
 	lf_phase "writing the status"
+	sweep_live
 	write_status
 	lf_phase "saving the learned servers"
 	maybe_persist "$t"
@@ -1253,6 +1311,7 @@ do_daemon() {
 	# error messages (shell, awk, firewall tools) go to a file the debug
 	# report shows - they used to be thrown away on most routers
 	exec 2>> "$LF_RUN/daemon.err"
+	: > "$LF_RUN/daemon.err.seen"
 	LF_IS_DAEMON=1
 	loop_claim || exit 0
 	trap 'lock_acquire 20; persist; lock_release; rm -f "$LF_RUN/daemon.alive"; exit 0' TERM INT
@@ -1319,7 +1378,7 @@ do_import() {
 	lock_acquire
 	if [ "$src" = - ]; then cat; else cat "$src" || die "cannot read $src"; fi | \
 		tr ',;\t' '   ' | lfawk public > "$LF_RUN/import.tmp"
-	lfawk merge -v now="$(now)" -v expire=0 -v zmax="$LF_ZONE_MAX" -v statf="$LF_RUN/merge.stat" \
+	lfawk merge -v now="$(now)" -v unset="$(clock_ok && echo 0 || echo 1)" -v expire=0 -v zmax="$LF_ZONE_MAX" -v statf="$LF_RUN/merge.stat" \
 		"$LF_STATE/$z.ips" "$LF_RUN/import.tmp" > "$LF_STATE/$z.ips.new" && \
 		mv "$LF_STATE/$z.ips.new" "$LF_STATE/$z.ips"
 	read -r n _ _ dropped < "$LF_RUN/merge.stat"
@@ -1337,28 +1396,28 @@ do_import() {
 # Each says where it came from: a servers file imported here ("imported") or else
 # this router. The ones in the list LobbyFence comes with are left out.
 do_export() {
-	local z g label f cache shared builtin
+	local z g label f cache shared builtin x="$$"
 	load_config
 	ensure_dirs
-	: > "$LF_RUN/export.names"
-	: > "$LF_RUN/export.pairs"
+	: > "$LF_RUN/export.names.$x"
+	: > "$LF_RUN/export.pairs.$x"
 	for z in $ZONES; do
 		config_get g "$z" game ""
 		case "$g" in ''|*[!a-z0-9_]*) g=other;; esac
 		config_get label "$z" label "$z"
-		echo "$g $(printf '%s' "$label" | tr -cd 'A-Za-z0-9 ._()/+&-' | cut -c1-60)" >> "$LF_RUN/export.names"
+		echo "$g $(printf '%s' "$label" | tr -cd 'A-Za-z0-9 ._()/+&-' | cut -c1-60)" >> "$LF_RUN/export.names.$x"
 		f="$LF_STATE/$z.ips"; [ -f "$f" ] || f="$G_DATA/zones/$z.ips"
-		[ -f "$f" ] && awk -v g="$g" '$1 != "" { print g, $1, $2 }' "$f" >> "$LF_RUN/export.pairs"
+		[ -f "$f" ] && awk -v g="$g" '$1 != "" { print g, $1, $2 }' "$f" >> "$LF_RUN/export.pairs.$x"
 	done
 	cache="$LF_STATE/geo.cache"; [ -f "$cache" ] || cache="$G_DATA/geo.cache"
-	[ -f "$cache" ] || { : > "$LF_RUN/export.cache"; cache="$LF_RUN/export.cache"; }
+	[ -f "$cache" ] || { : > "$LF_RUN/export.cache.$x"; cache="$LF_RUN/export.cache.$x"; }
 	shared="$G_DATA/shared.cache"
-	[ -f "$shared" ] || { : > "$LF_RUN/export.shared"; shared="$LF_RUN/export.shared"; }
+	[ -f "$shared" ] || { : > "$LF_RUN/export.shared.$x"; shared="$LF_RUN/export.shared.$x"; }
 	builtin="$LF_SHARE/servers.txt"
-	[ -f "$builtin" ] || { : > "$LF_RUN/export.builtin"; builtin="$LF_RUN/export.builtin"; }
+	[ -f "$builtin" ] || { : > "$LF_RUN/export.builtin.$x"; builtin="$LF_RUN/export.builtin.$x"; }
 	lfawk export -v when="$(date '+%Y-%m-%d %H:%M' 2>/dev/null) - LobbyFence $LF_VERSION" \
-		"$cache" "$LF_RUN/export.names" "$LF_RUN/export.pairs" "$shared" "$builtin"
-	rm -f "$LF_RUN/export.names" "$LF_RUN/export.pairs" "$LF_RUN/export.cache" "$LF_RUN/export.shared" "$LF_RUN/export.builtin"
+		"$cache" "$LF_RUN/export.names.$x" "$LF_RUN/export.pairs.$x" "$shared" "$builtin"
+	rm -f "$LF_RUN/export.names.$x" "$LF_RUN/export.pairs.$x" "$LF_RUN/export.cache.$x" "$LF_RUN/export.shared.$x" "$LF_RUN/export.builtin.$x"
 }
 
 # ------------------------------------------------- sending found servers to LobbyFence
@@ -1529,12 +1588,15 @@ do_share() {
 }
 
 # builtin-servers: the game servers LobbyFence comes with ($LF_SHARE/servers.txt, read
-# in locate() after the router's own and imported locations), as a servers file - the
-# Servers file window lists them. They are part of LobbyFence: nothing to delete.
+# in locate() after the router's own and imported locations) - what the Servers file
+# window lists of them: "game <id> <name>", then "<address> <country>" a line. Just
+# those two: the whole list is 180 KB and growing, and OpenWrt's rpcd refuses a
+# command's output past 256 KB. They are part of LobbyFence: nothing to delete.
 do_builtin_servers() {
-	echo "lobbyfence-servers 1"
+	echo "lobbyfence-builtin 1"
 	[ -s "$LF_SHARE/servers.txt" ] || return 0
-	awk '{ sub(/\r$/, "") } /^[ \t]*(#|$)/ || /^lobbyfence-servers / { next } { print }' "$LF_SHARE/servers.txt"
+	awk '{ sub(/\r$/, "") } /^[ \t]*(#|$)/ || /^lobbyfence-servers / { next }
+		$1 == "game" { print; next } NF >= 4 { print $1, $4 }' "$LF_SHARE/servers.txt"
 }
 
 # import-servers <file|->: another router's export. Its locations are kept (on
@@ -1864,8 +1926,8 @@ do_diag() {
 		echo "  learned: ${1:-0} (inside ${2:-0}, outside ${3:-0}, waiting for a location ${4:-0}, not locatable ${5:-0} - only located servers are drawn)"
 		n="$(awk -v t="$t" '$6 >= t - 120' "$LF_RUN/$z.servers" 2>/dev/null | wc -l)"
 		echo "  seen in the last 2 minutes: $n"
-		echo "  active now (address, seconds since the device last sent, packets):"
-		fw_now "$z" | sed 's/^/    /'
+		echo "  active now (address, seconds since the device last sent, packets - ? when the connection list has none for it):"
+		fw_now "$z" | awk '{ print "    " $1, $2, ($3 < 0 ? "?" : $3) }'
 		diag_ports "$z"
 	done
 }
@@ -1989,7 +2051,8 @@ sect() { printf '\n==== %s\n' "$1"; }
 debug_system() {
 	local k v nv="${LF_NVRAM:-nvram}"
 	echo "LobbyFence $LF_VERSION, firewall backend: $LF_FW"
-	echo "report made: $(date '+%F %T %Z' 2>/dev/null)$(clock_ok || echo ' - the router clock is NOT set yet (no time from the internet)')"
+	# (the offset, not the zone's name: Asus names the local zone "UTC" whatever its offset)
+	echo "report made: $(date '+%F %T %z' 2>/dev/null) ($(date -u '+%F %T' 2>/dev/null) UTC)$(clock_ok || echo ' - the router clock is NOT set yet (no time from the internet)')"
 	echo "router up for: $(awk '{ printf "%d days %02d:%02d", $1 / 86400, $1 % 86400 / 3600, $1 % 3600 / 60 }' /proc/uptime 2>/dev/null), load $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
 	echo "kernel: $(uname -a 2>/dev/null)"
 	[ -f /etc/openwrt_release ] && grep -E '^DISTRIB_(DESCRIPTION|TARGET|ARCH)=' /etc/openwrt_release
@@ -2013,10 +2076,16 @@ debug_tools() {
 		have "$t" && l="$l $t" || l="$l (no $t)"
 	done
 	echo "tools:$l"
-	busybox 2>&1 | head -n 1
+	# BusyBox's version line: "busybox" alone prints it, but some builds leave
+	# that command out (OpenWrt 25.12: "busybox: applet not found") - an
+	# applet's help starts with the same line
+	t="$({ busybox; cat --help; } < /dev/null 2>&1 | awk '/^BusyBox v/ { print; exit }')"
+	echo "${t:-busybox: no version line}"
 	have nft && nft --version 2>&1 | head -n 1
 	have iptables && iptables -V 2>&1 | head -n 1
-	have ipset && ipset -v 2>&1 | head -n 1
+	# (its version line, then what it says about the kernel - the warning when
+	# the kernel speaks an older protocol came first and was all there was)
+	have ipset && ipset -v 2>&1 | awk '/^ipset/ { print; next } NF { w = w "  " $0 "\n" } END { printf "%s", w }' | head -n 3
 	echo "connection packet counts (nf_conntrack_acct): $(cat /proc/sys/net/netfilter/nf_conntrack_acct 2>/dev/null || echo '?')"
 }
 
@@ -2029,7 +2098,8 @@ debug_syslog() {
 			[ -f "$f" ] && grep -i lobbyfence "$f" 2>/dev/null
 		done | tail -n 150)"
 	fi
-	[ -n "$out" ] && echo "$out" || echo "(none found - the router's system log may be switched off)"
+	# (printf: some shells' echo would read backslashes in the lines)
+	[ -n "$out" ] && printf '%s\n' "$out" || echo "(none found - the router's system log may be switched off)"
 }
 
 debug_data() {
@@ -2050,11 +2120,33 @@ debug_data() {
 	ls -l "$LF_RUN" 2>&1 | head -n 80
 }
 
+# the learning loop's error output (kept across its restarts), with when it was
+# last written and when the loop running now started: older lines are an
+# earlier run's - one from before an update, say
+debug_daemon_err() {
+	local f="$LF_RUN/daemon.err" pid since=""
+	[ -s "$f" ] || { echo "(none)"; return 0; }
+	read -r pid since 2>/dev/null < "$LF_RUN/daemon.alive"
+	echo "(last written $(date -r "$f" '+%F %T' 2>/dev/null || echo '?')$(is_uint "$since" && \
+		echo "; the learning loop running now started $(date -d "@$since" '+%F %T' 2>/dev/null || echo "$since")"))"
+	tail -n 100 "$f"
+}
+
+# files open: this report (started the way the web page starts every command,
+# applying the settings too) and the learning loop - for "can't create" troubles
+debug_open_files() {
+	local p
+	p="$(cat "$LF_RUN/daemon.pid" 2>/dev/null)"
+	echo "open files: this report $(ls /proc/$$/fd 2>/dev/null | wc -l | tr -d ' '), the learning loop $(is_uint "$p" && ls "/proc/$p/fd" 2>/dev/null | wc -l | tr -d ' ' || echo '?') (limit $(ulimit -n 2>/dev/null))"
+}
+
 debug_clear() {
 	load_config
 	rm -f "$(crash_file)" "$LF_RUN/crash.log" "$LF_RUN/last_error"
+	# (emptied in place: the learning loop keeps writing to the open file)
+	[ -s "$LF_RUN/daemon.err" ] && : > "$LF_RUN/daemon.err" && : > "$LF_RUN/daemon.err.seen"
 	write_status 2>/dev/null
-	log notice "crash records and the last error cleared"
+	log notice "crash records, the last error and the learning loop's error output cleared"
 	echo "cleared"
 }
 
@@ -2078,7 +2170,7 @@ do_debug() {
 		sect "Status file"; cat "$LF_RUN/status.json" 2>/dev/null || echo "(none yet)"
 		sect "LobbyFence's own log (in memory, newest last)"; tail -n 200 "$LF_RUN/log" 2>/dev/null || echo "(empty)"
 		sect "System log lines about LobbyFence"; debug_syslog
-		sect "Error output of the learning loop (newest last)"; tail -n 100 "$LF_RUN/daemon.err" 2>/dev/null || echo "(none)"
+		sect "Error output of the learning loop (newest last)"; debug_daemon_err
 		sect "Learning loop"; echo "last step: $(cat "$LF_RUN/phase" 2>/dev/null || echo '?')"
 		sect "Settings"
 		cat "${LF_CONF_FILE:-/etc/config/$LF_CONFIG}" 2>/dev/null || echo "(settings file not found)"
@@ -2086,6 +2178,7 @@ do_debug() {
 		sect "Firewall"; have fw_debug && fw_debug
 		sect "Learned data"; debug_data
 		sect "Processes"; ps 2>/dev/null | grep -E 'lobbyfence|lighttpd|lf-lagd' | grep -v -E 'grep|ps$'
+		debug_open_files
 		[ -n "${LF_DEBUG_EXTRA:-}" ] && $LF_DEBUG_EXTRA
 		sect "End of report"
 	} 2>&1 | tr -d '\000-\010\013-\037\177' | lfawk maskmac -v max="$DEBUG_MAX"   # (control characters out: some log lines carry them)
@@ -2108,8 +2201,8 @@ usage() {
 	                           can import (no lookups needed for those servers)
 	  import-servers <file|->  use another router's export: its locations are used
 	                           before asking the geolocation service
-	  builtin-servers          the game servers LobbyFence comes with, as a servers
-	                           file (they are placed with no lookup either)
+	  builtin-servers          the game servers LobbyFence comes with: address and
+	                           country, by game (placed with no lookup either)
 	  share-servers [status|preview|now|auto on|off]
 	                           send the game servers this router found to LobbyFence
 	                           (its private form), for the list it comes with: only

@@ -23,11 +23,13 @@ LobbyFence's own helper (lf-lagd) instead, which works on every model.
 | `rt-ax68u-4.1.52/` | ASUS RT-AX68U | 4.1.52 (HND 5.02L.07p2, profile 962118GW) | Merlin 3004.388.13 |
 | `gt-axe11000-4.1.52/` | ASUS GT-AXE11000 | 4.1.52 (HND 5.02L.07p2, profile 962118GW) | Merlin 3004.388.13 |
 | `rt-ax58u-4.1.52/` | ASUS RT-AX58U, RT-AX3000 (V1) | 4.1.52 (HND 5.02 675x, profile 96750GW, 32-bit) | Merlin 3004.388.13 |
+| `tuf-ax5400-4.1.52/` | ASUS TUF-AX5400 (GNUton's Merlin build) | 4.1.52 (HND 5.02 675x, profile 96750GW, 32-bit) | the RT-AX58U module - see below |
 | `rt-ax88u-4.1.51/` | ASUS RT-AX88U | 4.1.51 (HND 5.02, profile 94908HND) | Merlin 3004.388.13 |
 | `gt-ax11000-4.1.51/` | ASUS GT-AX11000 | 4.1.51 (HND 5.02, profile 94908HND) | Merlin 3004.388.13 |
 
 These are all the models Merlin 3004.388.13 and 3006.102.9 build firmware
-for, except the GT-BE19000AI (not in Merlin's published source yet). Each
+for, except the GT-BE19000AI (not in Merlin's published source yet), and the
+TUF-AX5400, which Merlin doesn't build but GNUton's fork of it does. Each
 was built with its own kernel configuration and model define. Models that
 share a kernel tree and processor came out byte-for-byte identical (the
 per-model differences - for example Bluetooth on the XT12 or conntrack
@@ -259,6 +261,42 @@ What the differences are:
 
 On the kernel 4.1 models every symbol the module needs is exported by the
 firmware's kernel as well (checked against the kernel source).
+
+### The TUF-AX5400 (GNUton)
+
+Merlin doesn't build firmware for the TUF-AX5400; GNUton's fork of Merlin
+does (gnuton/asuswrt-merlin.ng). It is the RT-AX58U's platform: the same
+processor (BCM6750), the same kernel tree (`release/src-rt-5.02axhnd.675x`)
+and the same Broadcom profile - in GNUton's tree the TUF-AX5400's profile
+file is a link to the RT-AX58U's. Checked at GNUton's tag
+`3004.388.11_1-gnuton1` (163144cb), the firmware a TUF-AX5400 here runs:
+
+- **Kernel source:** its `kernel/linux-4.1` is identical, file for file, to
+  Merlin 3004.388.13's that the RT-AX58U module was built from, apart from
+  the base configuration of another chip (`config_base.6a.63178`). Broadcom's
+  header folders the kernel build includes (`bcmdrivers/opensource/include`,
+  `bcmdrivers/broadcom/include`, `shared/opensource/include`) are identical
+  as well, apart from license text in comments, and so are the two folders
+  the kernel tree links in (`sch_cake`, `fltr`).
+- **Kernel configuration:** the firmware's own rules for the TUF-AX5400 (its
+  `target.mak` flags, the Makefile's `KernelConfig` with the platform's
+  `platformKernelConfig`, run on `config_base.6a.6750`) give exactly what
+  they give the RT-AX58U, and after `make olddefconfig` with
+  `CONFIG_NET_SCH_NETEM=m` every option has the value it has in the RT-AX58U
+  module's `kernel-config.gz` (the options that are set and the ones that
+  are not; only the order of some comment sections differs). That
+  configuration is in this folder's `kernel-config.gz`.
+- **Compiler flags:** the only one that differs is the model's name, which
+  the kernel's Makefile adds as a define (`-DTUFAX5400` instead of
+  `-DRTAX58U`); no file of the kernel tree or of those header folders uses
+  either.
+
+Same source, same configuration, same compiler (ASUS's gcc 5.5 for kernel
+4.1): building netem for the TUF-AX5400 gives the RT-AX58U's module, so this
+folder carries that file and its options list unchanged. On the router it
+goes through the same steps as every other module - its kernel's own
+configuration is compared first, so a GNUton release configured differently
+where it matters is refused and lf-lagd carries the lag.
 
 ## Which options are compared
 

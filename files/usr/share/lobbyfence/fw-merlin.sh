@@ -547,7 +547,7 @@ netem_state() {
 
 fw_diag() {
 	fw_v6
-	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo 'not filtered (ip6tables refused the rules)'; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; else echo filtered; fi)"
+	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo "not filtered ($(v6_off_why))"; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; else echo filtered; fi)"
 	echo "hardware acceleration: $(if ! have "$FC"; then echo 'no flow cache tool'; elif fc_on; then echo 'flow cache on'; else echo 'flow cache off (fc_disable)'; fi); game connections kept out of it: $(accel_skip_ok && echo yes || echo 'no - the SKIPLOG target is not usable')$([ -s "$LF_RUN/skiplog.load" ] && echo " (SKIPLOG: $(cat "$LF_RUN/skiplog.load"))")"
 	echo "lag simulator: $(if [ "$LAG_SUPPORTED" != 1 ]; then echo 'lf-lagd missing'; elif [ ! -s "$LF_RUN/lag.zones" ]; then echo 'not in use'; elif [ "$(cat "$LF_RUN/lag.kind" 2>/dev/null)" = netem ]; then echo "netem, queues on:$(tr '\n' ' ' 2>/dev/null < "$LF_RUN/lag.devs" | sed 's/^/ /; s/ $//')"; else echo "lf-lagd, running for:$(for p in "$LF_RUN"/lagd.*.pid; do [ -f "$p" ] && kill -0 "$(cat "$p")" 2>/dev/null && { p="${p##*/lagd.}"; printf ' %s' "${p%.pid}"; }; done)$([ -s "$LF_RUN/lag.why" ] && echo " (netem not used: $(cat "$LF_RUN/lag.why"))")"; fi)"
 	echo "netem: $(netem_state)$([ -n "$LF_NETEM_KO" ] && echo " - module $LF_NETEM_KO")"

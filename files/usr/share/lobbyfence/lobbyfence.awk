@@ -165,15 +165,6 @@ function is_public_host(s) {
 
 function rad(d) { return d * 0.017453292519943295 }
 
-# great-circle distance in km (haversine)
-function dist_km(la1, lo1, la2, lo2,   dla, dlo, a) {
-	dla = rad(la2 - la1)
-	dlo = rad(lo2 - lo1)
-	a = sin(dla / 2) * sin(dla / 2) + cos(rad(la1)) * cos(rad(la2)) * sin(dlo / 2) * sin(dlo / 2)
-	if (a > 1) a = 1
-	return 6371.0088 * 2 * atan2(sqrt(a), sqrt(1 - a))
-}
-
 # Web-Mercator y for a latitude: polygons are drawn on a Mercator map, so
 # "inside" is decided in that plane - exactly what the user sees.
 function merc_y(la) {
@@ -251,11 +242,30 @@ function parse_region(   t, q, n, i, la, lo, r) {
 		la = q[1] + 0; lo = q[2] + 0; r = q[3] + 0
 		if (la < -90 || la > 90 || lo < -180 || lo > 180 || r <= 0) continue
 		nc++; clat[nc] = la; clon[nc] = lo; crad[nc] = r
+		# round on the flat (Web-Mercator) map, like the map page draws it: the
+		# radius is the distance east-west at the circle's middle
+		if (la > 85.05) la = 85.05
+		if (la < -85.05) la = -85.05
+		cmy[nc] = merc_y(la); cmr[nc] = r / 6371.0088 / cos(rad(la))
 	}
 	n = split(toupper(countries), t, /[ \t,;]+/)
 	for (i = 1; i <= n; i++)
 		if (t[i] ~ /^[A-Z][A-Z]$/) { cc_ok[t[i]] = 1; ncc++ }
 	has_region = (nc > 0 || ncc > 0 || np > 0)
+}
+
+# A circle is round on the flat map the page shows (Web-Mercator, as polygons
+# are): inside when the Mercator-plane distance to its middle is at most its
+# radius there - the radius in km measured east-west at its middle. The
+# nearest way round the world counts, so a circle wider than the world covers
+# every longitude. (It used to be the same km in every direction: an oval on
+# the map that grew taller than it was wide.) The map page does exactly the same.
+function in_circle(i, la, lo,   dx, dy) {
+	dx = rad(lo - clon[i])
+	while (dx > 3.141592653589793) dx -= 6.283185307179586
+	while (dx < -3.141592653589793) dx += 6.283185307179586
+	dy = merc_y(la) - cmy[i]
+	return dx * dx + dy * dy <= cmr[i] * cmr[i]
 }
 
 # No circle, polygon or country yet means nothing is inside: in strict and
@@ -264,7 +274,7 @@ function inside(la, lo, cc,   i) {
 	if (!has_region) return 0
 	if (cc in cc_ok) return 1
 	for (i = 1; i <= nc; i++)
-		if (dist_km(la, lo, clat[i], clon[i]) <= crad[i]) return 1
+		if (in_circle(i, la, lo)) return 1
 	for (i = 1; i <= np; i++)
 		if (in_polygon(i, la, lo)) return 1
 	return 0
@@ -385,13 +395,19 @@ op == "harvest" {
 
 # ---------------------------------------------------------------- merge
 op == "merge" && FILENAME == ARGV[1] {
-	if ($1 != "" && !($1 in ls)) { ord[++no] = $1; ls[$1] = $2 + 0 }
+	if ($1 != "" && !($1 in ls)) { ord[++no] = $1; ls[$1] = $2 + 0; if (ls[$1] > newest) newest = ls[$1] }
 	next
 }
+# (-v unset=1: the router's clock is not set yet - just after a boot, Asus
+# routers say 2024. A server seen then gets the newest time known instead,
+# and no time goes back: it would make the server years old once the clock
+# is right, and forgotten by the next merge)
 op == "merge" {
 	if ($1 == "") next
-	if (!($1 in ls)) { ord[++no] = $1; ls[$1] = now; added++ }
-	else { if (ls[$1] < now) touched++; ls[$1] = now }
+	mt = (unset && newest > now) ? newest : now
+	if (!($1 in ls)) { ord[++no] = $1; ls[$1] = mt; added++ }
+	else if (ls[$1] < mt) { touched++; ls[$1] = mt }
+	else if (!unset) ls[$1] = mt
 	next
 }
 
@@ -880,10 +896,18 @@ function ex_elsewhere(g, line,   ip, k) {
 # a server of a game for the export, saying where it came from: a servers file imported
 # here ("imported" - also once the device has played on it, or when this router had found
 # it before) or else this router. The ones in the list LobbyFence comes with (for that
-# game) are left out: every LobbyFence has them.
+# game) are left out: every LobbyFence has them - counted per game, so the Servers
+# file window can say where the router's servers went ("# builtin <game> <n>").
 function ex_put(g, line,   ip) {
 	ip = line; sub(/ .*/, "", ip)
-	if ((g SUBSEP ip) in ex_bi) return
+	if ((g SUBSEP ip) in ex_bi) {
+		if (!((g SUBSEP ip) in ex_bis)) {
+			ex_bis[g SUBSEP ip] = 1
+			if (!(g in ex_bin)) ex_bio[++ex_bino] = g
+			ex_bin[g]++
+		}
+		return
+	}
 	ex_add(g, line (((g SUBSEP ip) in ex_imp) ? " imported" : ""))
 }
 # export: geo.cache, the zones' games and names, "game address seen" of the zones'
@@ -1109,6 +1133,8 @@ END {
 		print "#   <address> <latitude> <longitude> <country> <last seen, unix time> [imported]"
 		print "# (imported: from a servers file imported here; else found by this router). The"
 		print "# servers in the list LobbyFence comes with are left out: every LobbyFence has them."
+		if (ex_bino) print "# Left out that way (builtin <game> <how many> <name>):"
+		for (i = 1; i <= ex_bino; i++) print "# builtin " ex_bio[i] " " ex_bin[ex_bio[i]] (gname[ex_bio[i]] != "" ? " " gname[ex_bio[i]] : "")
 		print "lobbyfence-servers 1"
 		for (i = 1; i <= nexo; i++) {
 			g = exo[i]

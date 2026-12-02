@@ -8,6 +8,7 @@ pin), themes, the globe and the View menu are checked on the real renderer.
 """
 import json
 import math
+import os
 import pathlib
 import sys
 
@@ -110,6 +111,95 @@ def globe_edge_gaps(page, lngs):
     return {"worst": round(worst, 1), "at": where, "pad": pad}
 
 
+def hav_deg(la1, lo1, la2, lo2):
+    """great-circle distance in degrees"""
+    p1, p2, dla, dlo = map(math.radians, (la1, la2, la2 - la1, lo2 - lo1))
+    a = math.sin(dla / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlo / 2) ** 2
+    return math.degrees(2 * math.atan2(math.sqrt(min(1, a)), math.sqrt(max(0, 1 - a))))
+
+
+def cover_km(c):
+    """the radius that takes in the whole map (map.js circleCoverKm)"""
+    merc = lambda la: math.log(math.tan(math.pi / 4 + math.radians(max(-85.05, min(85.05, la))) / 2))
+    la = max(-85.05, min(85.05, c["lat"]))
+    return math.ceil(math.hypot(math.pi, abs(merc(la)) + merc(90)) * 6371.0088 * math.cos(math.radians(la)))
+
+
+def circle_as_router(page, c, views, extra=()):
+    """One circle on the map, checked pixel by pixel against the router's rule (round on the flat map): the map
+    drawn with the circle against the map drawn without it, at points on a grid clear of its edge, for each view
+    (projection, centre lng, centre lat, zoom). On the globe the points go right up to the poles (a pole inside: its
+    cap filled). `extra`: more (lng, lat) points, where the circle's fill must show and its outline must not (no
+    line drawn from the circle straight up the map). Returns the points that came out wrong, and how many there were."""
+    import io
+    from PIL import Image
+    # the router's rule (lobbyfence.awk in_circle): round on the flat map, the radius east-west at the middle
+    merc = lambda la: math.log(math.tan(math.pi / 4 + math.radians(max(-85.05, min(85.05, la))) / 2))
+    cla = max(-85.05, min(85.05, c["lat"]))
+    cy, cr = merc(cla), c["r"] / 6371.0088 / math.cos(math.radians(cla))
+
+    def reach(lat, lng):
+        dx = math.radians((lng - c["lon"] + 540) % 360 - 180)
+        return math.hypot(dx, merc(lat) - cy) / cr
+    keep = page.evaluate("""(() => { const v = window.view, m = v.map, ids = m.getStyle().layers.map(l => l.id)
+            .filter(id => id.startsWith('lf-') && id !== 'lf-circle-fill' && id !== 'lf-circle-line' && m.getLayoutProperty(id, 'visibility') !== 'none');
+        ids.forEach(id => m.setLayoutProperty(id, 'visibility', 'none'));
+        const ce = m.getCenter();
+        return { ids, circles: v.circles[v.zone], polygons: v.polygons[v.zone], globe: v.globe, fit: v.fitWorld,
+                 cam: { center: [ce.lng, ce.lat], zoom: m.getZoom(), bearing: m.getBearing(), pitch: m.getPitch() } }; })()""")
+    space = page.evaluate("""(() => { const n = parseInt(getComputedStyle(document.querySelector('.lf-app')).getPropertyValue('--lf-space').trim().slice(1), 16);
+        return [n >> 16, (n >> 8) & 255, n & 255]; })()""")
+    wrong, n = [], 0
+    for proj, lng, lat, zoom in views:
+        page.evaluate("g => { window.view.fitWorld = false; window.view.setGlobe(g); }", proj == "globe")
+        page.wait_for_timeout(300)
+        # (the globe's size goes with the latitude in view, like the flat map's scale there: kept about the same)
+        z = zoom + (math.log2(max(0.25, math.cos(math.radians(lat)))) if proj == "globe" else 0)
+        page.evaluate("v => window.view.map.jumpTo({ center: [v[0], v[1]], zoom: v[2], bearing: 0, pitch: 0 })", [lng, lat, z])
+        shots = []
+        for on in (False, True):
+            page.evaluate("""([c, on]) => { const v = window.view; v.circles[v.zone] = on ? [c] : []; v.polygons[v.zone] = []; v.selected = null;
+                v.markers.forEach(m => m.remove()); v.markers = []; v.updateRegionSource(); }""", [c, on])
+            page.wait_for_timeout(200)
+            page.wait_for_function("window.view.map.loaded() && window.view.map.areTilesLoaded()", timeout=15000)
+            page.wait_for_timeout(500)
+            g = page.evaluate("""(() => { const m = window.view.map, r = m.getCanvas().getBoundingClientRect(), ce = m.getCenter();
+                /* (what lies over the map: its buttons, credits, the panel's tab) */
+                const over = [...document.querySelectorAll('.maplibregl-ctrl, .lf-ptab')].map(e => e.getBoundingClientRect())
+                    .map(b => [b.left - r.left - 4, b.top - r.top - 4, b.right - r.left + 4, b.bottom - r.top + 4]);
+                return { left: r.left, top: r.top, w: r.width, h: r.height, pad: m.getPadding().right || 0, lng: ce.lng, lat: ce.lat, over }; })()""")
+            shots.append(Image.open(io.BytesIO(page.screenshot(clip={"x": g["left"], "y": g["top"], "width": g["w"], "height": g["h"]}))).convert("RGB"))
+        top = 88 if proj == "globe" else 80
+        grid = [(x, y, False) for y in range(-top, top + 1, 4) for x in range(-178, 180, 8)] + [(x, y, True) for x, y in extra]
+        pts = page.evaluate("ps => ps.map(p => { const q = window.view.map.project([p[0], p[1]]); return [q.x, q.y]; })", grid)
+        a, b = shots[0].load(), shots[1].load()
+        W, H = g["w"] - g["pad"], g["h"]
+
+        def off_globe(px, py):   # (space within 12 px: round the back, or squeezed at the globe's edge)
+            return any(max(abs(u - v) for u, v in zip(a[qx, qy], space)) < 4
+                       for qx in range(max(0, int(px) - 12), min(int(W), int(px) + 13), 4)
+                       for qy in range(max(0, int(py) - 12), min(int(H), int(py) + 13), 4))
+        for (x, y, must), (px, py) in zip(grid, pts):
+            d = reach(y, x)
+            if abs(d - 1) < 0.06 or not (6 <= px < W - 6 and 6 <= py < H - 6):
+                continue
+            if any(o[0] <= px <= o[2] and o[1] <= py <= o[3] for o in g["over"]):
+                continue
+            if proj == "globe" and (hav_deg(g["lat"], g["lng"], y, x) > 80 or off_globe(px, py)):
+                continue
+            n += 1
+            diff = sum(abs(p - q) for p, q in zip(a[int(px), int(py)], b[int(px), int(py)]))
+            shown = diff > 10
+            if shown != (d <= 1) or (must and diff > 90):
+                wrong.append((proj, x, y, round(d, 2), diff))
+    page.evaluate("""k => { const v = window.view, m = v.map; k.ids.forEach(id => m.setLayoutProperty(id, 'visibility', 'visible'));
+        v.circles[v.zone] = k.circles; v.polygons[v.zone] = k.polygons; v.setGlobe(k.globe); v.drawRegions(); }""", keep)
+    page.wait_for_timeout(400)
+    page.evaluate("k => { window.view.map.jumpTo(k.cam); window.view.fitWorld = k.fit; }", keep)
+    page.wait_for_timeout(500)
+    return wrong, n
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
@@ -180,6 +270,26 @@ def main():
         circ = page.evaluate("""(() => { const m = window.view.map, p = m.project([8.68, 50.11]);
             return m.queryRenderedFeatures(p, { layers: ['lf-circle-fill'] }).length; })()""")
         check("real MapLibre: circle drawn", circ >= 1, circ)
+
+        # Circles drawn as the router decides: round on the flat map (a user's recording: one grew as an oval, and past a
+        # pole turned into a band with a line straight up the map; on the globe the poles showed dark spots)
+        for name, c, views, extra in [] if os.environ.get("LF_SKIP_CIRCLES") else [
+                ("an ordinary circle", {"lat": 50.11, "lon": 8.68, "r": 800}, [("mercator", 0, 20, 0.9), ("globe", 8, 45, 1.3)], ()),
+                ("a circle across the antimeridian", {"lat": -17.7, "lon": 178.1, "r": 1500}, [("mercator", 0, 0, 0.9), ("globe", 178, -17, 1.3)], ()),
+                ("a big circle", {"lat": 23.7521, "lon": -41.6226, "r": 10646}, [("mercator", 0, 20, 0.9), ("globe", -41.6, 30, 1.3)], ()),
+                ("one past the top of the map", {"lat": 75, "lon": 30, "r": 3000}, [("mercator", 0, 20, 0.9), ("globe", 30, 75, 1.3)], ()),
+                ("one past the bottom", {"lat": -70, "lon": -60, "r": 4000}, [("mercator", 0, -20, 0.9), ("globe", -60, -75, 1.3)], ()),
+                ("one grown to take in the whole map", {"lat": 35.5114, "lon": 6.6392, "r": 0}, [("mercator", 0, 20, 0.9), ("globe", 6.6, 35, 1.3),
+                 ("globe", -173.4, -35, 1.3), ("globe", 0, 75, 1.3), ("globe", 0, -75, 1.3)], ()),
+                ("one wider than the world", {"lat": 40, "lon": 0, "r": 18000},
+                 [("mercator", 0, 0, 0.9), ("globe", 180, 20, 1.3), ("globe", 0, 75, 1.3)],
+                 [(180, y) for y in range(-40, 71, 5)])]:   # (down the far side, where it meets itself: no line there)
+            if not c["r"]:
+                c["r"] = cover_km(c)
+            wrong, n = circle_as_router(page, c, views, extra)
+            check("real MapLibre: %s drawn as the router decides, flat and on the globe (%d points)" % (name, n), not wrong and n > 100, wrong[:6])
+        if SHOTS:
+            page.screenshot(path=str(SHOTS / "real-after-circles.png"))
 
         for theme in ("light", "galaxy", "satellite", "midnight"):
             page.locator(".lf-bar select").last.select_option(theme)
@@ -449,6 +559,28 @@ def main():
             r1 = page.evaluate("window.view.circles.game[0].r")
             c1 = page.evaluate("[window.view.circles.game[0].lat, window.view.circles.game[0].lon]")
             check("real MapLibre: dragging the edge resizes the circle, centre stays", r1 > r0 * 1.05 and c1 == c0, [r0, r1, c0, c1])
+            # dragged off the map's side, the circle takes in the whole map (a user's recording: it never did) - with the
+            # endless map off and on (MapLibre hands the handle's position over differently)
+            for endless in (False, True):
+                # (zoomed out so the whole world is beside the panel, as in the recording)
+                page.evaluate("e => { const v = window.view; v.setEndless(e); v.select('circle', 0); v.drawRegions(); v.map.jumpTo({ center: [0, 20], zoom: 0.4 }); }", endless)
+                page.wait_for_timeout(700)
+                edge = page.evaluate("""(() => { const e = document.querySelector('.maplibregl-marker.lf-h-edge'), r = e && e.getBoundingClientRect();
+                    return r ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()""")
+                right = page.evaluate("""(() => { const m = window.view.map, r = m.getCanvas().getBoundingClientRect();
+                    return [r.left + m.project([179.9, 20]).x + 30, r.top + m.project([0, 20]).y]; })()""")
+                if edge:
+                    page.mouse.move(edge[0], edge[1]); page.mouse.down(); page.mouse.move(right[0] - 60, right[1], steps=6)
+                    page.mouse.move(right[0], right[1], steps=6); page.mouse.up()
+                    page.wait_for_timeout(400)
+                cov = page.evaluate("""(() => { const c = window.view.circles.game[0], m = window.view.map, r = m.getCanvas().getBoundingClientRect();
+                    const ok = [[-85, -179], [85, 179], [-85, c.lon + 180], [85, c.lon + 180]].every(p => window.view.classify({ lat: p[0], lon: p[1], cc: 'XX' }) === 'in');
+                    const h = document.querySelector('.maplibregl-marker.lf-h-edge');
+                    const b = h && h.getBoundingClientRect();
+                    return { r: c.r, ok, handle: !!b && b.left >= r.left && b.right <= r.right - (m.getPadding().right || 0) && b.top >= r.top && b.bottom <= r.bottom }; })()""")
+                check("real MapLibre: the edge handle dragged off the map's side: the circle takes in the whole map, its handle still in view%s"
+                      % (" (endless map)" if endless else ""), cov["ok"] and cov["handle"], cov)
+            page.evaluate("const v = window.view; v.circles.game[0].r = 800; v.setEndless(false); v.drawRegions();")
         page.keyboard.press("Escape")
 
         # the real OpenFreeMap "positron" style (tiles are offline here; its layers are what matter)
@@ -458,7 +590,6 @@ def main():
             page.route("https://tiles.openfreemap.org/styles/positron",
                        lambda r: r.fulfill(content_type="application/json", body=json.dumps(st), headers={"Access-Control-Allow-Origin": "*"}))
             page.route("https://tiles.openfreemap.org/**", lambda r: r.abort() if "/styles/" not in r.request.url else r.fallback())
-            merr = []
             T.boot(page, cfg, files, services, fail_gl=True, storage={"lobbyfence.theme": json.dumps("midnight")})
             page.wait_for_function("window.view && window.view.styleReady", timeout=30000)
             page.evaluate("window.__merr = []; window.view.map.on('error', e => { const m = String(e.error && e.error.message || e.error); if (!/fetch|AJAX|Failed|network/i.test(m)) window.__merr.push(m); })")

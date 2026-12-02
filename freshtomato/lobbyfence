@@ -15,6 +15,10 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 
+# what LobbyFence writes is not writable by every program on the router:
+# some firmware (Asus) runs scripts with umask 0
+umask 022
+
 LF_HOME="${LF_HOME:-/jffs/lobbyfence}"
 export LF_HOME
 export LF_SHARE="${LF_SHARE:-$LF_HOME/share}"
@@ -38,8 +42,10 @@ have() { type "$1" >/dev/null 2>&1; }
 # place in /tmp before LobbyFence started, is removed - never written through
 run_dir() {
 	local o
-	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 }')"
-	[ -z "$o" ] || [ "$o" = d0 ] || rm -rf "$LF_RUN"
+	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 (substr($1, 6, 1) substr($1, 9, 1) ~ /w/ ? "w" : "") }')"
+	[ -z "$o" ] || [ "$o" = d0 ] || [ "$o" = d0w ] || rm -rf "$LF_RUN"
+	# (made before 1.4.8 where scripts run with umask 0: writable by every program, its files too)
+	[ "$o" = d0w ] && chmod -R go-w "$LF_RUN"
 	mkdir -p "$LF_RUN"
 }
 log() {
