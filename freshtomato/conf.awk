@@ -157,13 +157,13 @@ function emit_shell(   s, i, o, k, j, v, all, vars) {
 	for (s = 1; s <= nsec; s++) {
 		name = sord[s]
 		if (stype[name] == "") continue
-		all = all (all == "" ? "" : " ") name
+		all = (all == "" ? "" : all " ") name
 		print "CONFIG_" name "_TYPE=" squote(stype[name])
 		vars = vars " CONFIG_" name "_TYPE"
 		for (i = 1; i <= nopt[name]; i++) {
 			o = oord[name, i]; k = name SUBSEP o
 			if (kind[k] == "option") v = oval[k]
-			else if (kind[k] == "list") { v = ""; for (j = 1; j <= cnt[k]; j++) v = v (j > 1 ? " " : "") item[k, j] }
+			else if (kind[k] == "list") { v = ""; for (j = 1; j <= cnt[k]; j++) v = (j > 1 ? v " " : "") item[k, j] }
 			else continue
 			print "CONFIG_" name "_" o "=" squote(v)
 			vars = vars " CONFIG_" name "_" o
@@ -219,7 +219,7 @@ END {
 		if (!(sec in stype) || stype[sec] == "") exit 1
 		if (opt == "") { print stype[sec]; exit 0 }
 		if (kind[k] == "option") print oval[k]
-		else if (kind[k] == "list") { v = ""; for (j = 1; j <= cnt[k]; j++) v = v (j > 1 ? " " : "") item[k, j]; print v }
+		else if (kind[k] == "list") { v = ""; for (j = 1; j <= cnt[k]; j++) v = (j > 1 ? v " " : "") item[k, j]; print v }
 		else exit 1
 	}
 }

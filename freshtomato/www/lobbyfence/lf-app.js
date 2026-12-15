@@ -11,6 +11,28 @@
 	'use strict';
 	var KEY = 'lobbyfence.installTip';
 
+	/* the text in the router's language (lf-i18n.js), else as written */
+	function _(s) {
+		var t = window.LFI18N && window.LFI18N.tr(s);
+		return t != null ? t : s;
+	}
+	function fmt(s) {
+		var a = Array.prototype.slice.call(arguments, 1), i = 0;
+		return s.replace(/%s/g, function() { return String(a[i++]); });
+	}
+	/* once the page's language is known: lf-i18n.js, which LuCI's pages fetch
+	   for themselves (map.js) - wait for it a little */
+	function whenLang(fn) {
+		var n = 0;
+		(function check() {
+			if (window.LFI18N)
+				return window.LFI18N.ready.then(fn, fn);
+			if (++n > 30)
+				return fn();
+			window.setTimeout(check, 100);
+		})();
+	}
+
 	function standalone() {
 		try {
 			if (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)
@@ -97,12 +119,15 @@
 	function routerLink(on) {
 		var r = document.getElementById('lf-router'), mc = document.getElementById('maincontent');
 		if (!on) { if (r) r.parentNode.removeChild(r); return; }
-		if (r || !mc) return;
-		r = document.createElement('a');
-		r.id = 'lf-router'; r.className = 'lf-router-luci';
-		r.href = (window.L.env.scriptname || '/cgi-bin/luci') + '/'; r.textContent = 'Router ↗';
-		r.title = 'All of the router\'s settings (LuCI)';
-		mc.insertBefore(r, mc.firstChild);
+		if (!r && !mc) return;
+		if (!r) {
+			r = document.createElement('a');
+			r.id = 'lf-router'; r.className = 'lf-router-luci';
+			r.href = (window.L.env.scriptname || '/cgi-bin/luci') + '/';
+			mc.insertBefore(r, mc.firstChild);
+		}
+		r.textContent = _('Router ↗');
+		r.title = _('All of the router\'s settings (LuCI)');
 	}
 	function luciPage() {
 		var on = OURS.test(location.pathname), root = document.documentElement;
@@ -142,6 +167,7 @@
 			history[m] = function() { var r = orig.apply(this, arguments); setTimeout(luciPage, 0); return r; };
 		});
 		window.addEventListener('popstate', function() { setTimeout(luciPage, 0); });
+		whenLang(luciPage);      /* (the Router link in the page's language) */
 	}
 
 	/* Chrome / Brave / Edge on Android offer their own install prompt (only on HTTPS pages) */
@@ -157,35 +183,35 @@
 		var ua = navigator.userAgent || '';
 		if (ios()) {
 			if (/CriOS/.test(ua)) return { name: 'Chrome', arrow: 'top-right', steps: [
-				'Tap the Share button ⬆ in the address bar (top right).',
-				'Tap “Add to Home Screen”.', 'Tap “Add”.' ] };
-			if (/FxiOS|EdgiOS|OPiOS/.test(ua)) return { name: 'your browser', arrow: null, steps: [
-				'Open the browser’s menu and tap “Share”.',
-				'Scroll down and tap “Add to Home Screen”.', 'Tap “Add”.' ] };
+				_('Tap the Share button ⬆ in the address bar (top right).'),
+				_('Tap “Add to Home Screen”.'), _('Tap “Add”.') ] };
+			if (/FxiOS|EdgiOS|OPiOS/.test(ua)) return { name: _('your browser'), arrow: null, steps: [
+				_('Open the browser’s menu and tap “Share”.'),
+				_('Scroll down and tap “Add to Home Screen”.'), _('Tap “Add”.') ] };
 			/* Brave on iPhone has no "Add to Home Screen" at all (same user agent as
 			   Safari, but navigator.brave where Brave provides it): Safari does it */
 			if (navigator.brave) return { name: 'Brave', noAdd: true, arrow: null, steps: [
-				'Copy this page’s address: tap the address bar, then “Copy”.',
-				'Open Safari, paste the address into its address bar and open the page.',
-				'In Safari tap Share ⬆ (on newer iPhones tap ⋯ first, then Share), scroll down and tap “Add to Home Screen”, then “Add”.' ] };
+				_('Copy this page’s address: tap the address bar, then “Copy”.'),
+				_('Open Safari, paste the address into its address bar and open the page.'),
+				_('In Safari tap Share ⬆ (on newer iPhones tap ⋯ first, then Share), scroll down and tap “Add to Home Screen”, then “Add”.') ] };
 			return { name: 'Safari', arrow: 'bottom-center', steps: [
-				'Tap Share ⬆ at the bottom of the screen (on newer iPhones tap ⋯ first, then Share).',
-				'Scroll down and tap “Add to Home Screen”.',
-				'Leave “Open as Web App” on if it’s there, then tap “Add”.' ] };
+				_('Tap Share ⬆ at the bottom of the screen (on newer iPhones tap ⋯ first, then Share).'),
+				_('Scroll down and tap “Add to Home Screen”.'),
+				_('Leave “Open as Web App” on if it’s there, then tap “Add”.') ] };
 		}
 		if (navigator.brave) return { name: 'Brave', chromium: 'brave', arrow: 'bottom-right', steps: [
-			'Tap Brave’s menu ⋮ – bottom right (top right if your address bar is at the top).',
-			'Tap “Add to Home screen”.', 'Tap “Add”, then “Add” (or “Add automatically”) again.' ] };
+			_('Tap Brave’s menu ⋮ – bottom right (top right if your address bar is at the top).'),
+			_('Tap “Add to Home screen”.'), _('Tap “Add”, then “Add” (or “Add automatically”) again.') ] };
 		if (/SamsungBrowser/.test(ua)) return { name: 'Samsung Internet', arrow: 'bottom-right', steps: [
-			'Tap the menu ☰ at the bottom right.', 'Tap “Add page to”, then “Home screen”.', 'Tap “Add”.' ] };
+			_('Tap the menu ☰ at the bottom right.'), _('Tap “Add page to”, then “Home screen”.'), _('Tap “Add”.') ] };
 		if (/EdgA/.test(ua)) return { name: 'Edge', chromium: 'edge', arrow: 'bottom-center', steps: [
-			'Tap the menu ⋯ at the bottom.', 'Tap “Add to phone”, then “Add to Home screen”.', 'Tap “Add”.' ] };
+			_('Tap the menu ⋯ at the bottom.'), _('Tap “Add to phone”, then “Add to Home screen”.'), _('Tap “Add”.') ] };
 		if (/Firefox/.test(ua)) return { name: 'Firefox', arrow: null, steps: [
-			'Tap Firefox’s menu ⋮ (top or bottom right).', 'Tap “Add to Home screen” (“Add app to Home screen”).', 'Tap “Add”.' ] };
+			_('Tap Firefox’s menu ⋮ (top or bottom right).'), _('Tap “Add to Home screen” (“Add app to Home screen”).'), _('Tap “Add”.') ] };
 		if (/Chrome/.test(ua)) return { name: 'Chrome', chromium: 'chrome', arrow: 'top-right', steps: [
-			'Tap Chrome’s menu ⋮ at the top right.', 'Tap “Add to Home screen”.', 'Tap “Add” (or “Create shortcut”), then “Add”.' ] };
-		return { name: 'your browser', arrow: null, steps: [
-			'Open the browser’s menu.', 'Tap “Add to Home screen”.', 'Tap “Add”.' ] };
+			_('Tap Chrome’s menu ⋮ at the top right.'), _('Tap “Add to Home screen”.'), _('Tap “Add” (or “Create shortcut”), then “Add”.') ] };
+		return { name: _('your browser'), arrow: null, steps: [
+			_('Open the browser’s menu.'), _('Tap “Add to Home screen”.'), _('Tap “Add”.') ] };
 	}
 
 	function el(tag, cls, text) {
@@ -214,15 +240,15 @@
 		var b = browser(), old = document.getElementById('lf-guide');
 		if (old) old.remove();
 		var g = el('div'); g.id = 'lf-guide';
-		g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', 'Add LobbyFence to the home screen');
+		g.setAttribute('role', 'dialog'); g.setAttribute('aria-label', _('Add LobbyFence to the home screen'));
 		var box = el('div', 'lf-gbox');
 		var head = el('div', 'lf-ghead');
 		var img = el('img'); img.src = dir + 'icon-192.png'; img.alt = '';
 		head.appendChild(img);
-		head.appendChild(el('strong', null, 'Add LobbyFence to your home screen'));
+		head.appendChild(el('strong', null, _('Add LobbyFence to your home screen')));
 		box.appendChild(head);
-		box.appendChild(el('p', 'lf-gsub', b.noAdd ? b.name + ' on iPhone can’t add pages to the home screen – Safari can. Open this page there:'
-			: 'Browsers don’t let a page add itself – three taps in ' + b.name + ':'));
+		box.appendChild(el('p', 'lf-gsub', b.noAdd ? fmt(_('%s on iPhone can’t add pages to the home screen – Safari can. Open this page there:'), b.name)
+			: fmt(_('Browsers don’t let a page add itself – three taps in %s:'), b.name)));
 		var ol = el('ol');
 		b.steps.forEach(function(t) { ol.appendChild(el('li', null, t)); });
 		box.appendChild(ol);
@@ -232,31 +258,30 @@
 		   which looks like Safari */
 		if (ios()) {
 			var addr = location.protocol + '//' + location.host + location.pathname;
-			box.appendChild(el('p', 'lf-gmore', b.noAdd ? 'This page’s address: ' + addr
-				: 'No “Add to Home Screen” in the list? Then this isn’t Safari itself: Brave on iPhone can’t add pages, nor can the ' +
-				'browser inside another app (Messages, Discord, the router maker’s app…). Open ' + addr + ' in Safari and add it there.'));
+			box.appendChild(el('p', 'lf-gmore', b.noAdd ? fmt(_('This page’s address: %s'), addr)
+				: fmt(_('No “Add to Home Screen” in the list? Then this isn’t Safari itself: Brave on iPhone can’t add pages, nor can the browser inside another app (Messages, Discord, the router maker’s app…). Open %s in Safari and add it there.'), addr)));
 		}
 		if (b.chromium) {
 			/* Chromium installs pages as apps only from secure addresses; for the router's
 			   own plain-http address that can be allowed in the browser's settings */
 			var more = el('details', 'lf-gmore');
-			more.appendChild(el('summary', null, 'Want it to open as its own app, without the address bar?'));
+			more.appendChild(el('summary', null, _('Want it to open as its own app, without the address bar?')));
 			var host = location.protocol + '//' + location.host;
-			[ 'Open ' + b.chromium + '://flags in the address bar.',
-			  'Search for “Insecure origins treated as secure”.',
-			  'Type ' + host + ' into its box, set it to “Enabled” and tap “Relaunch”.',
-			  'Come back here: this tip then has an “Install” button that does it in one tap.' ].forEach(function(t, i) {
+			[ fmt(_('Open %s://flags in the address bar.'), b.chromium),
+			  _('Search for “Insecure origins treated as secure”.'),
+			  fmt(_('Type %s into its box, set it to “Enabled” and tap “Relaunch”.'), host),
+			  _('Come back here: this tip then has an “Install” button that does it in one tap.') ].forEach(function(t, i) {
 				more.appendChild(el('p', null, (i + 1) + '. ' + t));
 			});
 			box.appendChild(more);
 		}
-		var ok = el('button', 'lf-gok', 'Got it'); ok.type = 'button';
+		var ok = el('button', 'lf-gok', _('Got it')); ok.type = 'button';
 		ok.addEventListener('click', function() { g.remove(); });
 		box.appendChild(ok);
 		g.appendChild(box);
 		if (b.arrow) {
 			var ar = el('div', 'lf-garrow lf-g-' + b.arrow);
-			ar.appendChild(el('span', null, b.arrow === 'bottom-center' ? 'Share / menu is down here' : 'The menu is usually here'));
+			ar.appendChild(el('span', null, b.arrow === 'bottom-center' ? _('Share / menu is down here') : _('The menu is usually here')));
 			g.appendChild(ar);
 		}
 		g.addEventListener('click', function(ev) { if (ev.target === g) g.remove(); });
@@ -270,12 +295,12 @@
 		tip.setAttribute('role', 'button'); tip.tabIndex = 0;
 		var img = el('img'); img.src = dir + 'icon-192.png'; img.alt = '';
 		tip.appendChild(img);
-		tip.appendChild(el('span', null, deferred ? 'Install LobbyFence as an app on this phone.'
-			: 'Add LobbyFence to your home screen – tap here to see how.'));
-		var go = el('button', 'lf-go', deferred ? 'Install' : 'Show me'); go.type = 'button';
+		tip.appendChild(el('span', null, deferred ? _('Install LobbyFence as an app on this phone.')
+			: _('Add LobbyFence to your home screen – tap here to see how.')));
+		var go = el('button', 'lf-go', deferred ? _('Install') : _('Show me')); go.type = 'button';
 		tip.appendChild(go);
 		var x = el('button', 'lf-x', '×'); x.type = 'button';
-		x.title = 'Don\'t show this again'; x.setAttribute('aria-label', 'Close');
+		x.title = _('Don\'t show this again'); x.setAttribute('aria-label', _('Close'));
 		x.addEventListener('click', function(ev) { ev.stopPropagation(); set(KEY, 'closed'); tip.remove(); });
 		tip.appendChild(x);
 		tip.addEventListener('click', install);
@@ -296,8 +321,8 @@
 		   router's page, under its menu (LuCI: luciPage) */
 		if ((app || (window.LF_PLATFORM && !embedded())) && top && !document.getElementById('lf-router')) {
 			var a = document.createElement('a');
-			a.id = 'lf-router'; a.href = window.LF_ROUTER_URL || '/'; a.textContent = 'Router ↗';
-			a.title = 'The router\'s own pages';
+			a.id = 'lf-router'; a.href = window.LF_ROUTER_URL || '/'; a.textContent = _('Router ↗');
+			a.title = _('The router\'s own pages');
 			top.appendChild(a);
 		}
 		if (app)
@@ -307,6 +332,6 @@
 		if (phone() && !embedded() && !get(KEY))
 			showTip();
 	}
-	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
-	else start();
+	if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function() { whenLang(start); });
+	else whenLang(start);
 })();

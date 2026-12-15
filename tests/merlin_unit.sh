@@ -3,11 +3,13 @@
 # SKIPLOG (Broadcom only) in the zone chains, and the lag queue per direction.
 #   usage: merlin_unit.sh <workdir> [shell]
 W="$1"; SH="${2:-sh}"
+[ -n "$W" ] && rm -rf "$W"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$W/run"
 cat > "$W/mu.sh" <<EOT
 LF_RUN="$W/run"; LF_SHARE="$HERE/../files/usr/share/lobbyfence"; LF_LAGD=/bin/true
 have() { type "\$1" >/dev/null 2>&1; }
+$(sed -n '/^num_fix() {/,/^}/p' "$HERE/../files/usr/sbin/lobbyfence")
 log() { :; }
 addr_list() { [ "\$1" = 4 ] && echo 192.168.1.100; }
 mac_list() { :; }
@@ -22,6 +24,8 @@ ZONES_ON=game
 fw_prepare; zl; ipt_zone game 4 > "\$LF_RUN/zone.out"
 for DIR in both up down; do LAG_SUPPORTED=1; ipt_lag_zones; fw_mangle_extra 4 > "\$LF_RUN/mangle.\$DIR"; echo "\$MANGLE_HOOKS" > "\$LF_RUN/hooks.\$DIR"; done
 DIR=both; zl; echo "\$(lagd_args)" > "\$LF_RUN/args.both"
+DIR=both; zl; Z_LAG_DELAY=15; Z_LAG_JITTER=5; echo "\$(lagd_args)" > "\$LF_RUN/args.odd"
+DIR=up; zl; Z_LAG_DELAY=15; echo "\$(lagd_args)" > "\$LF_RUN/args.up"
 EOT
 $SH "$W/mu.sh" || { echo "FAIL: script error"; exit 1; }
 F=0; ok() { echo "PASS: $*"; }; no() { echo "FAIL: $*"; F=1; }
@@ -36,6 +40,8 @@ grep -q -- "-A LF_LAG -m set --match-set lf_game_dev4 src -j LF_game_lo4" "$r/ma
 grep -q "src -j LF_game_lo4" "$r/mangle.up" && ! grep -q "dst -j LF_game_li4" "$r/mangle.up" && ok "lag uploads only" || no "up: $(cat "$r/mangle.up")"
 grep -q "dst -j LF_game_li4" "$r/mangle.down" && ! grep -q "src -j LF_game_lo4" "$r/mangle.down" && ok "lag downloads only" || no "down: $(cat "$r/mangle.down")"
 [ "$(cat "$r/args.both")" = "-d 40 -j 5 -l 0" ] && ok "both ways: each direction half the ping and jitter" || no "args: $(cat "$r/args.both")"
+[ "$(cat "$r/args.odd")" = "-d 7.5 -j 2.5 -l 0" ] && [ "$(cat "$r/args.up")" = "-d 15 -j 10 -l 0" ] \
+	&& ok "an odd delay both ways: half a millisecond each (15 ms is 7.5 + 7.5, not 7 + 7)" || no "odd args: $(cat "$r/args.odd") / $(cat "$r/args.up")"
 
 # SKIPLOG on the 4.19 kernels: a module the firmware doesn't load by itself.
 # A stand-in iptables-restore that knows the target only once the module is
@@ -120,4 +126,13 @@ for q in "exec builtin-servers:stdout:4002" "read servers game:text:4000"; do
 		&& ok "an answer over 128 KB reaches the page whole (FreshTomato / DD-WRT: ${q%%:*})" \
 		|| no "CGI big answer (${q%%:*}): $(wc -c < "$b/cgi.json") bytes, $(head -c 200 "$b/cgi.stderr")"
 done
+# the router's time zone (/etc/TZ) comes first: a firewall-start run that brought
+# a time zone reading as UTC logged in UTC (a GT-AXE16000's "firewall rebuilt" line)
+printf '#!/bin/sh\necho "TZ=$TZ"\n' > "$W/printtz"; chmod +x "$W/printtz"
+echo 'UTC8DST,M3.2.0/2,M11.1.0/2' > "$W/etc.TZ"
+t1="$(TZ=UTC0 LF_ETC_TZ="$W/etc.TZ" LF_MAIN="$W/printtz" LF_RUN="$W/run" $SH "$HERE/../asuswrt-merlin/lobbyfence" status 2>&1)"
+t2="$(TZ=EST5 LF_ETC_TZ="$W/no.TZ" LF_MAIN="$W/printtz" LF_RUN="$W/run" $SH "$HERE/../asuswrt-merlin/lobbyfence" status 2>&1)"
+[ "$t1" = "TZ=UTC8DST,M3.2.0/2,M11.1.0/2" ] && [ "$t2" = "TZ=EST5" ] \
+	&& ok "the router's time zone (/etc/TZ) wins over one the caller brought; without it the caller's stays" || no "time zone: '$t1' / '$t2'"
+
 [ "$F" = 0 ] && echo "ALL MERLIN UNIT TESTS PASSED" || exit 1

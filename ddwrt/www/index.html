@@ -26,6 +26,7 @@
 (function() {
 	var m = /(?:^#|&)t=([0-9a-f]{16,64})/.exec(location.hash || ''), t = '';
 	var r = /(?:^#|&)r=([^&]+)/.exec(location.hash || '');      /* (read before the address is tidied up below) */
+	var l = /(?:^#|&)l=([A-Za-z_-]{2,24})(?:&|$)/.exec(location.hash || '');   /* the router's language (My Page says) */
 	try { if (m) localStorage.setItem('lf-token', m[1]); t = localStorage.getItem('lf-token') || ''; } catch (e) {}
 	if (m) {
 		t = t || m[1];
@@ -42,6 +43,10 @@
 	try {
 		if (r && routerPages(decodeURIComponent(r[1]))) localStorage.setItem('lf-router', decodeURIComponent(r[1]));
 		home = routerPages(localStorage.getItem('lf-router'));
+	} catch (e) {}
+	try {
+		if (l) localStorage.setItem('lf-lang', l[1]);
+		window.LF_ROUTER_LANG = localStorage.getItem('lf-lang') || '';
 	} catch (e) {}
 	window.LF_TOKEN = t;
 	window.LF_PLATFORM = 'ddwrt';
@@ -100,34 +105,46 @@ body.modal-overlay-active { overflow: hidden; }
 .cbi-tabmenu li.cbi-tab { border-bottom: 2px solid var(--lft-accent); font-weight: 600; }
 </style>
 <script src="/lobbyfence/lf-shim.js?v=@LFVER@"></script>
+<script src="/lobbyfence/lf-i18n.js?v=@LFVER@"></script>
 <script src="/lobbyfence/lf-app.js?v=@LFVER@"></script>
 </head>
 <body>
 <div id="lf-top">
-	<a class="lft-tab" data-tab="map" href="#map">Map</a>
-	<a class="lft-tab" data-tab="settings" href="#settings">Settings</a>
+	<a class="lft-tab" data-tab="map" href="#map" data-lf-i18n>Map</a>
+	<a class="lft-tab" data-tab="settings" href="#settings" data-lf-i18n>Settings</a>
 	<span class="lf-grow"></span>
 	<span id="lf-changes" style="display:none"></span>
 </div>
-<div id="view"><div class="spinning">Loading LobbyFence…</div></div>
+<div id="view"><div class="spinning" data-lf-i18n>Loading LobbyFence…</div></div>
 <div class="cbi-page-actions" id="lf-footer">
-	<button class="cbi-button cbi-button-reset" id="lf-reset" title="Throw away changes that were not applied">Reset</button>
-	<button class="cbi-button" id="lf-save" title="Keep the changes on the router without applying them yet">Save</button>
-	<button class="cbi-button cbi-button-apply" id="lf-apply" title="Save the changes and put them into effect">Save &amp; Apply</button>
+	<button class="cbi-button cbi-button-reset" id="lf-reset" data-lf-i18n data-lf-i18n-title title="Throw away changes that were not applied">Reset</button>
+	<button class="cbi-button" id="lf-save" data-lf-i18n data-lf-i18n-title title="Keep the changes on the router without applying them yet">Save</button>
+	<button class="cbi-button cbi-button-apply" id="lf-apply" data-lf-i18n data-lf-i18n-title title="Save the changes and put them into effect">Save &amp; Apply</button>
 </div>
 <script>
 (function() {
-	var tab = (location.hash || '#map').slice(1) === 'settings' ? 'settings' : 'map', current = null;
+	var tab = (location.hash || '#map').slice(1) === 'settings' ? 'settings' : 'map', current = null, switching = false;
 	Array.prototype.forEach.call(document.querySelectorAll('#lf-top a.lft-tab'), function(a) {
 		a.classList.toggle('active', a.getAttribute('data-tab') === tab);
 		a.addEventListener('click', function(ev) {
 			ev.preventDefault();
 			if (a.getAttribute('data-tab') === tab) return;
 			/* changes are kept on the router as they are made: save, then switch */
+			switching = true;
 			Promise.resolve(current && current.handleSave ? current.handleSave() : null).catch(function() {}).then(function() {
 				location.hash = a.getAttribute('data-tab');
 				location.reload();
 			});
+		});
+	});
+	/* the browser's Back / Forward between the two (only the address's #map /
+	   #settings changes, the page stays): the same as a click on the tab */
+	window.addEventListener('hashchange', function() {
+		var want = (location.hash || '#map').slice(1);
+		if (switching || !/^(map|settings)$/.test(want) || want === tab) return;
+		switching = true;
+		Promise.resolve(current && current.handleSave ? current.handleSave() : null).catch(function() {}).then(function() {
+			location.reload();
 		});
 	});
 	function busy(btn, p) {
@@ -146,10 +163,16 @@ body.modal-overlay-active { overflow: hidden; }
 		try { localStorage.removeItem('lf-token'); } catch (e) {}
 		window.LF_TOKEN = '';
 		v.innerHTML = '';
-		v.appendChild(LF.E('div', { 'class': 'alert-message warning', 'id': 'lf-signin' }, [
-			LF.E('p', {}, [ 'Open LobbyFence once from the router: DD-WRT\'s ', LF.E('a', { 'href': mp }, 'Status → My Page'),
-				' (it asks for the router\'s login). This browser remembers it after that.' ]) ]));
 		document.getElementById('lf-footer').style.display = 'none';
+		(window.LFI18N ? window.LFI18N.ready : Promise.resolve()).then(function() {
+			/* the sentence in the page's language, with the link where its %s is */
+			var parts = _('Open LobbyFence once from the router: DD-WRT\'s %s (it asks for the router\'s login). This browser remembers it after that.').split('%s');
+			if (window.LFI18N) window.LFI18N.apply(document);
+			if (document.getElementById('lf-signin')) return;
+			v.innerHTML = '';
+			v.appendChild(LF.E('div', { 'class': 'alert-message warning', 'id': 'lf-signin' }, [
+				LF.E('p', {}, [ parts[0], LF.E('a', { 'href': mp }, _('Status → My Page')), parts.slice(1).join('%s') ]) ]));
+		});
 	}
 	window.LF_ON_SIGNIN = signin;
 	if (!window.LF_TOKEN) {
@@ -162,7 +185,7 @@ body.modal-overlay-active { overflow: hidden; }
 		if (document.getElementById('lf-signin')) return;
 		document.getElementById('view').innerHTML = '';
 		document.getElementById('view').appendChild(LF.E('div', { 'class': 'alert-message error' },
-			[ LF.E('p', {}, [ 'LobbyFence could not start: ' + (err && err.message || err) ]) ]));
+			[ LF.E('p', {}, [ _('LobbyFence could not start: %s').format(err && err.message || err) ]) ]));
 	});
 })();
 </script>

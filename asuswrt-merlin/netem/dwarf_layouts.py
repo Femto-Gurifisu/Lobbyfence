@@ -140,7 +140,7 @@ def structs(readelf, paths):
     res = {}
     for p in paths:
         dies = parse(readelf, p)
-        for off, d in dies.items():
+        for d in dies.values():
             if d["tag"] not in ("DW_TAG_structure_type", "DW_TAG_union_type"):
                 continue
             name = aval(d, "DW_AT_name")

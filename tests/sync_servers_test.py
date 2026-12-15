@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """tools/sync-servers.py: a shared servers file is checked line by line and only
-game servers in data-centre networks, for listed client-server games, are added
+game servers in data-centre networks, for listed games (not Minecraft), are added
 to the built-in list - each once."""
 import pathlib, shutil, subprocess, sys, tempfile
 
@@ -30,11 +30,12 @@ game apex Apex Legends
 3.3.3.4 10 10 US 9999999999
 game sf6 Street Fighter 6
 3.4.5.6 40 -70 US 1794416301
+98.10.20.30 40 -70 US 1794416301
 game gta Rockstar Games
 3.4.5.7 40 -70 US 1794416301
 game minecraft Minecraft
 3.4.5.9 40 -70 US 1794416301
-game other Victor's PS5
+game other Riley's PS5
 3.4.5.8 40 -70 US 1794416301
 game valorant VALORANT
 3.120.9.9 50.11 8.68 DE 1794416301
@@ -50,12 +51,15 @@ game valorant VALORANT
     check("an address already listed is not added again", sum(l.startswith("155.133.248.36 ") for l in after.splitlines()) == 1)
     check("a home address, a bad location and a time in the future are left out",
           not any(l.split()[0] in ("73.12.44.5", "3.3.3.3", "3.3.3.4") for l in added), added)
-    check("peer-to-peer games, Minecraft (players' own servers), Custom zones and their labels are left out",
-          not any(x in after for x in ("3.4.5.6", "3.4.5.7", "3.4.5.8", "3.4.5.9", "Victor")), added)
+    check("Minecraft (players' own servers), Custom zones, their labels and a peer-to-peer game's players are left out",
+          not any(x in after for x in ("98.10.20.30", "3.4.5.8", "3.4.5.9", "Riley")), added)
+    check("a peer-to-peer game's own data-centre servers (login, matchmaking) go in",
+          "game sf6 Street Fighter 6\n3.4.5.6 40 -70 US 1794416301" in after and "game gta Rockstar Games\n3.4.5.7 40 -70 US 1794416301" in after, added)
     check("a listed game not in the list yet gets its own section",
           "game valorant VALORANT\n3.120.9.9 50.11 8.68 DE 1794416301" in after, added)
-    check("exactly those two lines are new", sorted(added) == sorted(["155.133.248.99 52.2961 4.9549 NL 1794416301",
-          "game valorant VALORANT", "3.120.9.9 50.11 8.68 DE 1794416301"]), added)
+    check("exactly those lines are new", sorted(added) == sorted(["155.133.248.99 52.2961 4.9549 NL 1794416301",
+          "game valorant VALORANT", "3.120.9.9 50.11 8.68 DE 1794416301", "game sf6 Street Fighter 6", "3.4.5.6 40 -70 US 1794416301",
+          "game gta Rockstar Games", "3.4.5.7 40 -70 US 1794416301"]), added)
     r = run(str(share))
     check("running it again adds nothing", (d / "files/usr/share/lobbyfence/servers.txt").read_text() == after, r.stdout)
     # the private form's answers, downloaded as .csv: each answer that holds a servers file
@@ -85,6 +89,17 @@ game valorant VALORANT
     check("every address in the merged list is in a data-centre network",
           all(any(ipaddress.ip_address(l.split()[0]) in n for n in nets) for l in after2.splitlines()
               if l and l[0].isdigit()))
+
+# the games' names the tool writes into the list: the page's English labels
+# (N_('...'), translated only on the page)
+import importlib.util
+_spec = importlib.util.spec_from_file_location("sync_servers", pathlib.Path(__file__).resolve().parent.parent / "tools/sync-servers.py")
+_tool = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_tool)
+_g = _tool.games()
+check("game names are the English labels, never a format string (Battlefield series, Fortnite (mobile), Overwatch)",
+      _g.get("battlefield") == "Battlefield series" and _g.get("fortnite_m") == "Fortnite (mobile)" and _g.get("overwatch") == "Overwatch"
+      and not [v for v in _g.values() if "%" in v], {k: v for k, v in _g.items() if "%" in v or k in ("battlefield", "fortnite_m")})
 
 print("ALL TESTS PASSED" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

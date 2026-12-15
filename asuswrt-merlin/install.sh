@@ -48,6 +48,18 @@ freshtomato/www/lobbyfence/lf-shim.js:www/lobbyfence/lf-shim.js:644
 freshtomato/www/lobbyfence/settings.js:www/lobbyfence/settings.js:644
 asuswrt-merlin/www/lobbyfence/manifest.json:www/lobbyfence/manifest.json:644
 freshtomato/www/lobbyfence/lf-app.js:www/lobbyfence/lf-app.js:644
+freshtomato/www/lobbyfence/lf-i18n.js:www/lobbyfence/lf-i18n.js:644
+i18n/de.json:www/lobbyfence/i18n-de.json:644
+i18n/es.json:www/lobbyfence/i18n-es.json:644
+i18n/fr.json:www/lobbyfence/i18n-fr.json:644
+i18n/it.json:www/lobbyfence/i18n-it.json:644
+i18n/ja.json:www/lobbyfence/i18n-ja.json:644
+i18n/ko.json:www/lobbyfence/i18n-ko.json:644
+i18n/pt-br.json:www/lobbyfence/i18n-pt-br.json:644
+i18n/ru.json:www/lobbyfence/i18n-ru.json:644
+i18n/tr.json:www/lobbyfence/i18n-tr.json:644
+i18n/zh-cn.json:www/lobbyfence/i18n-zh-cn.json:644
+i18n/zh-tw.json:www/lobbyfence/i18n-zh-tw.json:644
 app-icon/icon-192.png:www/lobbyfence/icon-192.png:644
 app-icon/icon-512.png:www/lobbyfence/icon-512.png:644
 app-icon/icon-maskable-512.png:www/lobbyfence/icon-maskable-512.png:644
@@ -268,4 +280,4 @@ if have nvram; then
 	fi
 fi
 page="$(cat "$RUN/webui_page" 2>/dev/null)"
-say "open http://$(nvram get lan_ipaddr 2>/dev/null || echo '<router>')/${page:-userN.asp} (also in the menu: Administration > LobbyFence tab)"
+say "open http://$(nvram get lan_ipaddr 2>/dev/null || echo '<router>')/${page:-userN.asp} (also in the router's left menu: LobbyFence, at the end)"

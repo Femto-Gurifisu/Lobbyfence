@@ -276,7 +276,34 @@ lag_clear() {
 	for n in $(cat "$LF_RUN/lag.ifbs" 2>/dev/null); do
 		$IPCMD link del "$n" 2>/dev/null
 	done
-	rm -f "$LF_RUN/lag.devs" "$LF_RUN/lag.clsact" "$LF_RUN/lag.ifbs" "$LF_RUN/lag.ctinfo" "$LF_RUN/lag.addrs" "$LF_RUN"/lag.*.err
+	rm -f "$LF_RUN/lag.devs" "$LF_RUN/lag.hooks" "$LF_RUN/lag.wait" "$LF_RUN/lag.clsact" "$LF_RUN/lag.ifbs" \
+		"$LF_RUN/lag.ctinfo" "$LF_RUN/lag.addrs" "$LF_RUN"/lag.*.err
+}
+
+# What a lag error says is missing, for lag_check to watch for: "tc" (the
+# program) or the file of the kernel module (OpenWrt keeps them all in one
+# folder). Nothing for an error a package doesn't fix.
+lag_need() { # error
+	local k="${LF_KMODS:-/lib/modules/$(uname -r 2>/dev/null)}"
+	case "$1" in
+		notc) echo tc;;
+		noifb) echo "$k/ifb.ko";;
+		nonetem) echo "$k/sch_netem.ko";;
+		noctinfo) echo "$k/act_ctinfo.ko";;
+		noclsact) echo "$k/sch_ingress.ko";;
+		nofilter) echo "$k/cls_fw.ko";;
+	esac
+}
+lag_have() { if [ "$1" = tc ]; then have "$TC"; else [ -e "$1" ]; fi; }
+
+# a zone's lag could not start: say so, and if a package is missing, watch for it
+lag_failed() { # zone error message
+	local w
+	echo "$2" > "$LF_RUN/lag.$1.err"
+	[ -n "$3" ] && log warning "zone $1: lag simulator not active ($2): $3"
+	w="$(lag_need "$2")"
+	[ -n "$w" ] && ! lag_have "$w" && ! grep -qxF "$w" "$LF_RUN/lag.wait" 2>/dev/null && echo "$w" >> "$LF_RUN/lag.wait"
+	return 0
 }
 
 # the lag zones' device addresses (the upload hooks match them)
@@ -286,14 +313,23 @@ lag_addrs() {
 }
 
 # netem arguments for the zone loaded with zone_load
+# microseconds as the milliseconds tc takes: 7500 -> 7.5
+us_ms() {
+	local f=$(($1 % 1000 + 1000))
+	f="${f#1}"
+	while :; do case "$f" in *0) f="${f%0}";; *) break;; esac; done
+	echo "$(($1 / 1000))${f:+.$f}"
+}
+
 lag_netem_args() {
-	local a="limit 10000" dl="$Z_LAG_DELAY" jt="$Z_LAG_JITTER"
+	local a="limit 10000" dl=$((Z_LAG_DELAY * 1000)) jt=$((Z_LAG_JITTER * 1000))
 	# both ways: the packets pass the queue twice (out and back), so each pass
-	# gets half - the extra ping still adds up to what was asked for
+	# gets half - to the half millisecond, so the extra ping adds up to what was
+	# asked for (15 ms: 7.5 each way, not 7)
 	if [ "$Z_LAG_DIR" = both ]; then dl=$((dl / 2)); jt=$((jt / 2)); fi
 	if [ "$dl" -gt 0 ] || [ "$jt" -gt 0 ]; then
-		a="$a delay ${dl}ms"
-		[ "$jt" -gt 0 ] && a="$a ${jt}ms"
+		a="$a delay $(us_ms "$dl")ms"
+		[ "$jt" -gt 0 ] && a="$a $(us_ms "$jt")ms"
 	fi
 	case "$Z_LAG_LOSS" in *[1-9]*) a="$a loss ${Z_LAG_LOSS}%";; esac
 	echo "$a"
@@ -309,7 +345,7 @@ lag_apply() {
 	lag_addrs > "$LF_RUN/lag.addrs"
 	for zn in $LAG_ZONES; do zones="$zones ${zn%%:*}"; done
 	if ! have "$TC"; then
-		for z in $zones; do echo "notc" > "$LF_RUN/lag.$z.err"; done
+		for z in $zones; do lag_failed "$z" notc; done
 		log warning "lag simulator needs the tc program (install tc-full)"
 		return 1
 	fi
@@ -339,10 +375,8 @@ lag_apply() {
 					fi
 				fi
 				grep -qx "$d" "$LF_RUN/lag.devs" 2>/dev/null || echo "$d" >> "$LF_RUN/lag.devs"
-				if [ "$Z_LAG_DIR" != up ] && ! e="$($TC filter add dev "$d" egress pref $LAG_PREF protocol all \
-					handle "$(printf '0x%x' $((n << 24)))/$LAG_MASK" fw action mirred egress redirect dev "$ifb" 2>&1)"; then
-					err="nofilter"; break
-				fi
+				# the upload side first: it needs the ctinfo module, and if that is
+				# missing, the download side must not be left on by itself
 				if [ "$Z_LAG_DIR" != down ]; then
 					# uploads arrive before the firewall: copy the connection's mark onto
 					# the packet first, then redirect like downloads. Only the zone's own
@@ -368,11 +402,16 @@ lag_apply() {
 						err="nofilter"; break
 					fi
 				fi
+				if [ "$Z_LAG_DIR" != up ] && ! e="$($TC filter add dev "$d" egress pref $LAG_PREF protocol all \
+					handle "$(printf '0x%x' $((n << 24)))/$LAG_MASK" fw action mirred egress redirect dev "$ifb" 2>&1)"; then
+					err="nofilter"; break
+				fi
+				# a device lag_check watches: the zone's hooks are all on it
+				grep -qx "$d" "$LF_RUN/lag.hooks" 2>/dev/null || echo "$d" >> "$LF_RUN/lag.hooks"
 			done
 		fi
 		if [ -n "$err" ]; then
-			echo "$err" > "$LF_RUN/lag.$z.err"
-			log warning "zone $z: lag simulator not active ($err): $(echo "$e" | head -n 1)"
+			lag_failed "$z" "$err" "$(echo "$e" | head -n 1)"
 		else
 			log notice "zone $z: lag simulator on ($Z_LAG_DIR: $(lag_netem_args)) via $devs"
 		fi
@@ -381,9 +420,17 @@ lag_apply() {
 
 # the LAN device can be recreated (network restart, Wi-Fi reload) and takes the
 # lag filters with it: put them back if any went missing. A device that got
-# another address (DHCP, a phone given by MAC) needs its upload hook anew.
+# another address (DHCP, a phone given by MAC) needs its upload hook anew. And
+# once a package the lag simulator was missing is installed, it starts by itself.
 lag_check() {
-	local d
+	local d w
+	for w in $(cat "$LF_RUN/lag.wait" 2>/dev/null); do
+		lag_have "$w" || continue
+		log notice "lag simulator: $([ "$w" = tc ] && echo "the tc program" || echo "${w##*/}") is installed now - setting it up"
+		lag_zones
+		lag_apply
+		return
+	done
 	[ -s "$LF_RUN/lag.devs" ] || return 0
 	lag_zones
 	if [ "$(lag_addrs)" != "$(cat "$LF_RUN/lag.addrs" 2>/dev/null)" ]; then
@@ -391,7 +438,9 @@ lag_check() {
 		lag_apply
 		return
 	fi
-	for d in $(cat "$LF_RUN/lag.devs"); do
+	# (only the devices with every hook of a zone on them: after an error, the
+	# setup is left as it is - not tried again on every pass)
+	for d in $(cat "$LF_RUN/lag.hooks" 2>/dev/null); do
 		$IPCMD link show dev "$d" >/dev/null 2>&1 || continue   # gone for now: try again next pass
 		$TC filter show dev "$d" egress pref $LAG_PREF 2>/dev/null | grep -q . && continue
 		$TC filter show dev "$d" ingress pref $LAG_PREF 2>/dev/null | grep -q . && continue
@@ -455,9 +504,27 @@ fw_exists() { table_exists; }
 # rules (and the static sets) -> $FW_RULES
 fw_build() { build_ruleset "$FW_RULES"; }
 
-# load rules + learned sets ($FW_SETS) in one transaction
+# nft before 1.0 (OpenWrt 21.02 - GL.iNet's firmware 4.x has nft 0.9.6): in a
+# file that replaces the table, the sets of the new table can't be filled after
+# its block - nft looks for them in the table it just removed ("No such file or
+# directory" at the set's name)
+nft_old() {
+	[ -n "${NFT_OLD:-}" ] || NFT_OLD="$($NFT --version 2>/dev/null | awk '{ v = $2; sub(/^v/, "", v); o = (v + 0 < 1) ? 1 : 0; print o; exit }')"
+	[ "${NFT_OLD:-0}" = 1 ]
+}
+
+# load rules + learned sets ($FW_SETS) in one transaction - with an older nft,
+# the table first and what goes into its sets right after, in a load of its own
 fw_commit() {
 	cat "$FW_SETS" >> "$FW_RULES"
+	if nft_old; then
+		awk -v t="$FW_RULES.table" -v e="$FW_RULES.elements" 'BEGIN { o = t; printf "" > e }
+			o == t && /^(add element|flush set) / { o = e } { print > o }' "$FW_RULES" || return 1
+		nft_apply "$FW_RULES.table" || return 1
+		[ -s "$FW_RULES.elements" ] && { nft_apply "$FW_RULES.elements" || return 1; }
+		rm -f "$FW_RULES.table" "$FW_RULES.elements"
+		return 0
+	fi
 	nft_apply "$FW_RULES"
 }
 
@@ -509,9 +576,22 @@ fw_seen() {
 }
 
 # "<addr> <seconds since the device last sent to it> <packets>" for servers active now
+# "<server> <seconds since the device last sent to it> <packets it sent>" for
+# the servers a zone's devices sent to lately. The packets come from the set's
+# counters - a kernel without counters in sets (Linux 5.4: GL.iNet's firmware
+# 4.x) lists its elements without them: then from the connection list, as on
+# routers with iptables. (Without packets the map can't tell game traffic from
+# a server's occasional ping, and its "active now" list loses the servers.)
 fw_now() {
-	{ $NFT list set inet "$LF_TABLE" "z_${1}_now4" 2>/dev/null; $NFT list set inet "$LF_TABLE" "z_${1}_now6" 2>/dev/null; } | \
-		lfawk ages -v window="$LF_NOW_TIMEOUT"
+	local z="$1" ls="$LF_RUN/$1.now.$$" pk="$LF_RUN/$1.nowpk.$$"
+	{ $NFT list set inet "$LF_TABLE" "z_${z}_now4" 2>/dev/null; $NFT list set inet "$LF_TABLE" "z_${z}_now6" 2>/dev/null; } > "$ls"
+	if grep -q 'elements = ' "$ls" && ! grep -q ' packets [0-9]' "$ls"; then
+		ct_sent "$z" > "$pk"
+		lfawk ages -v window="$LF_NOW_TIMEOUT" -v agepk="$pk" < "$ls"
+	else
+		lfawk ages -v window="$LF_NOW_TIMEOUT" < "$ls"
+	fi
+	rm -f "$ls" "$pk"
 }
 
 fw_open_left() { open_left "$1"; }
@@ -537,14 +617,17 @@ fw_status_json() {
 	printf '"tc":%s,"pkg":"%s",' "$(have "$TC" && echo true || echo false)" "$(have apk && echo apk || echo opkg)"
 }
 
-# for the debug report: the table without the (long) server lists, offloading, lag, packages
+# for the debug report: offloading, packages and lag first - the automatic report
+# keeps only the first 150 lines of this - then the table without the (long)
+# server lists
 fw_debug() {
+	echo "flow offloading: software $(uci -q get firewall.@defaults[0].flow_offloading || echo 0), hardware $(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
+	echo "packages:"
+	# (apk lists each with its architecture, origin and licence: the name and version are enough)
+	if have apk; then apk list -I 2>/dev/null | awk '{ print $1 }'; elif have opkg; then opkg list-installed 2>/dev/null; fi | \
+		grep -E '^(lobbyfence|luci-app-lobbyfence|nftables|kmod-sched|kmod-nft|kmod-netem|kmod-ifb|tc|conntrack|curl|firewall4)' | sed 's/^/  /'
+	have "$TC" && { echo "traffic control (lag simulator):"; $TC qdisc show 2>&1 | head -n 40; }
+	echo
 	echo "nftables table inet $LF_TABLE (server lists left out):"
 	$NFT -t list table inet "$LF_TABLE" 2>&1 | head -n 400
-	echo
-	echo "flow offloading: software $(uci -q get firewall.@defaults[0].flow_offloading || echo 0), hardware $(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
-	have "$TC" && { echo "traffic control (lag simulator):"; $TC qdisc show 2>&1 | head -n 40; }
-	echo "packages:"
-	if have apk; then apk list -I 2>/dev/null; elif have opkg; then opkg list-installed 2>/dev/null; fi | \
-		grep -E '^(lobbyfence|luci-app-lobbyfence|nftables|kmod-sched|kmod-nft|kmod-netem|kmod-ifb|tc|conntrack|curl|firewall4)' | sed 's/^/  /'
 }

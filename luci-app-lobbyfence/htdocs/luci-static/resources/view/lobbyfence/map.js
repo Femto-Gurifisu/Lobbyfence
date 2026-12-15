@@ -17,6 +17,19 @@ var E = (function(E0) {
 	};
 })(window.E);
 
+/* The page's text in the router's language: LobbyFence's own catalog
+ * (lf-i18n.js and its i18n-<language>.json - the same on every firmware), else
+ * the English it is written in. Not LuCI's translations: a language LobbyFence
+ * has no catalog for would get a few of LuCI's words (often meant for something
+ * else) in an English page. */
+var _ = function(s) {
+	var t = window.LFI18N && window.LFI18N.tr(s);
+	return t != null ? t : String(s);
+};
+/* a text for the catalogs that is translated later, where it is used (the
+ * games' names: their English ones are kept as well) */
+function N_(s) { return s; }
+
 /*
  * LobbyFence - map (landing page)
  * Draw where a zone's game servers may be, watch allowed / blocked servers,
@@ -68,8 +81,9 @@ var MAPLIBRE_VERSION = '6.15.0';
 var TOMATO = window.LF_PLATFORM === 'tomato';
 var MERLIN = window.LF_PLATFORM === 'merlin';
 var DDWRT = window.LF_PLATFORM === 'ddwrt';
+var UNIFI = window.LF_PLATFORM === 'unifi';
 /* FreshTomato and Merlin: the page runs outside LuCI, with a Settings tab */
-var EMBED = TOMATO || MERLIN || DDWRT;
+var EMBED = TOMATO || MERLIN || DDWRT || UNIFI;
 var ZONE_ID_MAX = EMBED ? 12 : 32;
 var MAPLIBRE_BASES = [
 	'https://unpkg.com/maplibre-gl@' + MAPLIBRE_VERSION + '/dist',
@@ -84,109 +98,147 @@ var RASTER_SOURCE = {
 	attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
 };
 
-var THEMES = {
-	midnight: {
-		label: _('Midnight (black & grey)'),
+/* (in a function: the names are in the page's language, so they are made
+ * again once its translations are in - see staticTables) */
+var THEMES;
+function themeTable() {
+	THEMES = {
+		midnight: {
+			label: _('Midnight (black & grey)'),
+			dark: true,
+			ui: { 'bg': '#0e0f11', 'panel': '#16171a', 'border': '#2a2b30', 'text': '#e4e4e7', 'muted': '#8b8f97',
+			      'btn': '#1f2024', 'hover': '#1d1e22', 'accent': '#d4d4d8', 'accent-text': '#111214' },
+			overlay: { circle: '#d4d4d8', circleSel: '#ffffff', circleFill: 0.12, allowed: '#22c55e', blocked: '#ef4444', unknown: '#6b7280' },
+			map: { land: '#1b1c1f', water: '#0b0b0c', landuse: '#1f2023', road: '#2c2d32', building: '#242529',
+			       border: '#4b4d53', label: '#8b8f97', waterLabel: '#45474d', halo: '#0b0b0c' },
+			raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.04 }
+		},
+		satellite: {
+			label: _('Satellite'),
+			dark: true,
+			satellite: true,
+			ui: { 'bg': '#0e0f11', 'panel': '#16171a', 'border': '#2a2b30', 'text': '#e4e4e7', 'muted': '#8b8f97',
+			      'btn': '#1f2024', 'hover': '#1d1e22', 'accent': '#fbbf24', 'accent-text': '#111214' },
+			overlay: { circle: '#fbbf24', circleSel: '#fde68a', circleFill: 0.18, allowed: '#39e75f', blocked: '#ff4433', unknown: '#9ca3af' },
+			map: null,
+			/* the imagery's own sea where the world ends: past Sentinel-2's reach (84
+			   degrees north) EOX fills the Arctic with flat sea, #121f37 to #172845
+			   around the world - this is about its average - and the open ocean along
+			   the date line is close to it too (a dark fallback there before: beside
+			   the panel the photo ended in a hard line under a band of other blue) */
+			sea: '#15233e',
+			/* around the globe: a grey a little lighter than the other dark styles',
+			   so the photo's sea at the globe's edge stands out from it too */
+			space: '#393a3d',
+			raster: null
+		},
+		light: {
+			label: _('Light'),
+			dark: false,
+			ui: { 'bg': '#ffffff', 'panel': '#f7f8fa', 'border': '#dfe3e8', 'text': '#1f2328', 'muted': '#6b7280',
+			      'btn': '#ffffff', 'hover': '#eef2f7', 'accent': '#3273dc', 'accent-text': '#ffffff' },
+			overlay: { circle: '#2563eb', circleSel: '#1e40af', circleFill: 0.12, allowed: '#1f9d55', blocked: '#d33a3a', unknown: '#9ca3af' },
+			map: null,
+			sea: '#c2c8ca',                     /* (the basemap's own sea) */
+			raster: null
+		}
+	};
+	/* (allowed and blocked servers in each style's own colours - green and red
+	   where the style has them, otherwise its nearest pair that still reads as
+	   "go" and "stop": pink in space, amber on the green screen, mint
+	   and lightning orange in the storm) */
+	THEMES.galaxy = {
+		label: _('Galaxy'),
 		dark: true,
-		ui: { 'bg': '#0e0f11', 'panel': '#16171a', 'border': '#2a2b30', 'text': '#e4e4e7', 'muted': '#8b8f97',
-		      'btn': '#1f2024', 'hover': '#1d1e22', 'accent': '#d4d4d8', 'accent-text': '#111214' },
-		overlay: { circle: '#d4d4d8', circleSel: '#ffffff', circleFill: 0.12, allowed: '#22c55e', blocked: '#ef4444', unknown: '#6b7280' },
-		map: { land: '#1b1c1f', water: '#0b0b0c', landuse: '#1f2023', road: '#2c2d32', building: '#242529',
-		       border: '#4b4d53', label: '#8b8f97', waterLabel: '#45474d', halo: '#0b0b0c' },
-		raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.04 }
-	},
-	satellite: {
-		label: _('Satellite'),
+		fx: 'galaxy',
+		ui: { 'bg': '#0a0718', 'panel': '#120d29', 'border': '#2b2152', 'text': '#ece9ff', 'muted': '#9a90c7',
+		      'btn': '#1a1438', 'hover': '#211a46', 'accent': '#a78bfa', 'accent-text': '#0a0718' },
+		overlay: { circle: '#fcd34d', circleSel: '#fef3c7', circleFill: 0.14, allowed: '#34d399', blocked: '#f472b6', unknown: '#8b86b0' },
+		map: { land: '#1b1440', water: '#05031a', landuse: '#211850', road: '#2f2468', building: '#271d5a',
+		       border: '#7c5cff', label: '#c4b5fd', waterLabel: '#5b4bb8', halo: '#05031a' },
+		raster: { 'raster-hue-rotate': 250, 'raster-saturation': -0.2, 'raster-brightness-min': 0.05, 'raster-brightness-max': 0.3 }
+	};
+	/* a neon city at night: violet-black land, magenta coastlines, cyan names
+	   glowing; a skyline on the horizon whose lights go off and on, a grid floor
+	   rolling towards it, neon rain, a scan band, glitches, a
+	   HUD frame and prompt */
+	THEMES.cyberpunk = {
+		label: _('Cyberpunk (neon)'),
 		dark: true,
-		satellite: true,
-		ui: { 'bg': '#0e0f11', 'panel': '#16171a', 'border': '#2a2b30', 'text': '#e4e4e7', 'muted': '#8b8f97',
-		      'btn': '#1f2024', 'hover': '#1d1e22', 'accent': '#fbbf24', 'accent-text': '#111214' },
-		overlay: { circle: '#fbbf24', circleSel: '#fde68a', circleFill: 0.18, allowed: '#22c55e', blocked: '#ef4444', unknown: '#9ca3af' },
-		map: null,
-		/* the imagery's own sea where the world ends: past Sentinel-2's reach (84
-		   degrees north) EOX fills the Arctic with flat sea, #121f37 to #172845
-		   around the world - this is about its average - and the open ocean along
-		   the date line is close to it too (a dark fallback there before: beside
-		   the panel the photo ended in a hard line under a band of other blue) */
-		sea: '#15233e',
-		/* around the globe: a grey a little lighter than the other dark styles',
-		   so the photo's sea at the globe's edge stands out from it too */
-		space: '#393a3d',
-		raster: null
-	},
-	light: {
-		label: _('Light'),
+		fx: 'cyberpunk',
+		ui: { 'bg': '#07050f', 'panel': '#0e0a1c', 'border': '#2d1f52', 'text': '#e9e6ff', 'muted': '#9a8fc9',
+		      'btn': '#151030', 'hover': '#1c1540', 'accent': '#ff2bd6', 'accent-text': '#0b0616' },
+		overlay: { circle: '#00f0ff', circleSel: '#b5fbff', circleFill: 0.13, allowed: '#b6ff3b', blocked: '#ff3864', unknown: '#7a70a3' },
+		map: { land: '#130b26', water: '#05030c', landuse: '#180e31', road: '#2b1856', building: '#1e1140',
+		       border: '#b13cff', label: '#7df9ff', waterLabel: '#5b43a8', halo: '#05030c', glow: 'rgba(0,240,255,0.32)',
+		       coast: '#ff2bd6' },
+		raster: { 'raster-hue-rotate': 265, 'raster-saturation': -0.25, 'raster-brightness-min': 0.04, 'raster-brightness-max': 0.32 }
+	};
+	/* a thunderstorm: slate land, clouds drifting over, slanting rain, lightning now and then */
+	THEMES.storm = {
+		label: _('Storm'),
+		dark: true,
+		fx: 'storm',
+		ui: { 'bg': '#0b0f14', 'panel': '#111821', 'border': '#24313f', 'text': '#e3ebf3', 'muted': '#8fa1b3',
+		      'btn': '#16202b', 'hover': '#1b2734', 'accent': '#7cc4ff', 'accent-text': '#0b0f14' },
+		overlay: { circle: '#ffe066', circleSel: '#fff3b0', circleFill: 0.12, allowed: '#6ee7b7', blocked: '#ff7a45', unknown: '#7b8794' },
+		map: { land: '#18212b', water: '#0a0e13', landuse: '#1c2631', road: '#2a3644', building: '#222d39',
+		       border: '#6b7f94', label: '#c9d6e3', waterLabel: '#4a5b6d', halo: '#0a0e13' },
+		raster: { 'raster-saturation': -0.8, 'raster-brightness-min': 0.15, 'raster-brightness-max': 0.3 }
+	};
+	/* an old arcade screen: navy pixels, yellow names in capitals, twinkling pixel stars - and a drone to shoot down for points */
+	THEMES.arcade = {
+		label: _('Retro arcade'),
+		dark: true,
+		fx: 'arcade',
+		ui: { 'bg': '#0a0a12', 'panel': '#11111c', 'border': '#2a2a44', 'text': '#f4f4ff', 'muted': '#9a9ac0',
+		      'btn': '#181828', 'hover': '#1f1f33', 'accent': '#ffd400', 'accent-text': '#0a0a12' },
+		overlay: { circle: '#00e5ff', circleSel: '#b8f7ff', circleFill: 0.12, allowed: '#39ff14', blocked: '#ff2d55', unknown: '#6b6b8a' },
+		map: { land: '#14142a', water: '#06060f', landuse: '#18183a', road: '#26264d', building: '#1d1d40',
+		       border: '#5b5bff', label: '#ffd400', waterLabel: '#4b4b9a', halo: '#06060f', upper: true },
+		raster: { 'raster-hue-rotate': 220, 'raster-saturation': -0.5, 'raster-brightness-min': 0.06, 'raster-brightness-max': 0.3 }
+	};
+	/* an old sea chart: parchment, faded sea, a compass rose and its lines */
+	THEMES.pirate = {
+		label: _('Treasure map (pirate)'),
 		dark: false,
-		ui: { 'bg': '#ffffff', 'panel': '#f7f8fa', 'border': '#dfe3e8', 'text': '#1f2328', 'muted': '#6b7280',
-		      'btn': '#ffffff', 'hover': '#eef2f7', 'accent': '#3273dc', 'accent-text': '#ffffff' },
-		overlay: { circle: '#2563eb', circleSel: '#1e40af', circleFill: 0.12, allowed: '#1f9d55', blocked: '#d33a3a', unknown: '#9ca3af' },
-		map: null,
-		sea: '#c2c8ca',                     /* (the basemap's own sea) */
-		raster: null
-	}
-};
-THEMES.galaxy = {
-	label: _('Galaxy'),
-	dark: true,
-	fx: 'galaxy',
-	ui: { 'bg': '#0a0718', 'panel': '#120d29', 'border': '#2b2152', 'text': '#ece9ff', 'muted': '#9a90c7',
-	      'btn': '#1a1438', 'hover': '#211a46', 'accent': '#a78bfa', 'accent-text': '#0a0718' },
-	overlay: { circle: '#fcd34d', circleSel: '#fef3c7', circleFill: 0.14, allowed: '#34d399', blocked: '#f472b6', unknown: '#8b86b0' },
-	map: { land: '#1b1440', water: '#05031a', landuse: '#211850', road: '#2f2468', building: '#271d5a',
-	       border: '#7c5cff', label: '#c4b5fd', waterLabel: '#5b4bb8', halo: '#05031a' },
-	raster: { 'raster-hue-rotate': 250, 'raster-saturation': -0.2, 'raster-brightness-min': 0.05, 'raster-brightness-max': 0.3 }
-};
-/* military map: olive land, a grid and a radar sweep over it */
-THEMES.tactical = {
-	label: _('Tactical (military)'),
-	dark: true,
-	fx: 'tactical',
-	ui: { 'bg': '#0e110c', 'panel': '#141912', 'border': '#2e3925', 'text': '#e2e6d6', 'muted': '#97a083',
-	      'btn': '#1b2216', 'hover': '#222b1c', 'accent': '#c5d34a', 'accent-text': '#0e110c' },
-	overlay: { circle: '#f5b83d', circleSel: '#ffd98a', circleFill: 0.14, allowed: '#7fd34e', blocked: '#ff4d3a', unknown: '#7d8570' },
-	map: { land: '#252b1e', water: '#10150e', landuse: '#2a3122', road: '#38422e', building: '#2f3729',
-	       border: '#8e9d5d', label: '#b8c48d', waterLabel: '#56623f', halo: '#0b0e09' },
-	raster: { 'raster-saturation': -0.55, 'raster-hue-rotate': 40, 'raster-brightness-min': 0.12, 'raster-brightness-max': 0.4 }
-};
-/* an old sea chart: parchment, faded sea, a compass rose and its lines */
-THEMES.pirate = {
-	label: _('Treasure map (pirate)'),
-	dark: false,
-	fx: 'pirate',
-	ui: { 'bg': '#f3e6c8', 'panel': '#efdfbb', 'border': '#c8ab77', 'text': '#3a2713', 'muted': '#7a5b38',
-	      'btn': '#f8eed6', 'hover': '#ead5aa', 'accent': '#8a3b1e', 'accent-text': '#fff7e6' },
-	overlay: { circle: '#704e00', circleSel: '#a0700a', circleFill: 0.12, allowed: '#2f7d32', blocked: '#c1121f', unknown: '#7d7d72' },
-	map: { land: '#e8d2a1', water: '#a9bfb3', landuse: '#e2ca95', road: '#cdb07a', building: '#d9bf8a',
-	       border: '#8a5a2b', label: '#5a3a1a', waterLabel: '#3d5e63', halo: '#f2e3c0' },
-	raster: { 'raster-saturation': -0.6, 'raster-hue-rotate': 25, 'raster-brightness-min': 0.25, 'raster-contrast': -0.1 }
-};
-/* a winter night: snow falling, a string of lights, names glowing like lit windows */
-THEMES.winter = {
-	label: _('Winter holidays'),
-	dark: true,
-	fx: 'winter',
-	ui: { 'bg': '#0c121b', 'panel': '#111a26', 'border': '#24344a', 'text': '#eaf2fb', 'muted': '#93a7bd',
-	      'btn': '#172233', 'hover': '#1c2a3e', 'accent': '#e5484d', 'accent-text': '#ffffff' },
-	overlay: { circle: '#7dd3fc', circleSel: '#e0f2fe', circleFill: 0.14, allowed: '#34d399', blocked: '#f87171', unknown: '#8a9bb0' },
-	map: { land: '#1b2636', water: '#0a1019', landuse: '#1f2c3e', road: '#2c3c53', building: '#243347',
-	       border: '#86aed3', label: '#f6e7c1', waterLabel: '#58799b', halo: '#0a1019', glow: 'rgba(255,196,110,0.45)' },
-	raster: { 'raster-saturation': -0.7, 'raster-hue-rotate': 200, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.06 }
-};
-/* an old green-screen terminal: phosphor green, capital letters, scan lines,
-   a curved dark edge, a blinking prompt */
-THEMES.terminal = {
-	label: _('Terminal (green screen)'),
-	dark: true,
-	fx: 'terminal',
-	ui: { 'bg': '#020602', 'panel': '#041004', 'border': '#0f3a12', 'text': '#7dff8a', 'muted': '#3fae4c',
-	      'btn': '#071a08', 'hover': '#0a240c', 'accent': '#33ff4d', 'accent-text': '#021003' },
-	overlay: { circle: '#e6ffe6', circleSel: '#ffffff', circleFill: 0.12, allowed: '#33ff4d', blocked: '#ff5040', unknown: '#2f6b35' },
-	map: { land: '#031103', water: '#010401', landuse: '#041504', road: '#0b3a0f', building: '#082c0b',
-	       border: '#1fa82d', label: '#5cff6b', waterLabel: '#1f7a28', halo: '#010401', glow: 'rgba(51,255,77,0.28)',
-	       coast: '#29d93c', upper: true },
-	raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.2, 'raster-brightness-max': 0.02 }
-};
-var THEME_ORDER = [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'tactical', 'pirate', 'terminal' ];
+		fx: 'pirate',
+		ui: { 'bg': '#f3e6c8', 'panel': '#efdfbb', 'border': '#c8ab77', 'text': '#3a2713', 'muted': '#7a5b38',
+		      'btn': '#f8eed6', 'hover': '#ead5aa', 'accent': '#8a3b1e', 'accent-text': '#fff7e6' },
+		overlay: { circle: '#704e00', circleSel: '#a0700a', circleFill: 0.12, allowed: '#2e7d5b', blocked: '#b5121b', unknown: '#7d7d72' },
+		map: { land: '#e8d2a1', water: '#a9bfb3', landuse: '#e2ca95', road: '#cdb07a', building: '#d9bf8a',
+		       border: '#8a5a2b', label: '#5a3a1a', waterLabel: '#3d5e63', halo: '#f2e3c0' },
+		raster: { 'raster-saturation': -0.6, 'raster-hue-rotate': 25, 'raster-brightness-min': 0.25, 'raster-contrast': -0.1 }
+	};
+	/* a winter night: snow falling, a string of lights, names glowing like lit windows */
+	THEMES.winter = {
+		label: _('Winter holidays'),
+		dark: true,
+		fx: 'winter',
+		ui: { 'bg': '#0c121b', 'panel': '#111a26', 'border': '#24344a', 'text': '#eaf2fb', 'muted': '#93a7bd',
+		      'btn': '#172233', 'hover': '#1c2a3e', 'accent': '#e5484d', 'accent-text': '#ffffff' },
+		overlay: { circle: '#7dd3fc', circleSel: '#e0f2fe', circleFill: 0.14, allowed: '#3ddc84', blocked: '#ff4d5e', unknown: '#8a9bb0' },
+		map: { land: '#1b2636', water: '#0a1019', landuse: '#1f2c3e', road: '#2c3c53', building: '#243347',
+		       border: '#86aed3', label: '#f6e7c1', waterLabel: '#58799b', halo: '#0a1019', glow: 'rgba(255,196,110,0.45)' },
+		raster: { 'raster-saturation': -0.7, 'raster-hue-rotate': 200, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.06 }
+	};
+	/* an old green-screen terminal: phosphor green, capital letters, scan lines,
+	   a curved dark edge, a blinking prompt */
+	THEMES.terminal = {
+		label: _('Terminal (green screen)'),
+		dark: true,
+		fx: 'terminal',
+		ui: { 'bg': '#020602', 'panel': '#041004', 'border': '#0f3a12', 'text': '#7dff8a', 'muted': '#3fae4c',
+		      'btn': '#071a08', 'hover': '#0a240c', 'accent': '#33ff4d', 'accent-text': '#021003' },
+		overlay: { circle: '#e6ffe6', circleSel: '#ffffff', circleFill: 0.12, allowed: '#33ff4d', blocked: '#ffb000', unknown: '#2f6b35' },
+		map: { land: '#031103', water: '#010401', landuse: '#041504', road: '#0b3a0f', building: '#082c0b',
+		       border: '#1fa82d', label: '#5cff6b', waterLabel: '#1f7a28', halo: '#010401', glow: 'rgba(51,255,77,0.28)',
+		       coast: '#29d93c', upper: true },
+		raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.2, 'raster-brightness-max': 0.02 }
+	};
+}
+themeTable();
+var THEME_ORDER = [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ];
 
 /* tiny seeded random numbers, so the stars and drips look the same on every visit */
 function seeded(seed) {
@@ -205,8 +257,8 @@ function starTile(n, seed) {
 }
 
 /* decoration drawn over the map for the Galaxy theme (never catches clicks) */
-function themeFx(kind) {
-	var r, nodes = [], i;
+function themeFx(kind, view) {
+	var r, nodes = [], i, d;
 	if (kind === 'galaxy') {
 		r = seeded(21);
 		nodes.push(E('div', { 'class': 'lf-fx-nebula' }));
@@ -215,18 +267,30 @@ function themeFx(kind) {
 		nodes.push(E('div', { 'class': 'lf-fx-stars lf-fx-near', 'style': 'background-image:' + starTile(40, 99) + ';background-size:384px 384px' }));
 		for (i = 0; i < 4; i++)
 			nodes.push(E('div', { 'class': 'lf-shoot', 'style': 'top:' + (5 + r() * 45).toFixed(0) + '%;left:' + (20 + r() * 75).toFixed(0) + '%;' +
-				'animation-duration:' + (6 + r() * 6).toFixed(1) + 's;animation-delay:' + (i * 2.7 + r() * 2).toFixed(1) + 's' }));
+				'animation-duration:' + (d = (6 + r() * 6).toFixed(1)) + 's;animation-timing-function:steps(' + Math.round(d * 20) + ');' +
+				'animation-delay:' + (i * 2.7 + r() * 2).toFixed(1) + 's' }));
 	}
-	else if (kind === 'tactical') {
-		nodes.push(E('div', { 'class': 'lf-fx-grid' }));
-		nodes.push(E('div', { 'class': 'lf-fx-radar' }));
-		nodes.push(E('div', { 'class': 'lf-fx-scan' }));
-		[ 'tl', 'tr', 'bl', 'br' ].forEach(function(c) { nodes.push(E('div', { 'class': 'lf-fx-corner lf-fx-' + c })); });
+	else if (kind === 'cyberpunk') {
+		nodes.push(E('div', { 'class': 'lf-fx-cy-skyline', 'style': 'background-image:' + skylineSvg(0) }));
+		/* the windows in 6 groups, each switching its lights on and off on a clock of its own: they look random */
+		for (i = 1; i <= 6; i++)
+			nodes.push(E('div', { 'class': 'lf-fx-cy-skyline lf-fx-cy-win lf-fx-cy-win' + i, 'style': 'background-image:' + skylineSvg(i) }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-horizon' }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-floor' }, [ E('div', { 'class': 'lf-fx-cy-grid' }) ]));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-rain lf-fx-cy-rain1', 'style': 'background-image:' + rainTile(60, 5, '#00f0ff') }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-rain lf-fx-cy-rain2', 'style': 'background-image:' + rainTile(26, 17, '#ff2bd6') + ';background-size:384px 384px' }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-lines' }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-sweep' }));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-glitch' }, [ E('i'), E('i'), E('i') ]));
+		nodes.push(E('div', { 'class': 'lf-fx-cy-frame' }));
+		[ 'tl', 'tr', 'bl', 'br' ].forEach(function(c) { nodes.push(E('div', { 'class': 'lf-fx-cy-c lf-fx-cy-' + c })); });
+		nodes.push(E('div', { 'class': 'lf-fx-cy-hud' }, [ 'LF://NET ', E('b', {}, '\u25c6'), ' GRID ONLINE', E('span', { 'class': 'lf-fx-cursor lf-fx-cy-cursor' }) ]));
 	}
 	else if (kind === 'winter') {
 		nodes.push(E('div', { 'class': 'lf-fx-frost' }));
-		nodes.push(E('div', { 'class': 'lf-fx-snow lf-fx-snow1', 'style': 'background-image:' + snowTile(90, 3, 1.4) }));
-		nodes.push(E('div', { 'class': 'lf-fx-snow lf-fx-snow2', 'style': 'background-image:' + snowTile(40, 11, 2.6) + ';background-size:384px 384px' }));
+		/* (each snow layer falls in a wrapper that sways it sideways: both moved, never redrawn) */
+		nodes.push(E('div', { 'class': 'lf-fx-sway lf-fx-sway1' }, [ E('div', { 'class': 'lf-fx-snow lf-fx-snow1', 'style': 'background-image:' + snowTile(90, 3, 1.4) }) ]));
+		nodes.push(E('div', { 'class': 'lf-fx-sway lf-fx-sway2' }, [ E('div', { 'class': 'lf-fx-snow lf-fx-snow2', 'style': 'background-image:' + snowTile(40, 11, 2.6) + ';background-size:384px 384px' }) ]));
 		nodes.push(E('div', { 'class': 'lf-fx-lights lf-fx-lights1', 'style': 'background-image:' + lightsStrip(0) }));
 		nodes.push(E('div', { 'class': 'lf-fx-lights lf-fx-lights2', 'style': 'background-image:' + lightsStrip(1) }));
 	}
@@ -235,6 +299,21 @@ function themeFx(kind) {
 		nodes.push(E('div', { 'class': 'lf-fx-refresh' }));
 		nodes.push(E('div', { 'class': 'lf-fx-prompt' }, [ 'root@router:~# lobbyfence watch', E('span', { 'class': 'lf-fx-cursor' }) ]));
 		nodes.push(E('div', { 'class': 'lf-fx-tube' }));
+	}
+	else if (kind === 'storm') {
+		nodes.push(E('div', { 'class': 'lf-fx-st-clouds lf-fx-st-c1', 'style': 'background-image:' + cloudTile(3) }));
+		nodes.push(E('div', { 'class': 'lf-fx-st-clouds lf-fx-st-c2', 'style': 'background-image:' + cloudTile(8) }));
+		nodes.push(E('div', { 'class': 'lf-fx-st-slant' }, [ E('div', { 'class': 'lf-fx-st-rain', 'style': 'background-image:' + stormRain(110, 6) }) ]));
+		nodes.push(E('div', { 'class': 'lf-fx-st-flash' }));
+		nodes.push(E('div', { 'class': 'lf-fx-st-bolt', 'style': 'background-image:' + boltSvg() }));
+		nodes.push(E('div', { 'class': 'lf-fx-st-dark' }));
+	}
+	else if (kind === 'arcade') {
+		nodes.push(E('div', { 'class': 'lf-fx-ar-stars', 'style': 'background-image:' + pixelStars(70, 5) }));
+		nodes.push(E('div', { 'class': 'lf-fx-ar-stars lf-fx-ar-blink', 'style': 'background-image:' + pixelStars(40, 23) }));
+		nodes.push(E('div', { 'class': 'lf-fx-ar-pixels' }));
+		nodes = nodes.concat(arcadeGame(view));
+		nodes.push(E('div', { 'class': 'lf-fx-ar-crt' }));
 	}
 	else if (kind === 'pirate') {
 		nodes.push(E('div', { 'class': 'lf-fx-paper', 'style': 'background-image:' + paperTile() }));
@@ -247,6 +326,193 @@ function themeFx(kind) {
 
 function svgUrl(svg) {
 	return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
+}
+
+/* the skyline on the horizon: the towers (0), or one of 6 groups of their lit
+   windows (1-6: a layer each, switched on and off on its own) - the same
+   towers and windows every time */
+function skylineSvg(lit) {
+	/* (the towers from one sequence of random numbers, every tower's windows from
+	   one of their own: the windows sit on the same towers in every layer) */
+	var r = seeded(77), x = 0, n = 0, o = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="120" viewBox="0 0 1200 120">';
+	while (x < 1200) {
+		var w = 18 + r() * 42, h = 26 + r() * 86, y = 120 - h, c = r() > .6 ? '#ff2bd6' : '#00f0ff', rim = r() > .55, ant = r() > .8, gap = 2 + r() * 6, q = seeded(1000 + 31 * n++);
+		if (!lit) {
+			o += '<rect x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" width="' + w.toFixed(0) + '" height="' + h.toFixed(0) + '" fill="#0b0618"/>';
+			if (rim) o += '<rect x="' + x.toFixed(0) + '" y="' + y.toFixed(0) + '" width="' + w.toFixed(0) + '" height="1.5" fill="' + c + '" opacity=".8"/>';
+			if (ant) o += '<rect x="' + (x + w / 2 - .75).toFixed(1) + '" y="' + (y - 10).toFixed(0) + '" width="1.5" height="10" fill="' + c + '"/>';
+		}
+		else {
+			for (var wy = y + 5; wy < 116; wy += 7)
+				for (var wx = x + 3; wx < x + w - 4; wx += 6) {
+					var on = q() > .8, col = q() > .5 ? '#ffb000' : c, grp = 1 + Math.floor(q() * 6);
+					if (on && grp === lit)
+						o += '<rect x="' + wx.toFixed(0) + '" y="' + wy.toFixed(0) + '" width="2.5" height="2.5" fill="' + col + '"/>';
+				}
+		}
+		x += w + gap;
+	}
+	return svgUrl(o + '</svg>');
+}
+
+/* a tile of neon rain: n thin streaks of one colour */
+function rainTile(n, seed, col) {
+	var r = seeded(seed), out = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">';
+	for (var i = 0; i < n; i++)
+		out += '<rect x="' + (r() * 512).toFixed(1) + '" y="' + (r() * 512).toFixed(1) + '" width="1.2" height="' + (8 + r() * 34).toFixed(1) +
+			'" rx=".6" fill="' + col + '" opacity="' + (0.25 + r() * 0.55).toFixed(2) + '"/>';
+	return svgUrl(out + '</svg>');
+}
+
+/* soft storm clouds, one tile (repeats sideways as they drift) */
+function cloudTile(seed) {
+	var r = seeded(seed), o = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><defs><filter id="b"><feGaussianBlur stdDeviation="38"/></filter></defs><g filter="url(#b)">';
+	/* (each cloud drawn again a tile to the left and right: no seam where the tile repeats) */
+	for (var i = 0; i < 14; i++) {
+		var cx = r() * 1200, cy = 140 + r() * 520, rx = (120 + r() * 200).toFixed(0), ry = (50 + r() * 70).toFixed(0), f = r() > .5 ? '#3a4656' : '#2a3442', op = (0.35 + r() * 0.35).toFixed(2);
+		[ -1200, 0, 1200 ].forEach(function(d) {
+			o += '<ellipse cx="' + (cx + d).toFixed(0) + '" cy="' + cy.toFixed(0) + '" rx="' + rx + '" ry="' + ry + '" fill="' + f + '" opacity="' + op + '"/>';
+		});
+	}
+	return svgUrl(o + '</g></svg>');
+}
+
+/* rain for the storm: longer, paler streaks */
+function stormRain(n, seed) {
+	var r = seeded(seed), o = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">';
+	for (var i = 0; i < n; i++)
+		o += '<rect x="' + (r() * 512).toFixed(1) + '" y="' + (r() * 512).toFixed(1) + '" width="1" height="' + (14 + r() * 30).toFixed(1) + '" fill="#c9d6e3" opacity="' + (0.18 + r() * 0.4).toFixed(2) + '"/>';
+	return svgUrl(o + '</svg>');
+}
+
+/* a lightning bolt */
+function boltSvg() {
+	return svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="300" viewBox="0 0 120 300"><path d="M70 0 L40 110 L66 112 L28 220 L52 222 L20 300 L92 180 L64 178 L104 70 L76 68 L98 0 Z" ' +
+		'fill="#f4f8ff" opacity=".9"/><path d="M70 0 L40 110 L66 112 L28 220 L52 222 L20 300" fill="none" stroke="#bcd8ff" stroke-width="10" opacity=".25"/></svg>');
+}
+
+/* pixel stars: 2-4 px squares in arcade colours */
+function pixelStars(n, seed) {
+	var r = seeded(seed), cols = [ '#ffffff', '#ffd400', '#00e5ff', '#ff2d55', '#39ff14' ], o = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" shape-rendering="crispEdges">';
+	for (var i = 0; i < n; i++) {
+		var s = r() > .85 ? 4 : 2;
+		o += '<rect x="' + Math.floor(r() * 128) * 4 + '" y="' + Math.floor(r() * 128) * 4 + '" width="' + s + '" height="' + s + '" fill="' + cols[Math.floor(r() * cols.length)] + '" opacity="' + (0.5 + r() * 0.5).toFixed(2) + '"/>';
+	}
+	return svgUrl(o + '</svg>');
+}
+
+/* a pixel sprite from rows of characters: each character a 4 px square of its colour ('.' empty) */
+function pixelSprite(rows, cols) {
+	var o = '', w = rows[0].length * 4, h = rows.length * 4;
+	rows.forEach(function(row, y) {
+		for (var x = 0; x < row.length; x++)
+			if (cols[row[x]]) o += '<rect x="' + x * 4 + '" y="' + y * 4 + '" width="4" height="4" fill="' + cols[row[x]] + '"/>';
+	});
+	return svgUrl('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '" shape-rendering="crispEdges">' + o + '</svg>');
+}
+
+/* the drone (LobbyFence's own, a quadcopter on a 13 x 9 grid) and its explosion */
+function pixelDrone() {
+	return pixelSprite([ '###.......###', '.#.........#.', '.##.#####.##.', '...#######...', '...##r#r##...', '...#######...', '.##.#####.##.', '.#.........#.', '###.......###' ],
+		{ '#': '#00e5ff', 'r': '#ff2d55' });
+}
+function pixelBoom() {
+	return pixelSprite([ '....y...y....', '.y...o.o...y.', '...o.ror.o...', '..o.rrwrr.o..', 'y.orrwwwrro.y', '...rwwwwwr...', 'y.orrwwwrro.y', '..o.rrwrr.o..', '...o.ror.o...', '.y...o.o...y.', '....y...y....' ],
+		{ 'y': '#ffd400', 'o': '#ff8a00', 'r': '#ff2d55', 'w': '#ffffff' });
+}
+
+/* Retro arcade's mini game: a drone flies across the map - click it to shoot it
+   down. Each hit scores more than the last (100, 200, 300 ...) and the higher
+   the score, the faster the drones fly; the best score is kept in this browser. Only the drone
+   catches clicks - everywhere else the map works as always. On the flat map it
+   crosses from side to side; on the globe it orbits the world - in front of it,
+   then out of sight behind it - on a tilted orbit of its own each time. */
+function arcadeGame(view) {
+	var score = 0, level = 0, hi = +store('arcade_hi') || 0, hud1, hudHi, hint, drone;
+	function pad(n) { return ('000000' + n).slice(-6); }
+	function height() { return (14 + Math.random() * 30).toFixed(0) + '%'; }
+	function fly() {
+		/* seconds a pass: 8, then 15% quicker with every hit - down to 1.2 (the 13th hit on); a step every twentieth */
+		var d = Math.round(Math.max(1.2, 8 * Math.pow(0.85, level)) * 20) / 20;
+		drone.style.top = height();
+		drone.style.animation = 'none';
+		void drone.offsetWidth;
+		drone.style.animation = 'lf-ar-fly ' + d + 's steps(' + Math.round(d * 20) + ') infinite';
+	}
+	/* the orbit on the globe: tilt, where it crosses the equator, how far along;
+	   the drone's place worked out 20 times a second from the globe's centre and
+	   size on the screen (one degree there, measured, gives the globe's radius) */
+	var orbit = { inc: 0, node: 0, t: 0, on: false, seen: false };
+	function newOrbit() {
+		orbit.inc = (20 + Math.random() * 50) * (Math.random() < .5 ? -1 : 1) * Math.PI / 180;
+		orbit.node = Math.random() * 360;
+		orbit.t = Math.random();
+	}
+	function orbitStep() {
+		var map = view && view.map, still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		if (drone.isConnected) orbit.seen = true;
+		else if (orbit.seen) { window.clearInterval(orbit.timer); return; }
+		var globe = !!(view && view.globe && map && view.styleReady && typeof map.project === 'function' && typeof map.getCenter === 'function');
+		var r = Math.PI / 180, c, pc, p2, R = 0, host = drone.parentNode;
+		if (globe) {
+			c = map.getCenter(); pc = map.project([ c.lng, c.lat ]); p2 = map.project([ c.lng, c.lat > 80 ? c.lat - 0.5 : c.lat + 0.5 ]);
+			R = Math.sqrt(Math.pow(p2.x - pc.x, 2) + Math.pow(p2.y - pc.y, 2)) / (0.5 * r);
+			/* zoomed in so far that the globe is bigger than the map: its orbit is off the
+			   screen - the drone crosses from side to side as on the flat map */
+			if (host && R > 0.8 * Math.max(host.clientWidth, host.clientHeight)) globe = false;
+		}
+		if (!globe) {
+			if (orbit.on) { orbit.on = false; drone.classList.remove('lf-orbit', 'lf-behind'); drone.style.transform = ''; fly(); }
+			return;
+		}
+		if (!orbit.on) { orbit.on = true; newOrbit(); drone.style.animation = 'none'; drone.classList.add('lf-orbit'); }
+		if (document.hidden || drone.classList.contains('lf-hit'))
+			return;
+		/* a turn round the world: 16 s, then 15% quicker with every hit - down to 2.4 s */
+		if (!still) orbit.t = (orbit.t + 0.05 / Math.max(2.4, 16 * Math.pow(0.85, level))) % 1;
+		var A = 1.16;   /* (the orbit: 16% above the ground) */
+		var th = 2 * Math.PI * orbit.t, x0 = Math.cos(th), y0 = Math.sin(th) * Math.cos(orbit.inc), z0 = Math.sin(th) * Math.sin(orbit.inc);
+		var lon = (orbit.node + Math.atan2(y0, x0) / r - c.lng) * r, la = Math.asin(z0), cl = c.lat * r;
+		var ex = Math.cos(la) * Math.sin(lon), ny = Math.sin(la) * Math.cos(cl) - Math.cos(la) * Math.sin(cl) * Math.cos(lon),
+			vz = Math.sin(la) * Math.sin(cl) + Math.cos(la) * Math.cos(cl) * Math.cos(lon);
+		/* behind the globe: out of sight (and out of reach) until it comes round again */
+		drone.classList.toggle('lf-behind', vz < 0 && A * Math.sqrt(ex * ex + ny * ny) < 1);
+		drone.style.transform = 'translate(' + (pc.x + R * A * ex - 32).toFixed(1) + 'px,' + (pc.y - R * A * ny - 24).toFixed(1) + 'px) scale(' + (0.85 + 0.3 * Math.max(0, vz)).toFixed(2) + ')';
+	}
+	hud1 = E('span', {}, '1UP  ' + pad(0));
+	hudHi = E('span', { 'class': 'lf-fx-ar-hi' }, 'HI-SCORE  ' + pad(hi));
+	hint = E('div', { 'class': 'lf-fx-ar-coin' }, 'SHOOT THE DRONE');
+	drone = E('div', { 'class': 'lf-fx-ar-drone' }, [ E('div', { 'class': 'lf-fx-ar-bob', 'style': 'background-image:' + pixelDrone() }) ]);
+	drone.addEventListener('animationiteration', function(ev) { if (ev.target === drone) drone.style.top = height(); });
+	drone.addEventListener('pointerdown', function(ev) {
+		var host = drone.parentNode, hr, r, at, gain;
+		ev.preventDefault();
+		ev.stopPropagation();
+		if (!host || drone.classList.contains('lf-hit'))
+			return;
+		hr = host.getBoundingClientRect(); r = drone.getBoundingClientRect();
+		at = 'left:' + (r.left - hr.left + r.width / 2).toFixed(0) + 'px;top:' + (r.top - hr.top + r.height / 2).toFixed(0) + 'px';
+		level++;
+		gain = 100 * level;
+		score += gain;
+		hud1.textContent = '1UP  ' + pad(score);
+		if (score > hi) {
+			hi = score;
+			store('arcade_hi', hi);
+			hudHi.textContent = 'HI-SCORE  ' + pad(hi);
+		}
+		hint.style.display = 'none';
+		var boom = E('div', { 'class': 'lf-fx-ar-boom', 'style': at + ';background-image:' + pixelBoom() }), pts = E('div', { 'class': 'lf-fx-ar-pts', 'style': at }, '+' + gain);
+		host.appendChild(boom);
+		host.appendChild(pts);
+		drone.classList.add('lf-hit');
+		window.setTimeout(function() { boom.remove(); pts.remove(); }, 1000);
+		window.setTimeout(function() { drone.classList.remove('lf-hit'); if (orbit.on) newOrbit(); else fly(); }, 1300);
+	});
+	drone.addEventListener('click', function(ev) { ev.stopPropagation(); });
+	fly();
+	orbit.timer = window.setInterval(function() { orbitStep(); }, 50);
+	return [ drone, E('div', { 'class': 'lf-fx-ar-hud' }, [ hud1, hudHi ]), hint ];
 }
 
 /* a tile of snowflakes: n flakes up to `big` px across */
@@ -355,16 +621,127 @@ var EXTRA_LABELS = { type: 'FeatureCollection', features: [
 	{ type: 'Feature', properties: { name: 'Antarctica' }, geometry: { type: 'Point', coordinates: [ 100, -73 ] } }
 ] };
 
+/* The map's names in the page's language. The basemap (OpenMapTiles) has
+ * names in many languages (name:de, name:ja ...): every name on the map shows
+ * the page language's name where the map has one, else the one it showed
+ * before. Countries (and Antarctica) are named by the browser instead
+ * (Intl.DisplayNames, by their two-letter codes): it has them in every
+ * language - Italian, Portuguese and Turkish too, which the map's own names
+ * lack. An English page keeps the map's names as they are. */
+var MAP_NAME_KEYS = {
+	'zh-cn': [ 'name:zh-Hans', 'name:zh' ], 'zh-tw': [ 'name:zh-Hant', 'name:zh' ], 'pt-br': [ 'name:pt-BR', 'name:pt' ]
+};
+function mapLang() {
+	var l = window.LFI18N && window.LFI18N.lang;
+	return l && l !== 'en' ? l : null;
+}
+function mapLocale() {
+	return mapLang() ? pageLocale() : null;
+}
+
+/* the browser's names for countries and regions, by code ({ DE: 'Deutschland', ... }) */
+var regionNameCache = {};
+function regionNames(loc) {
+	var dn, out = {}, any = false, a, b, c, n;
+	if (!loc)
+		return null;
+	if (Object.prototype.hasOwnProperty.call(regionNameCache, loc))
+		return regionNameCache[loc];
+	try {
+		dn = new Intl.DisplayNames([ loc ], { type: 'region', fallback: 'none' });
+	}
+	catch (e) {
+		dn = null;   /* (a browser without Intl.DisplayNames: the map's own names) */
+	}
+	for (a = 65; dn && a <= 90; a++)
+		for (b = 65; b <= 90; b++) {
+			c = String.fromCharCode(a, b);
+			try { n = dn.of(c); } catch (e) { n = null; }
+			if (n && n !== c) {
+				out[c] = n;
+				any = true;
+			}
+		}
+	return (regionNameCache[loc] = any ? out : null);
+}
+
+/* an old-style text-field ("{name:latin}\n{name:nonlatin}") as an expression */
+function tokenExpr(v) {
+	var parts = [], re = /\{([^{}]+)\}/g, last = 0, m;
+	while ((m = re.exec(v))) {
+		if (m.index > last)
+			parts.push(v.slice(last, m.index));
+		parts.push([ 'to-string', [ 'get', m[1] ] ]);
+		last = re.lastIndex;
+	}
+	if (last < v.length)
+		parts.push(v.slice(last));
+	return parts.length === 1 ? parts[0] : [ 'concat' ].concat(parts);
+}
+
+function localizeLabels(s) {
+	var lang = mapLang(), keys, names, country = null;
+	if (!lang)
+		return s;
+	keys = (MAP_NAME_KEYS[lang] || [ 'name:' + lang ]).map(function(k) { return [ 'get', k ]; });
+	names = regionNames(mapLocale());
+	if (names) {
+		country = [ 'match', [ 'get', 'iso_a2' ] ];
+		Object.keys(names).sort().forEach(function(c) { country.push(c, names[c]); });
+	}
+	(s.layers || []).forEach(function(l) {
+		var tf = l.layout && l.layout['text-field'], places, wrap, i;
+		if (l.type !== 'symbol' || tf == null || /^lf-/.test(String(l.id)) || !/name/.test(JSON.stringify(tf)))
+			return;
+		if (typeof tf === 'string')
+			tf = tokenExpr(tf);
+		else if (!Array.isArray(tf))
+			return;   /* an old-style function: as it is */
+		/* countries: the place layer's features with a country code */
+		places = country && (l['source-layer'] === 'place' || /country/.test(String(l.id).toLowerCase()));
+		wrap = function(t) {
+			var ex = [ 'coalesce' ].concat(keys, [ t ]);
+			return places ? country.concat([ ex ]) : ex;
+		};
+		/* ["zoom"] may only be the input of the outermost step: then each of
+		   its texts gets the names; anywhere else the layer stays as it is */
+		if (tf[0] === 'step' && JSON.stringify(tf[1]) === '["zoom"]' && JSON.stringify(tf.slice(2)).indexOf('["zoom"]') < 0) {
+			tf = tf.slice();
+			for (i = 2; i < tf.length; i += 2)
+				tf[i] = wrap(tf[i]);
+			l.layout['text-field'] = tf;
+		}
+		else if (JSON.stringify(tf).indexOf('["zoom"]') < 0)
+			l.layout['text-field'] = wrap(tf);
+	});
+	return s;
+}
+
+/* The server dots: one layer for a place with one dot, and three more for a
+   place where dots of different kinds meet (allowed and blocked servers in one
+   city): those sit side by side instead of on top of each other */
+var SERVER_DOTS = [ 'lf-servers', 'lf-servers-s1', 'lf-servers-s2', 'lf-servers-s3' ];
+var SLOT_SHIFT = [ [ 0, 0 ], [ -10, 0 ], [ 10, 0 ], [ 0, -15 ] ];
+
+/* the number's colour on a dot: near-black on a light dot, white on a dark one
+   (the treasure map's deep green and red, the light map's) */
+function inkOn(hex) {
+	var c = [ 1, 3, 5 ].map(function(i) { var v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+	return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.179 ? '#05070a' : '#ffffff';   /* (whichever stands out more) */
+}
+
 /* add our own continent label, styled like the theme's country labels */
 function addExtraLabels(s) {
-	var like = null;
+	var like = null, data = JSON.parse(JSON.stringify(EXTRA_LABELS)), aq = regionNames(mapLocale());
 	(s.layers || []).forEach(function(l) {
 		if (!like && l.type === 'symbol' && /country/.test(String(l.id).toLowerCase()) && l.layout && l.layout['text-font'])
 			like = l;
 	});
 	if (!like || !s.glyphs)
 		return s;
-	s.sources['lf-labels'] = { type: 'geojson', data: EXTRA_LABELS };
+	if (aq && aq.AQ)
+		data.features[0].properties.name = aq.AQ;
+	s.sources['lf-labels'] = { type: 'geojson', data: data };
 	s.layers.push({
 		id: 'lf-label-continent', type: 'symbol', source: 'lf-labels', maxzoom: 6,
 		layout: { 'text-field': [ 'get', 'name' ], 'text-font': like.layout['text-font'], 'text-size': 14,
@@ -1003,10 +1380,11 @@ var STYLE_CSS = [
 	'@container (min-width:430px){.lf-panel>*{font-size:15px}.lf-panel .lf-sm,.lf-panel .lf-switch,.lf-panel .lf-btn.lf-sm,.lf-panel .lf-servers-table,.lf-panel .lf-search .lf-select,.lf-panel .lf-crow .lf-input{font-size:13px}' +
 		'.lf-panel .lf-sec h4{font-size:12px}.lf-panel .lf-tab{font-size:14px}}',
 	'@media (max-width:960px){.lf-body{grid-template-columns:minmax(0,1fr)}.lf-panel{height:auto!important}}',
-	'.lf-mapwrap{position:relative;height:72vh;min-height:440px;border-radius:8px;overflow:hidden;border:1px solid var(--lf-border);background:var(--lf-sea,var(--lf-panel))}',
+	'.lf-mapwrap{position:relative;height:var(--lf-maph,72vh);min-height:440px;border-radius:8px;overflow:hidden;border:1px solid var(--lf-border);background:var(--lf-sea,var(--lf-panel))}',
 	'.lf-app.lf-globe .lf-mapwrap{background:var(--lf-space,var(--lf-panel))}',
-	'.lf-panel{display:flex;flex-direction:column;height:72vh;min-height:440px;scrollbar-gutter:stable;background:var(--lf-panel);border:1px solid var(--lf-border);border-radius:8px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--lf-border) transparent}',
+	'.lf-panel{display:flex;flex-direction:column;height:var(--lf-maph,72vh);min-height:440px;scrollbar-gutter:stable;background:var(--lf-panel);border:1px solid var(--lf-border);border-radius:8px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--lf-border) transparent}',
 	'@media (max-width:700px){.lf-mapwrap{height:60vh;min-height:300px}}',
+	/* (--lf-maph: a page that is LobbyFence alone - UniFi OS - sets the map's height to fill the window) */
 	/* stacked layout (map above, panel below): the panel is part of the page, not a box
 	   that scrolls on its own - one that is even a pixel taller than its content would
 	   keep the finger (overscroll contain) and the page would stop scrolling there */
@@ -1070,45 +1448,113 @@ var STYLE_CSS = [
 	'.lf-dark .maplibregl-ctrl-attrib{background:rgba(0,0,0,.55);color:var(--lf-muted)}',
 	'.lf-dark .maplibregl-ctrl-attrib a{color:var(--lf-muted)}',
 	'.lf-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}',
+	/* The themes' moving parts only ever move (transform) or fade (opacity) - the
+	   graphics card shifts layers it already has, nothing is drawn again frame
+	   after frame; no blending modes or filters over the map (each costs a pass
+	   over the whole map on every frame). And they change 20 times a second, all
+	   at the same moments (steps() of a twentieth of a second, from the same
+	   start): not on every frame of the screen - 60 to 144 a second - for
+	   moves of a fraction of a pixel. A layer reaches out only on the side it
+	   moves in. */
 	'.lf-fx{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:hidden}',
-	'.lf-fx-stars{position:absolute;inset:0;background-size:512px 512px;mix-blend-mode:screen;opacity:.75}',
-	'.lf-fx-far{animation:lf-stars-a 140s linear infinite,lf-twinkle 7s ease-in-out infinite alternate}',
-	'.lf-fx-near{animation:lf-stars-b 70s linear infinite,lf-twinkle 2.6s ease-in-out infinite alternate}',
-	'@keyframes lf-stars-a{from{background-position:0 0}to{background-position:-512px 256px}}',
-	'@keyframes lf-stars-b{from{background-position:0 0}to{background-position:-768px 384px}}',
+	'.lf-fx-stars{position:absolute;left:0;bottom:0;top:-512px;right:-512px;background-size:512px 512px;opacity:.75;will-change:transform,opacity}',
+	'.lf-fx-far{animation:lf-stars-a 180s steps(3600) infinite,lf-twinkle 7s steps(140) infinite alternate}',
+	'.lf-fx-near{top:-384px;right:-384px;animation:lf-stars-b 44s steps(880) infinite,lf-twinkle 2.6s steps(52) infinite alternate}',
+	'@keyframes lf-stars-a{from{transform:translate(0,0)}to{transform:translate(-512px,512px)}}',
+	'@keyframes lf-stars-b{from{transform:translate(0,0)}to{transform:translate(-384px,384px)}}',
 	'@keyframes lf-twinkle{from{opacity:.25}to{opacity:1}}',
 	'.lf-shoot{position:absolute;width:130px;height:2px;border-radius:2px;opacity:0;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);box-shadow:0 0 6px #c7d2fe;transform:rotate(-28deg);animation:lf-shoot linear infinite}',
 	'@keyframes lf-shoot{0%{opacity:0;transform:rotate(-28deg) translateX(0)}2%{opacity:1}9%{opacity:0;transform:rotate(-28deg) translateX(-340px)}100%{opacity:0;transform:rotate(-28deg) translateX(-340px)}}',
-	'.lf-fx-nebula2{animation:lf-drift2 24s ease-in-out infinite alternate,lf-hue 30s linear infinite;opacity:.4}',
+	/* (the second cloud drifts its own way - after .lf-fx-nebula below, which would win otherwise) */
+	'.lf-fx-nebula.lf-fx-nebula2{animation:lf-drift2 24s steps(480) infinite alternate;opacity:.32}',
 	'@keyframes lf-drift2{from{transform:translate(4%,-3%) rotate(0)}to{transform:translate(-4%,3%) rotate(8deg)}}',
-	'@keyframes lf-hue{from{filter:hue-rotate(0)}to{filter:hue-rotate(360deg)}}',
-	'.lf-fx-nebula{position:absolute;inset:-10%;mix-blend-mode:screen;opacity:.55;animation:lf-drift 18s ease-in-out infinite alternate;background:' +
+	'.lf-fx-nebula{position:absolute;inset:-10%;opacity:.45;will-change:transform;animation:lf-drift 18s steps(360) infinite alternate;background:' +
 		'radial-gradient(ellipse 40% 30% at 20% 30%,rgba(139,92,246,.45),transparent 70%),' +
 		'radial-gradient(ellipse 35% 25% at 75% 65%,rgba(236,72,153,.30),transparent 70%),' +
 		'radial-gradient(ellipse 30% 40% at 60% 20%,rgba(56,189,248,.25),transparent 70%)}',
 	'@keyframes lf-drift{from{transform:translate(0,0) scale(1)}to{transform:translate(-5%,3%) scale(1.15)}}',
-	/* Tactical: a map grid, a radar sweep, scan lines and frame corners */
-	'.lf-fx-grid{position:absolute;inset:0;background-image:linear-gradient(rgba(197,211,74,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(197,211,74,.07) 1px,transparent 1px),' +
-		'linear-gradient(rgba(197,211,74,.13) 1px,transparent 1px),linear-gradient(90deg,rgba(197,211,74,.13) 1px,transparent 1px);background-size:32px 32px,32px 32px,160px 160px,160px 160px}',
-	'.lf-fx-radar{position:absolute;left:50%;top:50%;width:150vmax;height:150vmax;margin:-75vmax 0 0 -75vmax;border-radius:50%;' +
-		'background:conic-gradient(from 0deg,rgba(197,211,74,0) 0deg,rgba(197,211,74,0) 320deg,rgba(197,211,74,.10) 355deg,rgba(197,211,74,.22) 360deg);animation:lf-radar 9s linear infinite}',
-	'@keyframes lf-radar{to{transform:rotate(360deg)}}',
-	'.lf-fx-scan{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px);opacity:.5}',
-	'.lf-fx-corner{position:absolute;width:26px;height:26px;border:2px solid rgba(197,211,74,.55)}',
-	'.lf-fx-tl{left:10px;top:10px;border-right:0;border-bottom:0}.lf-fx-tr{right:10px;top:10px;border-left:0;border-bottom:0}',
-	'.lf-fx-bl{left:10px;bottom:10px;border-right:0;border-top:0}.lf-fx-br{right:10px;bottom:28px;border-left:0;border-top:0}',
+	/* Cyberpunk: a skyline on the horizon (its windows' lights going off and on at random), a neon grid floor rolling towards the horizon (one layer tilted
+	   once, then only moved along), neon rain in two layers, faint scan lines, a
+	   scan band, glitch bars that flash now and then, a HUD frame and prompt */
+	'.lf-fx-cy-skyline{position:absolute;left:0;right:0;bottom:30%;height:76px;background-size:auto 76px;background-repeat:repeat-x;background-position:50% 100%;opacity:.55}',
+	'.lf-fx-cy-win{opacity:.9;animation:lf-cy-lights steps(1) infinite}',
+	'.lf-fx-cy-win1{animation-duration:7.3s}.lf-fx-cy-win2{animation-duration:9.1s;animation-delay:-3.2s}.lf-fx-cy-win3{animation-duration:11.7s;animation-delay:-7.9s}',
+	'.lf-fx-cy-win4{animation-duration:6.1s;animation-delay:-1.4s}.lf-fx-cy-win5{animation-duration:13.9s;animation-delay:-5.5s}.lf-fx-cy-win6{animation:none}',
+	'@keyframes lf-cy-lights{0%{opacity:.9}31%{opacity:0}47%{opacity:.9}68%{opacity:.9}72%{opacity:0}79%{opacity:.9}}',
+	'.lf-fx-cy-horizon{position:absolute;left:0;right:0;bottom:30%;height:2px;margin-bottom:-1px;background:linear-gradient(90deg,transparent,#ff2bd6 20%,#00f0ff 50%,#ff2bd6 80%,transparent);box-shadow:0 0 12px 2px rgba(255,43,214,.45);opacity:.8}',
+	'.lf-fx-cy-floor{position:absolute;left:-60%;right:-60%;bottom:0;height:30%;perspective:260px;perspective-origin:50% 0;overflow:hidden;opacity:.32}',
+	'.lf-fx-cy-grid{position:absolute;left:0;right:0;top:0;height:300%;transform-origin:50% 0;will-change:transform;' +
+		'background-image:linear-gradient(rgba(255,43,214,.8) 2px,transparent 2px),linear-gradient(90deg,rgba(0,240,255,.55) 2px,transparent 2px);background-size:56px 56px;' +
+		'animation:lf-cy-floor 2.8s steps(56) infinite}',
+	'@keyframes lf-cy-floor{from{transform:rotateX(72deg) translateY(-56px)}to{transform:rotateX(72deg) translateY(0)}}',
+	'.lf-fx-cy-rain{position:absolute;left:0;right:0;top:-512px;bottom:0;background-size:512px 512px;will-change:transform}',
+	'.lf-fx-cy-rain1{animation:lf-cy-rain1 3.2s steps(64) infinite;opacity:.45}',
+	'.lf-fx-cy-rain2{top:-384px;animation:lf-cy-rain2 1.8s steps(36) infinite;opacity:.6}',
+	'@keyframes lf-cy-rain1{from{transform:translateY(0)}to{transform:translateY(512px)}}',
+	'@keyframes lf-cy-rain2{from{transform:translateY(0)}to{transform:translateY(384px)}}',
+	'.lf-fx-cy-lines{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.16) 0 1px,transparent 1px 3px)}',   /* (still) */
+	'.lf-fx-cy-sweep{position:absolute;left:0;right:0;top:0;height:16%;background:linear-gradient(transparent,rgba(0,240,255,.07) 70%,rgba(0,240,255,.16) 96%,transparent);will-change:transform;animation:lf-roll 6s steps(120) infinite}',
+	'.lf-fx-cy-glitch i{position:absolute;left:0;right:0;height:3px;opacity:0;animation:lf-cy-glitch steps(1) infinite}',
+	'.lf-fx-cy-glitch i:nth-child(1){top:23%;background:rgba(255,43,214,.55);animation-duration:7.3s}',
+	'.lf-fx-cy-glitch i:nth-child(2){top:58%;height:6px;left:12%;right:30%;background:rgba(0,240,255,.45);animation-duration:11.1s;animation-delay:-4s}',
+	'.lf-fx-cy-glitch i:nth-child(3){top:81%;height:2px;left:40%;background:rgba(255,255,255,.5);animation-duration:5.7s;animation-delay:-2s}',
+	'@keyframes lf-cy-glitch{0%{opacity:0}90%{opacity:1}91%{opacity:0}94%{opacity:.8}95%{opacity:0}100%{opacity:0}}',
+	'.lf-fx-cy-frame{position:absolute;inset:0;box-shadow:inset 0 0 0 1px rgba(0,240,255,.28),inset 0 0 70px 12px rgba(120,20,190,.28)}',
+	'.lf-fx-cy-c{position:absolute;width:28px;height:28px;border:2px solid #00f0ff;box-shadow:0 0 8px rgba(0,240,255,.6)}',
+	'.lf-fx-cy-tl{left:10px;top:10px;border-right:0;border-bottom:0}.lf-fx-cy-tr{right:10px;top:10px;border-left:0;border-bottom:0;border-color:#ff2bd6;box-shadow:0 0 8px rgba(255,43,214,.6)}',
+	'.lf-fx-cy-bl{left:10px;bottom:10px;border-right:0;border-top:0;border-color:#ff2bd6;box-shadow:0 0 8px rgba(255,43,214,.6)}.lf-fx-cy-br{right:10px;bottom:28px;border-left:0;border-top:0}',
+	'.lf-fx-cy-hud{position:absolute;left:46px;bottom:16px;font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.14em;color:#7df9ff;text-shadow:0 0 6px rgba(0,240,255,.8),0 0 14px rgba(255,43,214,.45);opacity:.9}',
+	'.lf-fx-cy-hud b{color:#ff2bd6;font-weight:400}',
+	'.lf-fx-cy-hud .lf-fx-cy-cursor{background:#ff2bd6;box-shadow:0 0 6px rgba(255,43,214,.9)}',
+	/* Storm: two cloud layers drifting, slanting rain, a lightning flash with its bolt now and then, darker edges */
+	'.lf-fx-st-clouds{position:absolute;left:0;top:0;bottom:0;right:-1200px;background-size:1200px 800px;background-repeat:repeat-x;will-change:transform}',
+	'.lf-fx-st-c1{animation:lf-st-drift1 90s steps(1800) infinite;opacity:.55}',
+	'.lf-fx-st-c2{top:-200px;animation:lf-st-drift2 55s steps(1100) infinite;opacity:.4}',
+	'@keyframes lf-st-drift1{from{transform:translateX(0)}to{transform:translateX(-1200px)}}',
+	'@keyframes lf-st-drift2{from{transform:translateX(0)}to{transform:translateX(-1200px)}}',
+	'.lf-fx-st-slant{position:absolute;left:-20%;right:-20%;top:-20%;bottom:-20%;transform:rotate(14deg)}',
+	'.lf-fx-st-rain{position:absolute;left:0;right:0;top:-512px;bottom:0;background-size:512px 512px;will-change:transform;animation:lf-st-rain 1.4s steps(28) infinite;opacity:.5}',
+	'@keyframes lf-st-rain{from{transform:translateY(0)}to{transform:translateY(512px)}}',
+	'.lf-fx-st-flash{position:absolute;inset:0;background:#dbe8ff;opacity:0;animation:lf-st-flash 13s steps(1) infinite}',
+	'@keyframes lf-st-flash{0%{opacity:0}86%{opacity:0}86.5%{opacity:.16}87%{opacity:0}88%{opacity:.22}88.5%{opacity:0}100%{opacity:0}}',
+	'.lf-fx-st-bolt{position:absolute;left:62%;top:0;width:90px;height:225px;background-size:100% 100%;opacity:0;animation:lf-st-bolt 13s steps(1) infinite}',
+	'@keyframes lf-st-bolt{0%{opacity:0}88%{opacity:0}88.5%{opacity:.85}89.5%{opacity:0}100%{opacity:0}}',
+	'.lf-fx-st-dark{position:absolute;inset:0;box-shadow:inset 0 0 90px 20px rgba(0,0,0,.45)}',
+	/* Retro arcade: pixel stars (one layer blinking), the drone to shoot (arcadeGame), a pixel grid, the score, the screen's dark curve */
+	'.lf-fx-ar-stars{position:absolute;inset:0;background-size:512px 512px;opacity:.7}',
+	'.lf-fx-ar-blink{animation:lf-blink 1.4s steps(1) infinite}',
+	/* (the drone is the only thing in the effects that catches clicks) */
+	'.lf-fx-ar-drone{position:absolute;left:0;top:20%;width:52px;height:36px;padding:6px;margin:-6px;box-sizing:content-box;pointer-events:auto;cursor:crosshair;will-change:transform;animation:lf-ar-fly 8s steps(160) infinite}',
+	'.lf-fx-ar-drone.lf-hit,.lf-fx-ar-drone.lf-behind{opacity:0;pointer-events:none}',
+	'.lf-fx-ar-drone.lf-orbit{top:0!important;animation:none!important}',
+	'.lf-fx-ar-bob{position:absolute;left:6px;top:6px;width:52px;height:36px;background-size:100% 100%;animation:lf-ar-bob .8s steps(16) infinite alternate}',
+	'@keyframes lf-ar-bob{from{transform:translateY(-3px)}to{transform:translateY(3px)}}',
+	'@keyframes lf-ar-fly{from{transform:translateX(-90px)}to{transform:translateX(calc(100vw + 40px))}}',
+	'.lf-fx-ar-boom{position:absolute;width:78px;height:66px;margin:-33px 0 0 -39px;background-size:100% 100%;animation:lf-ar-boom .6s steps(12) forwards}',
+	'@keyframes lf-ar-boom{from{transform:scale(.4);opacity:1}to{transform:scale(1.6);opacity:0}}',
+	'.lf-fx-ar-pts{position:absolute;font:700 15px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#ffd400;text-shadow:2px 2px 0 #000;white-space:nowrap;animation:lf-ar-pts .9s steps(18) forwards}',
+	'@keyframes lf-ar-pts{from{transform:translate(-50%,-50%);opacity:1}to{transform:translate(-50%,-260%);opacity:0}}',
+		'.lf-fx-ar-pixels{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}',
+	'.lf-fx-ar-hud{position:absolute;left:16px;right:16px;top:12px;display:flex;justify-content:flex-start;gap:0;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;color:#ff2d55;text-shadow:2px 2px 0 #000}',
+	'.lf-fx-ar-hi{position:absolute;left:calc((100% - var(--lf-padr,0px)) / 2);transform:translateX(-50%);color:#ffd400;white-space:nowrap}',
+	'.lf-fx-ar-coin{position:absolute;left:0;right:var(--lf-padr,0px);bottom:34px;text-align:center;font:700 16px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.3em;color:#ffd400;text-shadow:2px 2px 0 #000;animation:lf-blink 1.2s steps(1) infinite}',
+	'.lf-fx-ar-crt{position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 0 0 2px rgba(91,91,255,.25),inset 0 0 80px 18px rgba(0,0,0,.6)}',
 	/* Treasure map: paper grain, rhumb lines out of a compass rose, burnt edges */
-	'.lf-fx-paper{position:absolute;inset:0;mix-blend-mode:multiply;opacity:.35}',
+	'.lf-fx-paper{position:absolute;inset:0;mix-blend-mode:multiply;opacity:.35}',   /* (still: drawn once) */
 	'.lf-fx-rhumb{position:absolute;left:-1404px;bottom:-1404px;width:3000px;height:3000px;opacity:.3}',
 	'.lf-fx-compass{position:absolute;left:16px;bottom:16px;width:160px;height:160px;background-size:100% 100%;opacity:.9;filter:drop-shadow(0 1px 1px rgba(90,58,26,.35))}',
 	'.lf-fx-vignette{position:absolute;inset:0;box-shadow:inset 0 0 70px 18px rgba(110,70,25,.45),inset 0 0 14px 3px rgba(70,40,10,.5)}',
 	'@media (max-width:600px){.lf-fx-compass{width:96px;height:96px}.lf-fx-rhumb{left:-1436px;bottom:-1436px}}',
 	/* Winter holidays: two layers of snow falling, lights along the top, frost in the corners */
-	'.lf-fx-snow{position:absolute;inset:0;background-size:512px 512px}',
-	'.lf-fx-snow1{animation:lf-snow1 26s linear infinite;opacity:.7}',
-	'.lf-fx-snow2{animation:lf-snow2 14s linear infinite;opacity:.85}',
-	'@keyframes lf-snow1{from{background-position:0 0}to{background-position:60px 512px}}',
-	'@keyframes lf-snow2{from{background-position:0 0}to{background-position:-90px 384px}}',
+	'.lf-fx-sway{position:absolute;inset:0;will-change:transform}',
+	'.lf-fx-sway1{animation:lf-sway 9s steps(180) infinite alternate}',
+	'.lf-fx-sway2{animation:lf-sway 6s steps(120) infinite alternate-reverse}',
+	'@keyframes lf-sway{from{transform:translateX(-24px)}to{transform:translateX(24px)}}',
+	'.lf-fx-snow{position:absolute;left:-24px;right:-24px;top:-512px;bottom:0;background-size:512px 512px;will-change:transform}',
+	'.lf-fx-snow1{animation:lf-snow1 26s steps(520) infinite;opacity:.7}',
+	'.lf-fx-snow2{top:-384px;animation:lf-snow2 14s steps(280) infinite;opacity:.85}',
+	'@keyframes lf-snow1{from{transform:translateY(0)}to{transform:translateY(512px)}}',
+	'@keyframes lf-snow2{from{transform:translateY(0)}to{transform:translateY(384px)}}',
 	'.lf-fx-lights{position:absolute;left:0;right:0;top:0;height:34px;background-repeat:repeat-x;background-size:240px 34px}',
 	'.lf-fx-lights1{animation:lf-blink 1.6s steps(1) infinite}',
 	'.lf-fx-lights2{animation:lf-blink 1.6s steps(1) infinite reverse}',
@@ -1118,8 +1564,8 @@ var STYLE_CSS = [
 	/* Terminal: scan lines, a refresh band rolling down, a flicker, the tube's dark curved edge, a prompt */
 	'.lf-fx-crt{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.28) 0 1px,transparent 1px 3px);animation:lf-flicker 4s steps(1) infinite}',
 	'@keyframes lf-flicker{0%{opacity:.9}3%{opacity:.75}6%{opacity:.9}50%{opacity:.85}53%{opacity:.95}100%{opacity:.9}}',
-	'.lf-fx-refresh{position:absolute;left:0;right:0;top:-20%;height:20%;background:linear-gradient(transparent,rgba(51,255,77,.06),transparent);animation:lf-roll 7s linear infinite}',
-	'@keyframes lf-roll{to{top:110%}}',
+	'.lf-fx-refresh{position:absolute;left:0;right:0;top:0;height:20%;background:linear-gradient(transparent,rgba(51,255,77,.06),transparent);will-change:transform;animation:lf-roll 7s steps(140) infinite}',
+	'@keyframes lf-roll{from{transform:translateY(-100%)}to{transform:translateY(550%)}}',
 	'.lf-fx-tube{position:absolute;inset:0;border-radius:18px;box-shadow:inset 0 0 0 2px rgba(51,255,77,.18),inset 0 0 90px 22px rgba(0,0,0,.75)}',
 	'.lf-fx-prompt{position:absolute;left:18px;bottom:16px;font:13px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#5cff6b;text-shadow:0 0 6px rgba(51,255,77,.7);opacity:.85}',
 	'.lf-fx-cursor{display:inline-block;width:.6em;height:1.05em;margin-left:.35em;vertical-align:-.15em;background:#5cff6b;box-shadow:0 0 6px rgba(51,255,77,.8);animation:lf-blink 1.1s steps(1) infinite}',
@@ -1198,6 +1644,14 @@ var STYLE_CSS = [
 	'.lf-app .lf-seg .lf-btn{border:0;border-radius:0;border-right:1px solid var(--lf-border)}',
 	'.lf-app .lf-seg .lf-btn:last-child{border-right:0}',
 	'.lf-pop-ips{margin-top:4px}',
+	/* a spot with several servers: one row each, its own Allow / Block */
+	'.lf-pop-list{margin-top:6px;max-height:min(240px,40vh);overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--lf-border)}',
+	'.lf-pop-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:4px 2px 4px 0;border-bottom:1px solid var(--lf-border)}',
+	'.lf-pop-row .lf-badge{margin-left:0;margin-top:1px}',
+	'.lf-pop-ip{min-width:0;display:flex;flex-wrap:wrap;column-gap:5px;align-items:center}',
+	'.lf-pop-rowbtns{display:flex;gap:4px}',
+	'.lf-app .lf-btn.lf-xs{padding:2px 7px;font-size:11.5px}',
+	'.lf-pop-hint{margin-top:4px;color:var(--lf-muted)}',
 	'.lf-pop-rule{margin-top:6px;color:var(--lf-muted)}',
 	'.lf-pop-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}',
 	'.lf-badge{display:inline-block;font-size:11px;padding:0 5px;border-radius:4px;border:1px solid var(--lf-border);color:var(--lf-muted);margin-left:4px}',
@@ -1206,6 +1660,13 @@ var STYLE_CSS = [
 	'.lf-crow.lf-sel{background:var(--lf-hover);box-shadow:inset 3px 0 0 #3b82f6;border-radius:4px}',
 	'.lf-crow{cursor:pointer;padding:1px 2px}',
 	/* shape handles: the dot you see, inside a target big enough for a finger on touch screens */
+	/* a server appearing: its dot pulses three times, a second apart - a ring
+	   rippling out of it each time (pulseNew); the rings only grow and fade, on the
+	   effects' clock of 20 steps a second */
+	'.lf-pulse{position:relative;width:0;height:0;pointer-events:none}',
+	'.lf-pulse i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid var(--lf-pulse);box-shadow:0 0 8px var(--lf-pulse);opacity:0;animation:lf-pulse 1s steps(20) forwards}',
+	'.lf-pulse i:nth-child(2){animation-delay:1s}.lf-pulse i:nth-child(3){animation-delay:2s}',
+	'@keyframes lf-pulse{from{transform:scale(.35);opacity:1}to{transform:scale(2.4);opacity:0}}',
 	'.lf-handle{display:flex;align-items:center;justify-content:center;touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}',
 	'.lf-hdot{flex:none;box-shadow:0 0 3px rgba(0,0,0,.6);pointer-events:none}',
 	'.lf-h-vertex .lf-hdot{width:11px;height:11px;border-radius:2px}',
@@ -1406,13 +1867,157 @@ function ago(ts, now) {
 	var s = Math.floor((now || Date.now() / 1000) - ts);
 	if (!ts || ts <= 0) return _('never');
 	if (s < 60) return _('just now');
-	if (s < 3600) return _('%d min ago').format(Math.floor(s / 60));
-	if (s < 172800) return _('%d h ago').format(Math.floor(s / 3600));
-	return _('%d days ago').format(Math.floor(s / 86400));
+	if (s < 3600) return nfmt(_('%d min ago'), Math.floor(s / 60));
+	if (s < 172800) return nfmt(_('%d h ago'), Math.floor(s / 3600));
+	return nfmt(_('%d days ago'), Math.floor(s / 86400));
 }
 
-function fmtNum(n) {
-	return (+n || 0).toLocaleString();
+/* numbers written the page's language's way (lf-i18n.js): 14,613 - 14.613
+   (German) - 14 613 (French); opts: Intl.NumberFormat's */
+function fmtNum(n, opts) {
+	var I = window.LFI18N;
+	if (I && typeof I.num === 'function')
+		return I.num(+n || 0, opts);
+	try { return (+n || 0).toLocaleString(pageLocale(), opts); }
+	catch (e) { return String(+n || 0); }
+}
+
+/* A number box in the page's language: 48.8566 (English, Chinese, Japanese,
+ * Korean) - 48,8566 (German, French, Russian ...). The browser's own number
+ * box writes numbers its own way (the browser's or computer's settings, not
+ * the page's), and a typed "39,5" became 395 there. A box shows no thousands
+ * marks (it is for typing); it takes either decimal mark, a whole number with
+ * the language's thousands mark (1.129 in German), and the wide digits and
+ * marks of Chinese and Japanese input (３９。５). ↑ / ↓ step it. */
+var numMarksOf = {};
+function numMarks() {
+	var loc = pageLocale(), m = numMarksOf[loc];
+	if (m)
+		return m;
+	m = { dec: '.', grp: ',' };
+	try {
+		new Intl.NumberFormat(loc).formatToParts(12345.6).forEach(function(p) {
+			if (p.type === 'decimal') m.dec = p.value;
+			if (p.type === 'group') m.grp = p.value;
+		});
+	}
+	catch (e) {}
+	return (numMarksOf[loc] = m);
+}
+function numShow(v, minD, maxD) {
+	var k = Math.pow(10, maxD || 0);
+	v = Math.round((+v || 0) * k) / k + 0;   /* (+ 0: no "-0") */
+	return fmtNum(v, { useGrouping: false, minimumFractionDigits: minD || 0, maximumFractionDigits: maxD || 0 });
+}
+function numRead(s, whole) {
+	var m = numMarks(), t = String(s == null ? '' : s)
+		.replace(/[０-９]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+		.replace(/[．。｡]/g, '.').replace(/[，、]/g, ',').replace(/＋/g, '+')
+		.replace(/[‐-—−－]/g, '-')
+		.replace(/[\s  '’]/g, '');
+	if (whole && (m.grp === '.' || m.grp === ',') && new RegExp('^[-+]?\\d{1,3}(\\' + m.grp + '\\d{3})+$').test(t))
+		t = t.split(m.grp).join('');
+	if (!/^[-+]?(\d+([.,]\d*)?|[.,]\d+)$/.test(t))
+		return NaN;
+	return parseFloat(t.replace(',', '.'));
+}
+/* o: { value, min, max, step, minD, maxD (decimals), cls, title, style, change(v) }:
+   change() gets a number from min to max; anything else puts the box back */
+function numBox(o) {
+	var shown = +o.value || 0, pending = false, input, a;
+	function show(v) { return numShow(v, o.minD, o.maxD); }
+	function commit() {
+		var v = numRead(input.value, !o.maxD);
+		pending = false;
+		if (!isFinite(v) || v < o.min || v > o.max) {
+			input.value = show(shown);
+			return;
+		}
+		shown = v;
+		input.value = show(v);
+		o.change(v);
+	}
+	a = {
+		'type': 'text', 'autocomplete': 'off', 'spellcheck': 'false', 'class': o.cls, 'value': show(shown),
+		'change': commit,
+		'blur': function() { if (pending) commit(); },
+		'keydown': function(ev) {
+			var v;
+			if (ev.key === 'Enter' && pending) {
+				commit();
+				return;
+			}
+			if (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')
+				return;
+			ev.preventDefault();
+			v = numRead(input.value, !o.maxD);
+			v = Math.min(o.max, Math.max(o.min, (isFinite(v) ? v : shown) + (ev.key === 'ArrowUp' ? 1 : -1) * (o.step || 1)));
+			input.value = show(v);
+			pending = true;
+		}
+	};
+	/* the phone's keypad for numbers - not where a number can be negative (it has no minus) */
+	if (o.min >= 0)
+		a.inputmode = o.maxD ? 'decimal' : 'numeric';
+	if (o.title)
+		a.title = o.title;
+	if (o.style)
+		a.style = o.style;
+	input = E('input', a);
+	return input;
+}
+
+/* a share in per cent, 0-100: "0.5%", "0,5 %" (German), "%0,5" (Turkish) */
+function fmtPct(p) {
+	return fmtNum((+p || 0) / 100, { style: 'percent', maximumFractionDigits: 2 });
+}
+
+/* LuCI's .format(), each %d number written as fmtNum() writes it - format()
+   alone writes digits only ("14613" in every language) */
+function nfmt(s) {
+	var I = window.LFI18N, a = Array.prototype.slice.call(arguments, 1), k = 0;
+	if (I && typeof I.fmt === 'function')
+		return I.fmt.apply(I, arguments);
+	/* (no lf-i18n.js: English, the same way) */
+	s = String(s).replace(/%('.|0| )?(-)?(\d+)?(\.\d+)?([%a-zA-Z])/g, function(all, pad, minus, width, prec, type) {
+		var i;
+		if (type === '%')
+			return all;
+		i = k++;
+		if (all !== '%d' || i >= a.length)
+			return all;
+		a[i] = fmtNum(Math.floor(+a[i] || 0));
+		return '%s';
+	});
+	return s.format.apply(s, a);
+}
+
+/* a zone's name as the page shows it: one named after its game on an English
+   page ("Fortnite") shows the game's name in the page's language (lf-i18n.js) -
+   on the router it keeps the name it has */
+function zoneShown(sec, id) {
+	var I = window.LFI18N, l = sec && sec.label;
+	if (l && I && typeof I.zoneName === 'function')
+		l = I.zoneName(l, sec.game);
+	return l || id || '';
+}
+
+/* the page's language for numbers, dates and times: "Dec 6 03:32", "12月6日 03:32" */
+function pageLocale() {
+	var I = window.LFI18N, l = I && I.lang;
+	if (I && I.locale)
+		return I.locale;
+	if (!l || l === 'en') return 'en';
+	l = l.split('-');
+	return l[0] + (l[1] ? '-' + l[1].toUpperCase() : '');
+}
+function shortWhen(t) {
+	var d = new Date(t * 1000), loc = pageLocale();
+	try {
+		return d.toLocaleDateString(loc, { month: 'short', day: 'numeric' }) + ' ' +
+			d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+	}
+	catch (e) { return d.toISOString().replace('T', ' ').slice(0, 16); }
 }
 
 function dot(colour) {
@@ -1421,22 +2026,8 @@ function dot(colour) {
 
 /* ---------------------------------------------------------- presets */
 
-/*
- * Ports per game, as published by the developer ("official") or as reported
- * by players ("community"). remote = the game server's port; either = the
- * port on either side (consoles that always play from the same port).
- */
-var PRESET_GROUPS = [
-	[ 'any', _('Any game') ],
-	[ 'pc', _('PC & console') ],
-	[ 'fighting', _('Fighting games') ],
-	[ 'mobile', _('Mobile') ]
-];
+/* the ports of Epic's games (Fortnite) */
 var EPIC_PORTS = [ '3478-3479', '5060', '5062', '6250', '12000-65000' ];
-/* the device a PC & console game runs on - some games use other ports on each
-   ([ id, name, a console ]) */
-var PLATFORMS = [ [ 'pc', _('PC') ], [ 'ps', _('PlayStation'), true ], [ 'xbox', _('Xbox'), true ],
-	[ 'switch', _('Nintendo Switch'), true ] ];
 /* mobile games find their match over TCP: 443 (HTTPS, used by most of them)
  * plus the TCP ports the big mobile games are known to use - Call of Duty:
  * Mobile (Activision: 443, 65010 lobby, 65050 chat; players: 3013, 18082),
@@ -1445,94 +2036,147 @@ var PLATFORMS = [ [ 'pc', _('PC') ], [ 'ps', _('PlayStation'), true ], [ 'xbox',
  * (9330-9340), Dragon Nest (10514) */
 var MOBILE_TCP_PORTS = [ '443', '3013', '5001', '5003', '9001', '9330-9340', '10001-10094', '10514', '17500', '18082',
 	'30000-30999', '39003', '39698', '39779', '65010', '65050' ];
-/* games whose match ports nobody has published or measured yet: every UDP port for now */
-var UNMEASURED_NOTE = _('Narrow it with Ports… after a few matches.');
-/* Roblox picks a server port from its range for each game (Roblox support) */
-var ROBLOX_NOTE = _('Voice and video calls on this device (Discord and the like) use these ports too.');
-/* fighting games: a match is the two players' consoles or PCs, directly */
-var FIGHTING_NOTE = _('Peer-to-peer: you play the other player\'s console or PC directly, so it is where they are that counts.');
-var PRESETS = [
-	{ id: 'any_udp', group: 'any', label: _('Any game (all UDP traffic)'), name: _('Any game'), proto: 'udp', remote: [ '1024-65535' ],
-	  note: _('Works for every game, including ones not listed. Voice and video calls from this device are checked as well, so start in Monitor mode.') },
+/*
+ * Ports per game, as published by the developer ("official") or as reported
+ * by players ("community"). remote = the game server's port; either = the
+ * port on either side (consoles that always play from the same port).
+ * (Made in a function: names and notes are in the page's language, so they
+ * are made again once its translations are in - see staticTables. Labels are
+ * in English here, marked with N_ for the catalogs; aka: names a game had
+ * before, which zones may still have.)
+ */
+var PRESET_GROUPS, PLATFORMS, UNMEASURED_NOTE, ROBLOX_NOTE, FIGHTING_NOTE, PRESETS;
+function presetTable() {
+	PRESET_GROUPS = [
+		[ 'any', _('Any game') ],
+		[ 'pc', _('PC & console') ],
+		[ 'fighting', _('Fighting games') ],
+		[ 'mobile', _('Mobile') ]
+	];
+	/* the device a PC & console game runs on - some games use other ports on each
+	   ([ id, name, a console ]) */
+	PLATFORMS = [ [ 'pc', _('PC') ], [ 'ps', _('PlayStation'), true ], [ 'xbox', _('Xbox'), true ],
+		[ 'switch', _('Nintendo Switch'), true ] ];
+	/* games whose match ports nobody has published or measured yet: every UDP port for now */
+	UNMEASURED_NOTE = _('Narrow it with Ports… after a few matches.');
+	/* Roblox picks a server port from its range for each game (Roblox support) */
+	ROBLOX_NOTE = _('Voice and video calls on this device (Discord and the like) use these ports too.');
+	/* fighting games: a match is the two players' consoles or PCs, directly */
+	FIGHTING_NOTE = _('Peer-to-peer: you play the other player\'s console or PC directly, so it is where they are that counts.');
+	PRESETS = [
+		{ id: 'any_udp', group: 'any', label: N_('Any game (all UDP traffic)'), name: N_('Any game'), proto: 'udp', remote: [ '1024-65535' ],
+		  note: _('Works for every game, including ones not listed. Voice and video calls from this device are checked as well, so start in Monitor mode.') },
 
-	{ id: 'any_mobile', group: 'any', label: _('Any mobile game (TCP 443 + mobile game ports)'), name: _('Mobile games'), proto: 'tcp',
-	  remote: MOBILE_TCP_PORTS, mode: 'enforce', burst: 0,
-	  note: _('For a phone or tablet: mobile games pick their servers over TCP, mostly port 443. Apps and websites on this device use TCP 443 too, so the ones whose servers are outside the region won\'t load while the zone filters - start in Monitor mode, use Always allow for what you need, or switch the zone off when you are not playing. Starts in Enforce (not Strict), so a new server works until it has been located.') },
+		{ id: 'any_mobile', group: 'any', label: N_('Any mobile game (TCP 443 + mobile game ports)'), name: N_('Mobile games'), proto: 'tcp',
+		  remote: MOBILE_TCP_PORTS, mode: 'enforce', burst: 0,
+		  note: _('For a phone or tablet: mobile games pick their servers over TCP, mostly port 443. Apps and websites on this device use TCP 443 too, so the ones whose servers are outside the region won\'t load while the zone filters - start in Monitor mode, use Always allow for what you need, or switch the zone off when you are not playing. Starts in Enforce (not Strict), so a new server works until it has been located.') },
 
-	{ id: 'custom', group: 'any', label: _('Custom (your own ports)'), name: '', proto: 'udp', remote: [], custom: true,
-	  note: _('Enter the game\'s server ports yourself and give the zone a name.') },
+		{ id: 'custom', group: 'any', label: N_('Custom (your own ports)'), name: '', proto: 'udp', remote: [], custom: true,
+		  note: _('Enter the game\'s server ports yourself and give the zone a name.') },
 
-	/* PC & console games, A to Z */
-	{ id: 'apex', group: 'pc', label: 'Apex Legends', proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true, burst: 2,
-	  platforms: {
-		pc: [ '7700-7799', '8100-8199', '9000-9099', '10000-10599', '10700-10899', '15000-15099', '22200-22299', '27000-27199', '49000-49099' ],
-		ps: [ '1000-1099', '1900-1999', '3000-3199', '7700-7799', '8100-8199', '10000-10999', '27000-27199', '27500-27599', '34100-34199' ]
-	  },
-	  note: _('PC and PlayStation: the ports players\' routers saw in matches. Xbox and Nintendo Switch (not measured yet): every UDP port - narrow it with Ports… after a few matches.') },
-	{ id: 'arcraiders', group: 'pc', label: 'ARC Raiders', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'battlefield', group: 'pc', label: 'Battlefield series', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'cod', group: 'pc', label: 'Call of Duty series', proto: 'udp', either: [ '3074-3079' ], source: 'Activision', official: true, burst: 0 },
-	{ id: 'valve', group: 'pc', label: 'Counter-Strike 2 / Dota 2', proto: 'udp', remote: [ '27000-27100' ], source: _('Steam players') },
-	{ id: 'dbd', group: 'pc', label: 'Dead by Daylight', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'eafc', group: 'pc', label: 'EA SPORTS FC 26', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'fortnite', group: 'pc', label: 'Fortnite', proto: 'udp', remote: EPIC_PORTS, source: 'Epic Games', official: true, wide: true, burst: 2,
-	  platforms: {
-		pc: [ '9000-9199', '10500-10599', '15000-15199', '22200-22299', '30300-30399', '32900-32999', '35000-35099', '36800-36899', '39200-39299', '45100-45199' ],
-		ps: [ '9000-9199', '10100-10199', '15000-15199', '22200-22299', '36300-36399', '37500-37599', '39900-39999', '41700-41799', '42100-42199', '48200-48299', '51100-51199', '53700-53799', '56100-56199' ]
-	  } },
-	{ id: 'lol', group: 'pc', label: 'League of Legends', proto: 'udp', remote: [ '5000-5500' ], source: 'Riot Games', official: true },
-	{ id: 'marvelrivals', group: 'pc', label: 'Marvel Rivals', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	/* Java Edition servers listen on TCP 25565, Bedrock Edition ones (consoles, phones,
-	   Windows) on UDP 19132 (IPv6: 19133) - Mojang's defaults; a server can use another port */
-	{ id: 'minecraft', group: 'pc', label: 'Minecraft', proto: 'both', remote: [ '19132-19133', '25565' ], source: 'Mojang', official: true,
-	  note: _('Java Edition servers use TCP 25565, Bedrock Edition (consoles, phones, Windows) UDP 19132-19133. A server on another port: add it with Ports….') },
-	{ id: 'overwatch', group: 'pc', label: 'Overwatch 2', proto: 'udp', remote: [ '3478-3479', '5060', '5062', '6250', '12000-64000' ], source: 'Blizzard', official: true, wide: true },
-	{ id: 'pubg', group: 'pc', label: 'PUBG: BATTLEGROUNDS', name: 'PUBG', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'r6', group: 'pc', label: 'Rainbow Six Siege X', proto: 'udp', remote: [ '3074', '6015', '10000-10099' ], source: _('players') },
-	{ id: 'roblox', group: 'pc', label: 'Roblox', proto: 'udp', remote: [ '49152-65535' ], source: 'Roblox', official: true, wide: true, note: ROBLOX_NOTE },
-	{ id: 'rocketleague', group: 'pc', label: 'Rocket League', proto: 'udp', remote: [ '7000-9000' ], source: 'Psyonix', official: true },
-	/* GTA Online and Red Dead Online - peer-to-peer: the session's players connect to
-	   each other, from 6672 when they can (the id stays "gta" for zones made before) */
-	{ id: 'gta', group: 'pc', label: 'Rockstar Games', proto: 'udp', either: [ '6672', '61455-61458' ],
-	  source: 'Rockstar Games', official: true, burst: 0,
-	  note: _('GTA Online and Red Dead Online. Peer-to-peer: the other players connect to you directly, so it is where they are that counts - the smaller the region, the fewer players in your session.') },
-	{ id: 'thefinals', group: 'pc', label: 'THE FINALS', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
-	{ id: 'valorant', group: 'pc', label: 'VALORANT', proto: 'udp', remote: [ '7000-8000', '8180-8181' ], source: 'Riot Games', official: true },
+		/* PC & console games, A to Z */
+		{ id: 'apex', group: 'pc', label: N_('Apex Legends'), proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true, burst: 2,
+		  platforms: {
+			pc: [ '7700-7799', '8100-8199', '9000-9099', '10000-10599', '10700-10899', '15000-15099', '22200-22299', '27000-27199', '49000-49099' ],
+			ps: [ '1000-1099', '1900-1999', '3000-3199', '7700-7799', '8100-8199', '10000-10999', '27000-27199', '27500-27599', '34100-34199' ]
+		  },
+		  note: _('PC and PlayStation: the ports players\' routers saw in matches. Xbox and Nintendo Switch (not measured yet): every UDP port - narrow it with Ports… after a few matches.') },
+		{ id: 'arcraiders', group: 'pc', label: N_('ARC Raiders'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		{ id: 'battlefield', group: 'pc', label: N_('Battlefield series'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		/* allow: the game's own matchmaking service, always allowed - Demonware's network
+		   (AS60229, Activision's online services; the geolocation service puts it in Las
+		   Vegas, and in strict mode an Asus router's zone found no matches until its
+		   two addresses were allowed by hand) */
+		{ id: 'cod', group: 'pc', label: N_('Call of Duty series'), proto: 'udp', either: [ '3074-3079' ], source: 'Activision', official: true, burst: 0,
+		  allow: [ '185.34.106.0/23' ],
+		  note: _('Its matchmaking service (Demonware) is always allowed: the geolocation service puts it in Las Vegas, and the game finds no matches without it.') },
+		{ id: 'valve', group: 'pc', label: N_('Counter-Strike 2 / Dota 2'), proto: 'udp', remote: [ '27000-27100' ], source: _('Steam players') },
+		{ id: 'dbd', group: 'pc', label: N_('Dead by Daylight'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		{ id: 'eafc', group: 'pc', label: N_('EA SPORTS FC 26'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		{ id: 'fortnite', group: 'pc', label: N_('Fortnite'), proto: 'udp', remote: EPIC_PORTS, source: 'Epic Games', official: true, wide: true, burst: 2,
+		  platforms: {
+			pc: [ '9000-9199', '10500-10599', '15000-15199', '22200-22299', '30300-30399', '32900-32999', '35000-35099', '36800-36899', '39200-39299', '45100-45199' ],
+			ps: [ '9000-9199', '10100-10199', '15000-15199', '22200-22299', '36300-36399', '37500-37599', '39900-39999', '41700-41799', '42100-42199', '48200-48299', '51100-51199', '53700-53799', '56100-56199' ]
+		  } },
+		{ id: 'lol', group: 'pc', label: N_('League of Legends'), proto: 'udp', remote: [ '5000-5500' ], source: 'Riot Games', official: true },
+		{ id: 'marvelrivals', group: 'pc', label: N_('Marvel Rivals'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		/* Java Edition servers listen on TCP 25565, Bedrock Edition ones (consoles, phones,
+		   Windows) on UDP 19132 (IPv6: 19133) - Mojang's defaults; a server can use another port */
+		{ id: 'minecraft', group: 'pc', label: N_('Minecraft'), proto: 'both', remote: [ '19132-19133', '25565' ], source: 'Mojang', official: true,
+		  note: _('Java Edition servers use TCP 25565, Bedrock Edition (consoles, phones, Windows) UDP 19132-19133. A server on another port: add it with Ports….') },
+		/* (called Overwatch 2 until February 2026) */
+		{ id: 'overwatch', group: 'pc', label: N_('Overwatch'), aka: [ 'Overwatch 2' ], proto: 'udp', remote: [ '3478-3479', '5060', '5062', '6250', '12000-64000' ], source: 'Blizzard', official: true, wide: true },
+		{ id: 'pubg', group: 'pc', label: N_('PUBG: BATTLEGROUNDS'), name: N_('PUBG'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		{ id: 'r6', group: 'pc', label: N_('Rainbow Six Siege X'), proto: 'udp', remote: [ '3074', '6015', '10000-10099' ], source: _('players') },
+		{ id: 'roblox', group: 'pc', label: N_('Roblox'), proto: 'udp', remote: [ '49152-65535' ], source: 'Roblox', official: true, wide: true, note: ROBLOX_NOTE },
+		{ id: 'rocketleague', group: 'pc', label: N_('Rocket League'), proto: 'udp', remote: [ '7000-9000' ], source: 'Psyonix', official: true },
+		/* GTA Online and Red Dead Online - peer-to-peer: the session's players connect to
+		   each other, from 6672 when they can (the id stays "gta" for zones made before) */
+		{ id: 'gta', group: 'pc', label: N_('Rockstar Games'), proto: 'udp', either: [ '6672', '61455-61458' ],
+		  source: 'Rockstar Games', official: true, burst: 0,
+		  note: _('GTA Online and Red Dead Online. Peer-to-peer: the other players connect to you directly, so it is where they are that counts - the smaller the region, the fewer players in your session.') },
+		{ id: 'thefinals', group: 'pc', label: N_('THE FINALS'), proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true,
+		  platforms: {
+			pc: [ '7200-7299', '7600-7699', '7800-7999', '21100-21199', '32800-32899', '33100-33199', '34800-34899', '41900-41999', '45000-45099',
+				'46800-46899', '47700-47799', '48700-48799', '51700-51799', '58200-58299' ],
+			ps: [ '7000-7399', '7500-7999', '39900-39999', '52000-52099', '56300-56399' ]
+		  },
+		  note: _('PC and PlayStation: the ports players\' routers saw in matches. Xbox and Nintendo Switch (not measured yet): every UDP port - narrow it with Ports… after a few matches.') },
+		{ id: 'valorant', group: 'pc', label: N_('VALORANT'), proto: 'udp', remote: [ '7000-8000', '8180-8181' ], source: 'Riot Games', official: true },
 
-	/* fighting games, A to Z - peer-to-peer: never open for a burst of players (0) */
-	{ id: 'dbx2', group: 'fighting', label: 'Dragon Ball Xenoverse 2', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
-	{ id: 'dbsz', group: 'fighting', label: 'Dragon Ball: Sparking! ZERO', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
-	{ id: 'ggst', group: 'fighting', label: 'Guilty Gear -Strive-', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
-	{ id: 'mk1', group: 'fighting', label: 'Mortal Kombat 1', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
-	/* Capcom's match ports (as Street Fighter V's), the same on every device */
-	{ id: 'sf6', group: 'fighting', label: 'Street Fighter 6', proto: 'udp', either: [ '30840-30859', '30870-30879' ], source: _('players'), burst: 0,
-	  note: FIGHTING_NOTE },
-	{ id: 'smash', group: 'fighting', label: 'Super Smash Bros. Ultimate', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
-	{ id: 'tekken8', group: 'fighting', label: 'TEKKEN 8', proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
-	  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
+		/* fighting games, A to Z - peer-to-peer: never open for a burst of players (0) */
+		{ id: 'dbx2', group: 'fighting', label: N_('Dragon Ball Xenoverse 2'), proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true, burst: 0,
+		  platforms: {
+			pc: [ '3400-3499', '4100-4299', '27000-27199' ],
+			ps: [ '1900-2099', '3300-3499', '3600-3699', '8500-8599', '8700-8799', '9500-9599', '22700-22799', '23900-23999', '31500-31599',
+				'32400-32499', '40800-40899', '43400-43499', '45400-45499', '47400-47499', '52200-52499', '54800-54899', '56200-56299',
+				'57800-57899', '59400-59499', '60000-60099' ]
+		  },
+		  note: FIGHTING_NOTE + ' ' + _('PC and PlayStation: the ports players\' routers saw in matches. Xbox and Nintendo Switch (not measured yet): every UDP port - narrow it with Ports… after a few matches.') },
+		{ id: 'dbsz', group: 'fighting', label: N_('Dragon Ball: Sparking! ZERO'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
+		  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
+		{ id: 'ggst', group: 'fighting', label: N_('Guilty Gear -Strive-'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
+		  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
+		{ id: 'mk1', group: 'fighting', label: N_('Mortal Kombat 1'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
+		  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
+		/* Capcom's match ports (as Street Fighter V's), the same on every device */
+		{ id: 'sf6', group: 'fighting', label: N_('Street Fighter 6'), proto: 'udp', either: [ '30840-30859', '30870-30879' ], source: _('players'), burst: 0,
+		  note: FIGHTING_NOTE },
+		{ id: 'smash', group: 'fighting', label: N_('Super Smash Bros. Ultimate'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
+		  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
+		{ id: 'tekken8', group: 'fighting', label: N_('TEKKEN 8'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, burst: 0,
+		  note: FIGHTING_NOTE + ' ' + UNMEASURED_NOTE },
 
-	/* mobile games, A to Z */
-	{ id: 'aov', group: 'mobile', label: 'Arena of Valor', proto: 'both', remote: [ '10001-10094', '17000' ], source: _('players') },
-	{ id: 'codm', group: 'mobile', label: 'Call of Duty: Mobile', proto: 'udp', remote: [ '7500-8000' ], source: 'Activision', official: true, burst: 0 },
-	{ id: 'supercell', group: 'mobile', label: 'Clash Royale / Clash of Clans', proto: 'both', remote: [ '9330-9340' ], source: _('players') },
-	{ id: 'fortnite_m', group: 'mobile', label: 'Fortnite (mobile)', proto: 'udp', remote: EPIC_PORTS, source: 'Epic Games', official: true, wide: true, burst: 2 },
-	{ id: 'freefire', group: 'mobile', label: 'Free Fire', proto: 'udp', remote: [ '10001-10012' ], source: _('players') },
-	{ id: 'mlbb', group: 'mobile', label: 'Mobile Legends: Bang Bang', proto: 'both', remote: [ '5001', '5003', '9001', '30000-30999' ], source: _('players') },
-	{ id: 'pubgm', group: 'mobile', label: 'PUBG Mobile', proto: 'udp', remote: [ '10010-20002' ], source: _('players') },
-	{ id: 'roblox_m', group: 'mobile', label: 'Roblox (mobile)', proto: 'udp', remote: [ '49152-65535' ], source: 'Roblox', official: true, wide: true, note: ROBLOX_NOTE }
-];
+		/* mobile games, A to Z */
+		{ id: 'aov', group: 'mobile', label: N_('Arena of Valor'), proto: 'both', remote: [ '10001-10094', '17000' ], source: _('players') },
+		{ id: 'codm', group: 'mobile', label: N_('Call of Duty: Mobile'), proto: 'udp', remote: [ '7500-8000' ], source: 'Activision', official: true, burst: 0 },
+		{ id: 'supercell', group: 'mobile', label: N_('Clash Royale / Clash of Clans'), proto: 'both', remote: [ '9330-9340' ], source: _('players') },
+		{ id: 'fortnite_m', group: 'mobile', label: N_('Fortnite (mobile)'), proto: 'udp', remote: EPIC_PORTS, source: 'Epic Games', official: true, wide: true, burst: 2 },
+		{ id: 'freefire', group: 'mobile', label: N_('Free Fire'), proto: 'udp', remote: [ '10001-10012' ], source: _('players') },
+		{ id: 'mlbb', group: 'mobile', label: N_('Mobile Legends: Bang Bang'), proto: 'both', remote: [ '5001', '5003', '9001', '30000-30999' ], source: _('players') },
+		{ id: 'pubgm', group: 'mobile', label: N_('PUBG Mobile'), proto: 'udp', remote: [ '10010-20002' ], source: _('players') },
+		{ id: 'roblox_m', group: 'mobile', label: N_('Roblox (mobile)'), proto: 'udp', remote: [ '49152-65535' ], source: 'Roblox', official: true, wide: true, note: ROBLOX_NOTE }
+	];
+	/* the names in the page's language - a game's own name there where it has one
+	   (堡垒之夜, フォートナイト), else as it is everywhere. en / enName: the English
+	   ones, for the servers files and for zones named before */
+	PRESETS.forEach(function(p) {
+		p.en = p.label;
+		p.label = _(p.label);
+		if (p.name) {
+			p.enName = p.name;
+			p.name = _(p.name);
+		}
+	});
+}
+presetTable();
 var DEFAULT_PRESET = 'any_udp';
 
 /* "Open for server tests" advice for a game: games like Apex Legends check many
  * data centres before a match and need 2 or more; Call of Duty must stay at 0 */
 function burstAdvice(p) {
 	if (p && p.burst > 0)
-		return _('Recommended for %s: %d or more.').format(p.name || p.label, p.burst);
+		return nfmt(_('Recommended for %s: %d or more.'), p.name || p.label, p.burst);
 	if (p && p.burst === 0)
 		return _('Recommended for %s: 0 (off) - do not raise it.').format(p.name || p.label);
 	return _('Varies by game: Apex Legends and Fortnite need 2 or more, Call of Duty should stay at 0 (off). Other games: start at 0 and raise it only if logging in or finding matches fails while filtering.');
@@ -1563,7 +2207,8 @@ function presetOn(p, platform) {
 	q.wide = false;
 	q.official = false;
 	q.source = _('players\' routers on %s').format(platformName(platform));
-	q.note = '';
+	/* (a peer-to-peer game says so on every device type) */
+	q.note = p.group === 'fighting' ? FIGHTING_NOTE : '';
 	return q;
 }
 
@@ -2089,6 +2734,23 @@ function sectionName(label, existing) {
 	return name;
 }
 
+/* A game's own services that are always allowed (Call of Duty's matchmaking), in
+   a zone's "Always allow": the old game's go, the new game's come - the zone's own
+   entries stay. (A zone made before this: the router adds them once - game_allow
+   in its main script, which has its own copy of the list) */
+function setGameAllow(uciApi, zone, oldId, p) {
+	var now = optList(uciApi.get('lobbyfence', zone, 'allow_ip')), add = (p && p.allow) || [];
+	var drop = ((presetById(oldId) || {}).allow || []).filter(function(a) { return add.indexOf(a) < 0; });
+	var next = now.filter(function(a) { return drop.indexOf(a) < 0; });
+	add.forEach(function(a) { if (next.indexOf(a) < 0) next.push(a); });
+	if (next.join(' ') === now.join(' '))
+		return;
+	if (next.length)
+		uciApi.set('lobbyfence', zone, 'allow_ip', next);
+	else
+		uciApi.unset('lobbyfence', zone, 'allow_ip');
+}
+
 /* stage a new zone (and switch LobbyFence on) in the uci changeset */
 function createZone(uciApi, v) {
 	var existing = uciApi.sections('lobbyfence').map(function(s) { return s['.name']; });
@@ -2108,8 +2770,10 @@ function createZone(uciApi, v) {
 	if (v.localPorts && v.localPorts.length)
 		uciApi.set('lobbyfence', name, 'local_port', v.localPorts);
 	uciApi.set('lobbyfence', name, 'expire_days', '30');
-	if (v.game)
+	if (v.game) {
 		uciApi.set('lobbyfence', name, 'game', v.game);
+		setGameAllow(uciApi, name, '', presetById(v.game));
+	}
 	if (v.platform)
 		uciApi.set('lobbyfence', name, 'platform', v.platform);
 	if (v.burst != null) {
@@ -2334,6 +2998,22 @@ function v6groups(a) {
 }
 
 /* does an allow/block entry (address or subnet) cover this address? */
+/* servers on the same spot of the map (about 1 km): one dot - or a few, one on top of
+   the other, when their state or your rules differ */
+function spotKey(lat, lon) {
+	return (+lat).toFixed(2) + ',' + (+lon).toFixed(2);
+}
+
+/* sorts addresses as numbers (IPv4 first): 9.0.0.1 before 10.0.0.1 */
+function ipOrder(a, b) {
+	function key(ip) {
+		var p = String(ip).split('.');
+		return p.length === 4 ? '4' + p.map(function(x) { return ('00' + x).slice(-3); }).join('.') : '6' + String(ip).toLowerCase();
+	}
+	var x = key(a), y = key(b);
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
 function cidrMatch(entry, ip) {
 	var parts = String(entry).split('/'), bits = parts.length > 1 ? +parts[1] : null;
 	var a4 = v4num(parts[0]), b4 = v4num(ip), a6, b6, left, i, take, sh;
@@ -2456,10 +3136,12 @@ var RELEASES_URL = 'https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest
  * servers in these data-centre networks are sent - never a player's own address,
  * which peer-to-peer games show too - and only for the games below. A copy of
  * files/usr/share/lobbyfence/server-networks.txt (tests/safety_static.py checks that they match). */
-var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/15 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 103.43.72.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24 208.76.222.0/24';
-/* not sent: peer-to-peer games (like the fighting games: players, not servers) and
-   Minecraft (players' and communities' own servers) */
-var NOT_SHARED_GAMES = [ 'gta', 'minecraft' ];
+var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 66.245.200.0/21 66.245.208.0/23 66.245.212.0/22 70.34.240.0/20 103.43.72.0/22 108.160.128.0/20 139.180.192.0/19 141.164.32.0/19 185.92.220.0/22 192.248.160.0/19 208.76.220.0/22 209.250.224.0/19 216.128.168.0/21 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 8.228.192.0/19 8.234.32.0/19 34.3.96.0/20 34.4.28.0/22 34.4.32.0/20 34.4.104.0/21 34.4.208.0/20 35.252.32.0/19 136.79.128.0/17 136.85.0.0/17 136.110.0.0/18 8.230.96.0/19 34.46.0.0/16 136.118.0.0/16 8.229.0.0/16 136.119.0.0/16 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/14 63.180.0.0/14 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 4.144.0.0/12 4.160.0.0/12 4.192.0.0/10 9.169.0.0/16 9.223.0.0/16 13.64.0.0/11 20.0.0.0/11 20.33.0.0/16 20.40.0.0/13 20.48.0.0/12 20.64.0.0/10 20.157.0.0/16 20.160.0.0/12 20.184.0.0/13 20.192.0.0/10 23.96.0.0/13 40.64.0.0/13 40.74.0.0/15 40.76.0.0/14 40.80.0.0/12 40.112.0.0/13 40.120.0.0/14 48.216.0.0/14 51.8.0.0/16 51.10.0.0/15 51.12.0.0/15 51.103.0.0/16 51.104.0.0/15 51.107.0.0/16 51.132.0.0/16 51.140.0.0/14 51.144.0.0/15 52.136.0.0/13 52.148.0.0/14 52.152.0.0/13 52.160.0.0/11 52.224.0.0/11 57.150.0.0/15 57.160.0.0/12 64.236.0.0/16 65.52.0.0/14 68.220.0.0/15 72.144.0.0/14 74.144.0.0/12 74.176.0.0/14 74.240.0.0/14 74.248.0.0/15 102.37.0.0/17 102.133.128.0/17 104.40.0.0/13 104.208.0.0/13 128.24.0.0/16 130.33.0.0/16 130.131.0.0/16 130.213.0.0/16 135.116.0.0/16 135.119.0.0/16 135.224.0.0/15 135.232.0.0/14 135.236.0.0/15 137.116.0.0/16 158.158.0.0/16 168.62.0.0/15 172.128.0.0/10 172.192.0.0/12 172.208.0.0/13 191.232.0.0/13 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 87.236.32.0/24 95.175.141.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24';
+/* not sent: Minecraft (players' and communities' own servers). Peer-to-peer games
+   (the fighting games, Rockstar Games) are: in a match the other players' consoles
+   are home addresses - outside the data-centre networks above, so never sent -
+   and what is left are the game's own servers: its login and matchmaking servers. */
+var NOT_SHARED_GAMES = [ 'minecraft' ];
 var SHARE_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSfS_Y-UVb1mTGAK3Gpme3-W1SPbgNqtq7cOawbBT69QMiEoUw/viewform';
 var SHARE_MAX = 40000;          /* characters - what one answer in the form holds comfortably */
 
@@ -2485,14 +3167,39 @@ function inServerNetwork(ip) {
 	return serverNets.some(function(n) { return a >= n[0] && a < n[0] + n[1]; });
 }
 
-/* a game whose servers can be shared: a listed client-server game (not "Any game",
-   Custom or a peer-to-peer one) */
+/* a game whose servers can be shared: a listed game (not "Any game", Custom or
+   Minecraft) - for a peer-to-peer one that means its own servers, the players are
+   outside SERVER_NETWORKS */
 function shareableGame(id) {
 	if (NOT_SHARED_GAMES.indexOf(id) >= 0) return null;
 	for (var i = 0; i < PRESETS.length; i++)
 		if (PRESETS[i].id === id)
-			return (PRESETS[i].group === 'pc' || PRESETS[i].group === 'mobile') ? PRESETS[i] : null;
+			return (PRESETS[i].group === 'pc' || PRESETS[i].group === 'mobile' || PRESETS[i].group === 'fighting') ? PRESETS[i] : null;
 	return null;
+}
+
+/* does a zone watch every server port (1024-65535) - for its devices as a whole, or
+   for a device type of its own (remote_port_<type> / port_<type>)? Then other
+   programs' servers show up among its finds too (voice chat, launchers), so they
+   are never sent as the game's - the router exports them as <game>_allports
+   (zone_all_ports there). No server ports at all: the same. */
+function coversAllPorts(ranges) {
+	var at = 1024, moved = true;
+	while (moved && at <= 65535) {
+		moved = false;
+		ranges.forEach(function(r) { if (r[0] <= at && r[1] >= at) { at = r[1] + 1; moved = true; } });
+	}
+	return at > 65535;
+}
+function zoneAllPorts(z) {
+	var main = portRanges(z.remote_port).concat(portRanges(z.port)), types = {};
+	if (!main.length || coversAllPorts(main))
+		return true;
+	Object.keys(z).forEach(function(k) {
+		var m = /^(remote_port|port)_([a-z0-9]+)$/.exec(k);
+		if (m) types[m[2]] = (types[m[2]] || []).concat(portRanges(z[k]));
+	});
+	return Object.keys(types).some(function(t) { return types[t].length && coversAllPorts(types[t]); });
 }
 
 /* the part of an export that may be shared: the games' own names (not the zones'
@@ -2509,7 +3216,7 @@ function shareServers(text) {
 			return;
 		if (t[0] === 'game') {
 			var p = shareableGame(t[1]);
-			cur = p ? (byId[p.id] || (byId[p.id] = { id: p.id, label: String(p.label), seen: {}, rows: [] })) : false;
+			cur = p ? (byId[p.id] || (byId[p.id] = { id: p.id, label: String(p.en || p.label), seen: {}, rows: [] })) : false;   /* (English: it goes to the shared list) */
 			if (cur && games.indexOf(cur) < 0) games.push(cur);
 			return;
 		}
@@ -2554,7 +3261,7 @@ function shareServers(text) {
 		'# sent with Send to LobbyFence' + (ver ? ' - ' + ver : '') + ' - game servers in data-centre networks only' ];
 	games.forEach(function(g) { out.push('game ' + g.id + ' ' + g.label); out = out.concat(g.rows); });
 	return { text: out.join('\n') + '\n', n: n, left: left, known: known, more: more,
-		games: games.map(function(g) { return { label: g.label, n: g.rows.length }; }) };
+		games: games.map(function(g) { return { id: g.id, label: g.label, n: g.rows.length }; }) };
 }
 
 /* ------------------------------------------------------------- view */
@@ -2573,12 +3280,113 @@ function shareServers(text) {
 	document.head.appendChild(s);
 })();
 
+/* The page's language (lf-i18n.js, shared with the other firmwares). On
+ * OpenWrt the file is fetched here (anew each time - it says which languages
+ * there are); elsewhere the router's page has it already. */
+function i18nReady() {
+	if (window.LFI18N)
+		return window.LFI18N.load();
+	var res = window.L && L.env && L.env.resource, src;
+	if (!res || typeof window.fetch !== 'function')
+		return Promise.resolve();
+	src = String(res).replace(/\/resources\/?$/, '') + '/lobbyfence/lf-i18n.js';
+	return window.fetch(src, { credentials: 'same-origin', cache: 'no-cache' }).then(function(r) {
+		if (!r.ok)
+			throw new Error('HTTP ' + r.status);
+		return r.text();
+	}).then(function(code) {
+		if (!window.LFI18N) {
+			window.LF_I18N_SRC = src;
+			(new Function(code))();
+		}
+		return window.LFI18N && window.LFI18N.load();
+	}).catch(function(err) {
+		noteError('i18n', 'lf-i18n.js: ' + (err && err.message || err));
+	});
+}
+
+/* The router's own messages about the geolocation service (written in
+ * English by /usr/sbin/lobbyfence), in the page's language where known */
+function routerText(msg) {
+	var s = String(msg == null ? '' : msg), m;
+	var fixed = {
+		'request failed (network error or rate limited)': _('request failed (network error or rate limited)'),
+		'could not make the request: awk stopped (the debug report shows why)': _('could not make the request: awk stopped (the debug report shows why)'),
+		'no answer - check the router\'s internet connection and DNS, or the service is rate limiting':
+			_('no answer - check the router\'s internet connection and DNS, or the service is rate limiting'),
+		'unexpected answer from the service': _('unexpected answer from the service')
+	};
+	if (Object.prototype.hasOwnProperty.call(fixed, s))
+		return fixed[s];
+	if ((m = /^unexpected response from (.+)$/.exec(s)))
+		return _('unexpected response from %s').format(m[1]);
+	if ((m = /^the service answered but could not locate (.+)$/.exec(s)))
+		return _('the service answered but could not locate %s').format(m[1]);
+	if ((m = /^rate limit reached \((\d+) lookups per minute, or the service asked to wait\) - try again in a minute$/.exec(s)))
+		return nfmt(_('rate limit reached (%d lookups per minute, or the service asked to wait) - try again in a minute'), +m[1]);
+	return s;
+}
+
+/* the router's answers to remove-servers (one per run) in the page's language:
+ * "removed 5 chosen server(s) of cod - 2 of them were learned by zones set to
+ * it; ..." - an answer of another kind as the router wrote it */
+function removedText(all) {
+	var n = 0, learned = 0, chosen = false, other = null, t;
+	(all || []).forEach(function(r) {
+		var s = String(r && r.stdout || '').trim(), m;
+		if ((m = /^removed (\d+) (chosen )?server\(s\) of .*?(?: - (\d+) (?:of them )?were learned by zones set to it;.*)?$/.exec(s))) {
+			n += +m[1];
+			chosen = chosen || !!m[2];
+			learned += +(m[3] || 0);
+		}
+		else if (s)
+			other = s;
+	});
+	if (other != null)
+		return other;
+	t = nfmt(chosen ? _('Removed %d chosen server(s).') : _('Removed %d server(s).'), n);
+	if (learned && chosen)
+		t += ' ' + nfmt(_('%d of them were learned by zones set to this game - if they show up again, they are learned again.'), learned);
+	else if (learned)
+		t += ' ' + nfmt(_('%d were learned by zones set to this game - they are learned again while you play.'), learned);
+	return t;
+}
+
+/* a sentence with a live part in it (a number that counts down, a link), where
+ * its %s is - the part's place differs between languages */
+function fillIn(text, node) {
+	var i = String(text).indexOf('%s');
+	return i < 0 ? [ text, ' ', node ] : [ text.slice(0, i), node, text.slice(i + 2) ];
+}
+
+/* LuCI draws its menu and this page's tabs (Map, Zones) itself, with LuCI's
+ * own translations - not LobbyFence's: where LobbyFence has the page's language
+ * those two say what its pages say (Korean LuCI calls the tab 영역, its word for
+ * firewall zones; LobbyFence's pages say 존); else LuCI's stay */
+function luciTabs() {
+	if (window.LF_PLATFORM || !document.querySelectorAll)
+		return;
+	var names = { map: _('Map'), zones: _('Zones') }, en = { map: 'Map', zones: 'Zones' };
+	Array.prototype.forEach.call(document.querySelectorAll('a[href*="/admin/services/lobbyfence/"]'), function(a) {
+		var m = /\/admin\/services\/lobbyfence\/(map|zones)\/?$/.exec(a.getAttribute('href') || ''), text = (a.textContent || '').trim();
+		if (m && text !== names[m[1]] && (names[m[1]] !== en[m[1]] || text === en[m[1]]))
+			a.textContent = names[m[1]];
+	});
+}
+
+/* the tables with names and notes in them, in the page's language */
+function staticTables() {
+	themeTable();
+	presetTable();
+}
+
 return view.extend({
 	load: function() {
 		var self = this;
 		return Promise.all([
 			uci.load('lobbyfence'),
-			L.resolveDefault(uci.changes(), {})
+			L.resolveDefault(uci.changes(), {}),
+			i18nReady().then(staticTables)
 		]).then(function(r) {
 			/* changes saved earlier (e.g. before switching tabs) but not applied yet */
 			self.pendingApply = !!(r[1] && r[1].lobbyfence && r[1].lobbyfence.length);
@@ -2589,6 +3397,8 @@ return view.extend({
 		var self = this;
 
 		injectCss();
+		luciTabs();
+		window.setTimeout(luciTabs, 1500);
 
 		this.circles = {};
 		this.polygons = {};
@@ -2604,6 +3414,7 @@ return view.extend({
 		this.filter = '';
 		this.status = null;
 		this.running = false;
+		this.statusKnown = false;   /* (the router's first answer is in) */
 		this.apiResult = null;
 		this.full = false;
 		this.globe = !!store('globe');
@@ -2616,7 +3427,9 @@ return view.extend({
 		this.passFn = function(lngLat, zoom) { return { center: lngLat, zoom: zoom }; };
 		this.borderless = !!vo.borderless;            /* map fills the browser window, no frame */
 		this.panelHidden = !!store('nopanel');
-		this.themeName = THEMES[store('theme')] ? store('theme') : DEFAULT_THEME;
+		/* (Tactical, replaced by Cyberpunk in 1.5.0: whoever had it gets the new one) */
+		var savedTheme = store('theme') === 'tactical' ? 'cyberpunk' : store('theme');
+		this.themeName = THEMES[savedTheme] ? savedTheme : DEFAULT_THEME;
 
 		uci.sections('lobbyfence', 'zone').forEach(function(z) {
 			self.circles[z['.name']] = parseCircles(z.circle);
@@ -2868,8 +3681,8 @@ return view.extend({
 	styleFor: function() {
 		var t = this.theme();
 		if (t.satellite)
-			return addStateLayers(addExtraLabels(satelliteStyle(this.baseStyle)), t, this.states, this.labels);
-		return this.baseStyle ? addStateLayers(addExtraLabels(themedStyle(this.baseStyle, t)), t, this.states, this.labels) : rasterStyle(t);
+			return addStateLayers(addExtraLabels(localizeLabels(satelliteStyle(this.baseStyle))), t, this.states, this.labels);
+		return this.baseStyle ? addStateLayers(addExtraLabels(localizeLabels(themedStyle(this.baseStyle, t))), t, this.states, this.labels) : rasterStyle(t);
 	},
 
 	applyTheme: function(name, initial) {
@@ -2889,7 +3702,7 @@ return view.extend({
 		if (this.fxNode && this.fxNode.getAttribute('data-fx') !== (t.fx || '')) {
 			this.fxNode.setAttribute('data-fx', t.fx || '');
 			this.fxNode.innerHTML = '';
-			themeFx(t.fx).forEach(function(n) { self.fxNode.appendChild(n); });
+			themeFx(t.fx, this).forEach(function(n) { self.fxNode.appendChild(n); });
 
 
 		}
@@ -3222,7 +4035,7 @@ return view.extend({
 			else if (self.selected && !(self.finishedAt && Date.now() - self.finishedAt < 600) &&
 			         !(ev.originalEvent && ev.originalEvent.target && ev.originalEvent.target.closest && ev.originalEvent.target.closest('.maplibregl-marker')) &&
 			         !(self.map.queryRenderedFeatures && ev.point &&
-			         self.map.queryRenderedFeatures(ev.point, { layers: [ 'lf-circle-fill', 'lf-servers' ] }).length)) {
+			         self.map.queryRenderedFeatures(ev.point, { layers: [ 'lf-circle-fill' ].concat(SERVER_DOTS) }).length)) {
 				self.select(null);
 			}
 		});
@@ -3266,11 +4079,15 @@ return view.extend({
 	bindLayerEvents: function() {
 		var self = this;
 
-		this.map.on('click', 'lf-servers', function(ev) {
-			if (self.drawMode || !ev.features || !ev.features.length)
-				return;
-			var f = ev.features[0];
-			self.openPopup(f.geometry.coordinates, String(f.properties.ips).split(' '), f.properties.cc);
+		SERVER_DOTS.forEach(function(id) {
+			self.map.on('click', id, function(ev) {
+				if (self.drawMode || !ev.features || !ev.features.length)
+					return;
+				var f = ev.features[0], ips = f.properties.spot ? self.serversAt(f.properties.spot) : [];
+				self.openPopup(f.geometry.coordinates, ips.length ? ips : String(f.properties.ips).split(' '), f.properties.cc);
+			});
+			self.map.on('mouseenter', id, function() { if (!self.drawMode) self.map.getCanvas().style.cursor = 'pointer'; });
+			self.map.on('mouseleave', id, function() { self.map.getCanvas().style.cursor = self.drawMode ? 'crosshair' : ''; });
 		});
 		this.map.on('mousedown', 'lf-circle-fill', function(ev) { self.startShapeDrag(ev); });
 		this.map.on('click', 'lf-home', function(ev) {
@@ -3286,8 +4103,6 @@ return view.extend({
 		});
 		this.map.on('mouseenter', 'lf-circle-fill', function() { if (!self.drawMode) self.map.getCanvas().style.cursor = 'move'; });
 		this.map.on('mouseleave', 'lf-circle-fill', function() { self.map.getCanvas().style.cursor = self.drawMode ? 'crosshair' : ''; });
-		this.map.on('mouseenter', 'lf-servers', function() { if (!self.drawMode) self.map.getCanvas().style.cursor = 'pointer'; });
-		this.map.on('mouseleave', 'lf-servers', function() { self.map.getCanvas().style.cursor = self.drawMode ? 'crosshair' : ''; });
 	},
 
 	addLayers: function() {
@@ -3318,16 +4133,36 @@ return view.extend({
 				filter: [ '==', [ 'geometry-type' ], 'Point' ],
 				paint: { 'circle-radius': [ 'case', [ '==', [ 'get', 'first' ], 1 ], this.coarse() ? 11 : 7, this.coarse() ? 6 : 4 ],
 					'circle-color': o.circle, 'circle-stroke-color': t.dark ? '#000000' : '#ffffff', 'circle-stroke-width': [ 'case', [ '==', [ 'get', 'first' ], 1 ], 2.5, 1 ] } });
-		if (!map.getLayer('lf-servers'))
-			map.addLayer({ id: 'lf-servers', type: 'circle', source: 'lf-servers',
+		/* the dots: bigger where there are more servers (with their number on them),
+		   side by side where kinds meet at one place (SERVER_DOTS) */
+		SERVER_DOTS.forEach(function(id, slot) {
+			if (map.getLayer(id))
+				return;
+			map.addLayer({ id: id, type: 'circle', source: 'lf-servers', filter: [ '==', [ 'get', 'slot' ], slot ],
 				paint: {
-					'circle-radius': [ 'min', 14, [ '+', 4, [ '*', 2, [ 'sqrt', [ 'get', 'count' ] ] ] ] ],
+					'circle-radius': [ 'case', [ '>', [ 'get', 'count' ], 1 ], [ 'min', 15, [ '+', 7, [ '*', 1.6, [ 'sqrt', [ 'get', 'count' ] ] ] ] ], 6 ],
 					'circle-color': [ 'match', [ 'get', 'state' ], 'in', o.allowed, o.blocked ],
 					'circle-opacity': [ 'coalesce', [ 'get', 'fade' ], 0.9 ],
+					'circle-translate': SLOT_SHIFT[slot],
 					/* a thick ring marks servers you allowed or blocked yourself */
 					'circle-stroke-color': [ 'case', [ '==', [ 'get', 'manual' ], '' ], t.dark ? '#000000' : '#ffffff', t.ui.accent ],
 					'circle-stroke-width': [ 'case', [ '==', [ 'get', 'manual' ], '' ], 1, 3 ]
 				} });
+		});
+		/* how many servers a dot stands for, on the dot (2 or more) - in the map's own
+		   bold type (a map without its type - the plain fallback map - shows none) */
+		var st = map.getStyle && map.getStyle(), font = null;
+		((st && st.layers) || []).forEach(function(l) {
+			var f = l.type === 'symbol' && l.layout && l.layout['text-font'];
+			if (Array.isArray(f) && (!font || (/bold/i.test(f.join(' ')) && !/bold/i.test(font.join(' ')))))
+				font = f;
+		});
+		if (font && st.glyphs && !map.getLayer('lf-servers-n'))
+			map.addLayer({ id: 'lf-servers-n', type: 'symbol', source: 'lf-servers', filter: [ '>', [ 'get', 'count' ], 1 ],
+				layout: { 'text-field': [ 'to-string', [ 'get', 'count' ] ], 'text-font': font, 'text-size': 11,
+					'text-offset': [ 'match', [ 'get', 'slot' ], 1, [ 'literal', [ -0.91, 0 ] ], 2, [ 'literal', [ 0.91, 0 ] ], 3, [ 'literal', [ 0, -1.36 ] ], [ 'literal', [ 0, 0 ] ] ],
+					'text-allow-overlap': true, 'text-ignore-placement': true },
+				paint: { 'text-color': [ 'match', [ 'get', 'state' ], 'in', inkOn(o.allowed), inkOn(o.blocked) ], 'text-opacity': [ 'coalesce', [ 'get', 'fade' ], 0.9 ] } });
 	},
 
 	/* ----------------------------------------------------- camera */
@@ -3800,7 +4635,7 @@ return view.extend({
 		var zones = uci.sections('lobbyfence', 'zone'), sel = this.zoneSelect;
 		sel.innerHTML = '';
 		zones.forEach(function(z) {
-			sel.appendChild(E('option', { 'value': z['.name'] }, z.label || z['.name']));
+			sel.appendChild(E('option', { 'value': z['.name'] }, zoneShown(z, z['.name'])));
 		});
 		sel.style.display = zones.length ? '' : 'none';
 		this.addButton.disabled = !zones.length;
@@ -3893,6 +4728,7 @@ return view.extend({
 			var inst = (r[1] && r[1].lobbyfence && r[1].lobbyfence.instances) || {}, z;
 			self.status = r[0];
 			self.running = Object.keys(inst).some(function(k) { return inst[k].running; });
+			self.statusKnown = true;
 			z = self.zoneStatus();
 			if (z && z.allow && z.block && zone === self.zone)
 				self.rules = { allow: z.allow, block: z.block };
@@ -3961,7 +4797,8 @@ return view.extend({
 						_('Only the device you pick is filtered. Everything else on your network works as normal.'),
 						_('Every server your game uses shows up on the map: green = allowed, red = blocked.'),
 						_('Click any server to always allow it or always block it.'),
-						_('Comes with ready-made settings for popular games, or set up your own.')
+						_('Comes with ready-made settings for popular games, or set up your own.'),
+						_('Works with a VPN on the router: it checks the game\'s traffic before it goes into the tunnel.')
 					])
 				]),
 				E('div', {}, [
@@ -3972,7 +4809,7 @@ return view.extend({
 						_('If your area has few servers, finding a match can take longer or fail.'),
 						_('It can\'t make the game\'s matchmaking choose you differently (skill, lobbies).'),
 						_('Server locations come from a free database and are sometimes wrong - you can fix them by hand.'),
-						_('It can\'t see your game through a VPN, so it won\'t filter while one is on.')
+						_('It can\'t see your game through a VPN app on the game device itself, so it won\'t filter while that app tunnels the game.')
 					])
 				])
 			]),
@@ -4061,17 +4898,16 @@ return view.extend({
 			return;
 		}
 		if (this.drawMode === 'polygon') {
-			var k = this.draft.length, few = this.coarse()
-				? _('Tap the map to place the corners of your region (%d so far). Two fingers move the map.')
-				: _('Click the map to place the corners of your region (%d so far).');
-			var enough = this.coarse()
-				? _('%d corners - tap the first (big) corner or Finish polygon to close it. Undo corner takes the last one back.')
-				: _('%d corners - click the first corner, double-click or press Enter to finish. Backspace takes the last corner back, Esc cancels.');
+			var k = this.draft.length, tap = this.coarse();
+			var few = function(x) { return tap ? nfmt(_('Tap the map to place the corners of your region (%d so far). Two fingers move the map.'), x)
+				: nfmt(_('Click the map to place the corners of your region (%d so far).'), x); };
+			var enough = function(x) { return tap ? nfmt(_('%d corners - tap the first (big) corner or Finish polygon to close it. Undo corner takes the last one back.'), x)
+				: nfmt(_('%d corners - click the first corner, double-click or press Enter to finish. Backspace takes the last corner back, Esc cancels.'), x); };
 			/* room for the longer of the two texts from the start: the map must not move between taps */
-			n.appendChild(E('strong', {}, (few.length > enough.length ? few : enough).format(99)));
+			n.appendChild(E('strong', {}, few(99).length > enough(99).length ? few(99) : enough(99)));
 			this.holdNoticeHeight();
 			n.innerHTML = '';
-			n.appendChild(E('strong', {}, (k < 3 ? few : enough).format(k)));
+			n.appendChild(E('strong', {}, (k < 3 ? few : enough)(k)));
 			this.holdNoticeHeight();
 			return;
 		}
@@ -4175,7 +5011,7 @@ return view.extend({
 		sel.innerHTML = '';
 		sel.appendChild(E('option', { 'value': '' }, _('All countries')));
 		Object.keys(counts).sort().forEach(function(cc) {
-			sel.appendChild(E('option', { 'value': cc }, flag(cc) + ' ' + cc + ' (' + counts[cc] + ')'));
+			sel.appendChild(E('option', { 'value': cc }, flag(cc) + ' ' + cc + ' (' + fmtNum(counts[cc]) + ')'));
 		});
 		sel.value = cur;
 	},
@@ -4184,7 +5020,7 @@ return view.extend({
 		var self = this, zone = this.zone;
 		if (!zone) return;
 		ui.showModal(_('Clear learned servers'), [
-			E('p', {}, _('Forget all %d servers this zone has learned? They are learned again the next time the game uses them. In strict mode a forgotten server is blocked until it has been located again (usually within a minute).').format(this.servers.length)),
+			E('p', {}, nfmt(_('Forget all %d servers this zone has learned? They are learned again the next time the game uses them. In strict mode a forgotten server is blocked until it has been located again (usually within a minute).'), this.servers.length)),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
 				E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function() {
@@ -4273,20 +5109,27 @@ return view.extend({
 		this.visibleServers().forEach(function(s) {
 			if (s.lat == null)
 				return;
-			var state = self.effective(s), manual = self.ruleFor(s.ip);
-			var key = s.lat.toFixed(2) + ',' + s.lon.toFixed(2) + ',' + state + ',' + manual;
-			var g = (groups[key] = groups[key] || { lat: s.lat, lon: s.lon, cc: s.cc, state: state, manual: manual, ips: [], age: Infinity });
+			var state = self.effective(s), manual = self.ruleFor(s.ip), spot = spotKey(s.lat, s.lon);
+			var key = spot + ',' + state + ',' + manual;
+			var g = (groups[key] = groups[key] || { lat: s.lat, lon: s.lon, cc: s.cc, state: state, manual: manual, spot: spot, ips: [], age: Infinity });
 			g.ips.push(s.ip);
 			if (act && s.ip in act) g.age = Math.min(g.age, act[s.ip]);
 		});
 		this.endClassify();
+		/* where kinds meet at one place: each its own slot (allowed first), side by side */
+		var bySpot = {};
+		Object.keys(groups).sort(function(a, b) { return (groups[a].state === 'in' ? 0 : 1) - (groups[b].state === 'in' ? 0 : 1) || (a < b ? -1 : 1); })
+			.forEach(function(k) { (bySpot[groups[k].spot] = bySpot[groups[k].spot] || []).push(k); });
+		Object.keys(bySpot).forEach(function(sp) {
+			bySpot[sp].forEach(function(k, i) { groups[k].slot = bySpot[sp].length > 1 ? Math.min(3, i + 1) : 0; });
+		});
 		return Object.keys(groups).map(function(k) {
 			var g = groups[k];
 			return {
 				type: 'Feature',
 				geometry: { type: 'Point', coordinates: [ g.lon, g.lat ] },
 				/* dots fade as the server goes quiet (Active now) */
-				properties: { state: g.state, manual: g.manual, cc: g.cc, count: g.ips.length, ips: g.ips.join(' '),
+				properties: { state: g.state, manual: g.manual, cc: g.cc, count: g.ips.length, ips: g.ips.join(' '), spot: g.spot, slot: g.slot,
 					fade: isFinite(g.age) ? Math.max(0.3, 0.95 - 0.65 * Math.min(1, g.age / win)) : 0.9 }
 			};
 		});
@@ -4295,51 +5138,145 @@ return view.extend({
 	drawServers: function() {
 		if (!this.map || !this.styleReady || !this.map.getSource('lf-servers'))
 			return;
-		this.map.getSource('lf-servers').setData({ type: 'FeatureCollection', features: this.serverFeatures() });
+		var feats = this.serverFeatures();
+		this.map.getSource('lf-servers').setData({ type: 'FeatureCollection', features: feats });
+		this.pulseNew(feats);
 	},
 
-	/* popup for one map dot: the servers there and allow / block buttons */
-	popupNode: function(ips, cc) {
-		var self = this, mode = this.zoneMode(), rules = ips.map(function(ip) { return self.ruleFor(ip); });
-		var anyRule = rules.some(function(r) { return r; });
-		var state = this.effective({ ip: ips[0], lat: this.popupAt ? this.popupAt[1] : null, lon: this.popupAt ? this.popupAt[0] : null, cc: cc || '' });
-		var verdict = state === 'in' ? _('allowed') : (mode === 'monitor' ? _('would be blocked') : _('blocked'));
-		var one = ips.length === 1, rule = rules[0];
+	/* a server that appears on the map (a new one learned, or one coming into use
+	   under Active now) announces itself: its dot pulses three times in 3 s, a
+	   ring rippling out of it in the dot's colour each time. Not for what is there when the map opens or the zone, time
+	   range or country changes, nor for a crowd turning up at once (a dozen and
+	   more: just the dots), nor for people who ask for less motion. */
+	pulseNew: function(feats) {
+		var self = this, ml = this.ml, t = this.theme().overlay, now = {}, fresh = [],
+			ctx = [ this.zone, this.range || 'active', this.ccFilter || '' ].join('|'),
+			still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		feats.forEach(function(f) {
+			String(f.properties.ips).split(' ').forEach(function(ip) { now[ip] = f; });
+		});
+		if (this.pulseCtx === ctx && this.pulseSeen)
+			Object.keys(now).forEach(function(ip) {
+				if (!self.pulseSeen[ip] && fresh.indexOf(now[ip]) < 0) fresh.push(now[ip]);
+			});
+		this.pulseCtx = ctx;
+		this.pulseSeen = now;
+		if (!ml || !ml.Marker || still || !fresh.length || fresh.length > 12)
+			return;
+		fresh.forEach(function(f) {
+			var col = f.properties.state === 'in' ? t.allowed : t.blocked, el = E('div', { 'class': 'lf-pulse', 'style': '--lf-pulse:' + col }, [ E('i'), E('i'), E('i') ]),
+				m = new ml.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(self.map);
+			window.setTimeout(function() { m.remove(); }, 3200);   /* (the third ring is through at 3 s) */
+		});
+	},
 
-		function act(action, label, primary) {
-			return E('button', {
-				'class': 'lf-btn lf-sm' + (primary ? ' lf-primary' : ''),
-				'click': ui.createHandlerFn(self, 'setRule', action, ips)
-			}, label);
+	/* every server shown at a spot (spotKey) - the dots of one place lie on top of
+	   each other when their state or your rules differ, so a click lists them all */
+	serversAt: function(spot) {
+		return this.visibleServers().filter(function(s) { return s.lat != null && spotKey(s.lat, s.lon) === spot; })
+			.map(function(s) { return s.ip; });
+	},
+
+	/* the rule of yours that decides a server (allow first, like ruleFor) and its entry:
+	   the server's own address, or a range it is in ("45.10.0.0/16") */
+	ruleMatch: function(ip) {
+		var r = this.rules || {}, m = null;
+		[ 'allow', 'block' ].some(function(rule) {
+			return (r[rule] || []).some(function(e) { return cidrMatch(e, ip) && (m = { rule: rule, entry: e }); });
+		});
+		return m;
+	},
+
+	/* popup for one map dot: the servers there - one alone with its allow / block; several
+	   each with their own, and the same for all of them at once */
+	popupNode: function(ips, cc) {
+		var self = this, mode = this.zoneMode(), t = this.theme().overlay, at = this.popupAt, byIp = {};
+		this.servers.forEach(function(s) { byIp[s.ip] = s; });
+		var rows = ips.slice().sort(ipOrder).map(function(ip) {
+			var s = byIp[ip] || { ip: ip, lat: at ? at[1] : null, lon: at ? at[0] : null, cc: cc || '' };
+			var m = self.ruleMatch(ip);
+			/* (a range of yours - "45.10.0.0/16" - is not this server's to remove: Manage lists…) */
+			return { ip: ip, state: self.effective(s), m: m, range: !!(m && m.entry !== ip) };
+		});
+		var one = rows.length === 1, r0 = rows[0];
+		var nIn = rows.filter(function(r) { return r.state === 'in'; }).length;
+		var blockedWord = mode === 'monitor' ? _('would be blocked') : _('blocked');
+		this.popupList = null;
+
+		function act(action, label, list, opts) {
+			opts = opts || {};
+			var a = { 'class': 'lf-btn ' + (opts.xs ? 'lf-xs' : 'lf-sm') + (opts.primary ? ' lf-primary' : ''),
+				'click': ui.createHandlerFn(self, 'setRule', action, list) };
+			if (opts.title) a.title = opts.title;
+			return E('button', a, label);
+		}
+		function badge(r) {
+			if (!r.m) return '';
+			return E('span', { 'class': 'lf-badge' }, (r.m.rule === 'allow' ? _('allowed by you') : _('blocked by you')) +
+				(r.range ? ' (' + r.m.entry + ')' : ''));
+		}
+		var home = (function() {
+			var hk = self.home() && at ? distanceKm(self.home().lat, self.home().lon, at[1], at[0]) : null;
+			return hk !== null ? E('div', { 'class': 'lf-muted lf-sm' }, _('%s km from home').format(fmtNum(Math.round(hk)))) : '';
+		})();
+		var forget = E('button', {
+			'class': 'lf-btn lf-sm', 'title': _('Remove from the learned servers (it is learned again when used)'),
+			'click': ui.createHandlerFn(self, 'forget', ips)
+		}, _('Forget'));
+
+		if (one) {
+			var rule = r0.m && r0.m.rule, actions;
+			if (rule === 'allow' && r0.range)
+				actions = [];
+			else if (rule === 'allow')
+				actions = [ act('block', _('Block instead'), ips), act('unlist', _('Remove rule'), ips) ];
+			else if (rule === 'block')
+				actions = [ act('allow', _('Allow instead'), ips) ].concat(r0.range ? [] : [ act('unlist', _('Remove rule'), ips) ]);
+			else
+				actions = [ act('allow', _('Always allow'), ips, { primary: r0.state !== 'in' }), act('block', _('Always block'), ips, { primary: r0.state === 'in' }) ];
+			return E('div', {}, [
+				E('strong', {}, '1 ' + (r0.state === 'in' ? _('allowed') : blockedWord)),
+				cc ? ' · ' + flag(cc) + ' ' + cc : '',
+				home,
+				E('div', { 'class': 'lf-pop-ips lf-ip' }, E('div', {}, [ r0.ip, badge(r0) ])),
+				rule ? E('div', { 'class': 'lf-pop-rule lf-sm' }, r0.range
+					? (rule === 'allow' ? _('You always allow %s, which this server is in - change that under Manage lists….')
+						: _('You always block %s, which this server is in - change that under Manage lists….')).format(r0.m.entry)
+					: (rule === 'allow' ? _('You always allow this server, wherever it is.') : _('You always block this server, wherever it is.'))) : '',
+				E('div', { 'class': 'lf-pop-actions' }, actions.concat([ forget ]))
+			]);
 		}
 
-		var actions;
-		if (one && rule === 'allow')
-			actions = [ act('block', _('Block instead')), act('unlist', _('Remove rule')) ];
-		else if (one && rule === 'block')
-			actions = [ act('allow', _('Allow instead')), act('unlist', _('Remove rule')) ];
-		else if (one)
-			actions = [ act('allow', _('Always allow'), state !== 'in'), act('block', _('Always block'), state === 'in') ];
-		else
-			actions = [ act('allow', _('Allow all %d').format(ips.length)), act('block', _('Block all %d').format(ips.length)) ]
-				.concat(anyRule ? [ act('unlist', _('Remove rules')) ] : []);
-
+		var list = this.popupList = E('div', { 'class': 'lf-pop-list' }, rows.map(function(r) {
+			var btns;
+			if (!r.m)
+				btns = [ act('allow', _('Allow'), [ r.ip ], { xs: true, title: _('Always allow %s').format(r.ip) }),
+					act('block', _('Block'), [ r.ip ], { xs: true, title: _('Always block %s').format(r.ip) }) ];
+			else if (r.m.rule === 'allow')
+				btns = r.range ? [] : [ act('block', _('Block'), [ r.ip ], { xs: true, title: _('Always block %s').format(r.ip) }),
+					act('unlist', _('Remove rule'), [ r.ip ], { xs: true }) ];
+			else
+				btns = [ act('allow', _('Allow'), [ r.ip ], { xs: true, title: _('Always allow %s').format(r.ip) }) ]
+					.concat(r.range ? [] : [ act('unlist', _('Remove rule'), [ r.ip ], { xs: true }) ]);
+			return E('div', { 'class': 'lf-pop-row', 'data-ip': r.ip }, [
+				dot(r.state === 'in' ? t.allowed : t.blocked),
+				E('div', { 'class': 'lf-pop-ip' }, [ E('span', { 'class': 'lf-ip' }, r.ip), badge(r) ]),
+				E('div', { 'class': 'lf-pop-rowbtns' }, btns)
+			]);
+		}));
+		var exact = rows.some(function(r) { return r.m && !r.range; });
 		return E('div', {}, [
-			E('strong', {}, ips.length + ' ' + verdict),
+			E('strong', {}, nIn === rows.length || !nIn ? fmtNum(rows.length) + ' ' + (nIn ? _('allowed') : blockedWord)
+				: nfmt(mode === 'monitor' ? _('%d servers: %d allowed, %d would be blocked') : _('%d servers: %d allowed, %d blocked'),
+					rows.length, nIn, rows.length - nIn)),
 			cc ? ' · ' + flag(cc) + ' ' + cc : '',
-			(function() {
-				var hk = self.home() && self.popupAt ? distanceKm(self.home().lat, self.home().lon, self.popupAt[1], self.popupAt[0]) : null;
-				return hk !== null ? E('div', { 'class': 'lf-muted lf-sm' }, _('%s km from home').format(fmtNum(Math.round(hk)))) : '';
-			})(),
-			E('div', { 'class': 'lf-pop-ips lf-ip' }, ips.slice(0, 8).map(function(ip, i) {
-				return E('div', {}, [ ip, rules[i] ? E('span', { 'class': 'lf-badge' }, rules[i] === 'allow' ? _('allowed by you') : _('blocked by you')) : '' ]);
-			}).concat(ips.length > 8 ? [ E('div', { 'class': 'lf-muted' }, '… +' + (ips.length - 8)) ] : [])),
-			one && rule ? E('div', { 'class': 'lf-pop-rule lf-sm' }, rule === 'allow'
-				? _('You always allow this server, wherever it is.') : _('You always block this server, wherever it is.')) : '',
-			E('div', { 'class': 'lf-pop-actions' }, actions.concat([ E('button', {
-				'class': 'lf-btn lf-sm', 'title': _('Remove from the learned servers (it is learned again when used)'),
-				'click': ui.createHandlerFn(self, 'forget', ips)
-			}, _('Forget')) ]))
+			home,
+			E('div', { 'class': 'lf-pop-hint lf-sm' }, _('Each server on its own, or all of them below.')),
+			list,
+			E('div', { 'class': 'lf-pop-actions' }, [
+				act('allow', nfmt(_('Allow all %d'), rows.length), ips),
+				act('block', nfmt(_('Block all %d'), rows.length), ips)
+			].concat(exact ? [ act('unlist', _('Remove rules'), ips) ] : []).concat([ forget ]))
 		]);
 	},
 
@@ -4351,14 +5288,40 @@ return view.extend({
 		this.popupAt = coords;
 		this.popupIps = ips;
 		this.popupCc = cc;
-		this.popup = new this.ml.Popup({ closeButton: true, maxWidth: '280px' })
+		this.popup = new this.ml.Popup({ closeButton: true, maxWidth: ips.length > 1 ? '340px' : '280px' })
 			.setLngLat(coords)
 			.setDOMContent(this.popupNode(ips, cc))
 			.addTo(this.map);
 	},
 
-	/* allow / block / unlist via the router - takes effect immediately */
+	/* the popup again after a change - its list where it was scrolled to */
+	refreshPopup: function() {
+		if (!this.popup || !this.popupIps)
+			return;
+		var top = this.popupList ? this.popupList.scrollTop : 0;
+		this.popup.setDOMContent(this.popupNode(this.popupIps, this.popupCc));
+		if (this.popupList)
+			this.popupList.scrollTop = top;
+	},
+
+	/* allow / block / unlist via the router - takes effect immediately. One after the
+	   other: each answer carries the lists as they are then, so a quick second click
+	   must not have its answer overtaken by the first one's. The same change asked
+	   for again while it is still on its way is made once: an Asus router takes a
+	   few seconds to answer, and a second (and third) click on a button that seemed
+	   to do nothing sent the same change again each time */
 	setRule: function(action, ips) {
+		var self = this, run = function() { return self.applyRule(action, ips); },
+			key = this.zone + ' ' + action + ' ' + ips.join(' '), last = this.ruleLast, p;
+		if (last && last.key === key)
+			return last.p;
+		p = this.ruleQueue = (this.ruleQueue || Promise.resolve()).then(run, run);
+		last = this.ruleLast = { key: key, p: p };
+		p.then(function() { if (self.ruleLast === last) self.ruleLast = null; });
+		return p;
+	},
+
+	applyRule: function(action, ips) {
 		var self = this, zone = this.zone;
 		return execList('/usr/sbin/lobbyfence', [ action, zone ], ips).then(function(all) {
 			var res = all[all.length - 1] || {}, out = null;
@@ -4375,8 +5338,7 @@ return view.extend({
 			self.renderRegions();
 			self.drawServers();
 			self.renderServers();
-			if (self.popup && self.popupIps)
-				self.popup.setDOMContent(self.popupNode(self.popupIps, self.popupCc));
+			self.refreshPopup();
 		}).catch(function(err) {
 			ui.addNotification(null, E('p', {}, err.message), 'error');
 		});
@@ -4410,7 +5372,7 @@ return view.extend({
 				'class': 'lf-tab' + (self.tab === tab[0] ? ' lf-on' : ''),
 				'data-tab': tab[0],
 				'click': function(ev) { ev.preventDefault(); self.tab = tab[0]; self.renderServers(); }
-			}, [ dot(tab[2]), tab[1], E('span', { 'class': 'lf-muted' }, String(groups[tab[0]].length)) ]));
+			}, [ dot(tab[2]), tab[1], E('span', { 'class': 'lf-muted' }, fmtNum(groups[tab[0]].length)) ]));
 		});
 
 		this.listNode.innerHTML = '';
@@ -4456,7 +5418,7 @@ return view.extend({
 			var rt = self.rateSet();
 			if (act && s.ip in act)
 				parts.push(rt && rt[s.ip] >= 1 ? _('%s packets/s').format(fmtNum(Math.round(rt[s.ip])))
-					: act[s.ip] <= 1 ? _('traffic now') : _('last traffic %d s ago').format(act[s.ip]));
+					: act[s.ip] <= 1 ? _('traffic now') : nfmt(_('last traffic %d s ago'), act[s.ip]));
 			else if (s.ts)
 				parts.push(_('seen %s').format(ago(s.ts, now)));
 
@@ -4481,7 +5443,7 @@ return view.extend({
 		rows.forEach(function(r) { self.listNode.appendChild(r); });
 		if (list.length > MAX_ROWS)
 			this.listNode.appendChild(E('div', { 'class': 'lf-empty lf-sm' },
-				_('%d more - narrow it down with the search box.').format(list.length - MAX_ROWS)));
+				nfmt(_('%d more - narrow it down with the search box.'), list.length - MAX_ROWS)));
 		this.listNode.scrollTop = scroll;
 	},
 
@@ -4527,8 +5489,12 @@ return view.extend({
 		]));
 		this.renderLag();
 
+		/* (until the router's first answer: not "Not running" with a Start button for a
+		   moment while it is running - the page opens before that answer is in) */
 		if (!enabled)
 			sec.appendChild(line(t.unknown, _('LobbyFence is off')));
+		else if (!this.statusKnown)
+			sec.appendChild(line(t.unknown, E('span', { 'class': 'lf-muted' }, _('Asking the router…'))));
 		else if (this.running)
 			sec.appendChild(line(t.allowed, [ _('Running'), st && st.active ? muted(_('rules loaded'))
 				: E('span', { 'class': 'lf-warn' }, ' · ' + _('rules not loaded')) ]));
@@ -4600,7 +5566,7 @@ return view.extend({
 					: _('Device not seen on the network - is it connected? (looked up by MAC address)')), 'lf-sm'));
 			else if (devs.length)
 				sec.appendChild(line(t.allowed, (several ? _('Devices at %s') : _('Device at %s')).format(
-					(v4.length ? v4.join(', ') : devs[0]) + (devs.length > v4.length && v4.length ? ' ' + _('+ %d IPv6').format(devs.length - v4.length) : '')), 'lf-sm'));
+					(v4.length ? v4.join(', ') : devs[0]) + (devs.length > v4.length && v4.length ? ' ' + nfmt(_('+ %d IPv6'), devs.length - v4.length) : '')), 'lf-sm'));
 			if (this.running && !z.packets)
 				sec.appendChild(line(t.unknown, E('span', { 'class': 'lf-warn' }, several
 					? _('No game traffic from these devices yet. Play a match - if this stays at 0, the devices or the ports are wrong (the "Any game" preset catches everything).')
@@ -4610,6 +5576,9 @@ return view.extend({
 		if (st && st.offload && DDWRT)
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
 				_('The SFE fast path is on: a connection that is already running skips the filter after its first 128 packets. New servers are still checked. For full filtering set Setup → Basic Setup → Shortcut Forwarding Engine to CTF (or Disable).')), 'lf-sm'));
+		else if (st && st.offload && UNIFI)
+			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
+				_('The gateway\'s hardware acceleration is on: new servers are always checked, but once a match runs its packets can skip LobbyFence, so the packet counts and "active now" may stop moving.')), 'lf-sm'));
 		else if (st && st.offload && MERLIN)
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
 				_('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware: once a match runs, its packets skip LobbyFence, so the packet counts, "active now" and the lag simulator miss them. Servers are still learned and blocked. The Debug… report says why.')), 'lf-sm'));
@@ -4619,26 +5588,40 @@ return view.extend({
 				: _('Flow offloading is on: a connection that is already running is not cut when its server gets blocked. Turn it off under Network → Firewall → Routing/NAT Offloading, or install the "conntrack" package.')), 'lf-sm'));
 
 		/* geolocation API health, from the router's own bookkeeping */
-		if (geo && geo.error)
-			api = line(t.blocked, [ _('API problem: '), E('span', { 'class': 'lf-muted' }, geo.error) ]);
+		if (!this.statusKnown)
+			api = null;
+		else if (geo && geo.error)
+			api = line(t.blocked, [ _('API problem: '), E('span', { 'class': 'lf-muted' }, routerText(geo.error)) ]);
 		else if (geo && geo.last_ok)
 			api = line(t.allowed, [ _('API OK'), muted(_('last lookup %s').format(ago(geo.last_ok, self.routerNow()))) ]);
 		else
 			api = line(t.unknown, _('API not used yet'));
-		if (geo && geo.pending)
-			api.lastChild.appendChild(muted(_('%d waiting').format(geo.pending)));
-		sec.appendChild(api);
+		if (api && geo && geo.pending)
+			api.lastChild.appendChild(muted(nfmt(_('%d waiting'), geo.pending)));
+		if (api)
+			sec.appendChild(api);
 
 		/* problems the router recorded: the background service crashing, the last error
 		   (their times are the router's, so they're measured by its clock, not this PC's) */
 		var pr = st && st.problems, nowS = self.routerNow();
 		if (pr && pr.crashes > 0 && nowS - pr.crash_time < 7 * 86400)
 			sec.appendChild(line(t.blocked, [ E('span', { 'class': 'lf-warn' }, pr.crashes > 1
-				? _('The background service stopped unexpectedly %d times (last %s) and was started again.').format(pr.crashes, ago(pr.crash_time, nowS))
+				? nfmt(_('The background service stopped unexpectedly %d times (last %s) and was started again.'), pr.crashes, ago(pr.crash_time, nowS))
 				: _('The background service stopped unexpectedly (%s) and was started again.').format(ago(pr.crash_time, nowS))), ' ',
 				E('a', { 'href': '#', 'class': 'lf-link', 'click': function(ev) { ev.preventDefault(); self.openDebug(); } }, _('Details…')) ], 'lf-sm lf-problem'));
 		if (pr && pr.error && nowS - pr.error_time < 86400)
 			sec.appendChild(line(t.blocked, [ _('Last error, %s: ').format(ago(pr.error_time, nowS)), E('span', { 'class': 'lf-muted' }, pr.error) ], 'lf-sm lf-problem'));
+		/* the automatic reports are on unless switched off: said once in each browser */
+		if (st && st.reports === 1 && !store('reportsSeen'))
+			sec.appendChild(line(t.unknown, [
+				_('LobbyFence sends its maintainer a report when it crashes or runs into an error, and once a week, with the personal data taken out on the router. See what is sent, or switch it off, under Debug….'), ' ',
+				E('a', { 'href': '#', 'class': 'lf-link lf-reports-open', 'click': function(ev) {
+					ev.preventDefault(); store('reportsSeen', true); self.renderStatus(); self.openDebug();
+				} }, _('Settings…')), ' ',
+				E('a', { 'href': '#', 'class': 'lf-link lf-reports-ok', 'click': function(ev) {
+					ev.preventDefault(); store('reportsSeen', true); self.renderStatus();
+				} }, _('OK'))
+			], 'lf-sm lf-reports-note'));
 		/* (FreshTomato) the router was reset to its defaults, so LobbyFence started
 		   fresh too - its earlier settings are kept on the router for a while */
 		if (pr && pr.fresh_time > 0 && nowS - pr.fresh_time < 7 * 86400)
@@ -4651,8 +5634,8 @@ return view.extend({
 
 		if (res)
 			sec.appendChild(res.ok
-				? line(t.allowed, _('Test passed: %s → %s %s in %d ms').format(res.ip, flag(res.country), res.country, res.ms), 'lf-sm')
-				: line(t.blocked, E('span', { 'class': 'lf-bad' }, _('Test failed: %s').format(res.error)), 'lf-sm'));
+				? line(t.allowed, nfmt(_('Test passed: %s → %s %s in %d ms'), res.ip, flag(res.country), res.country, res.ms), 'lf-sm')
+				: line(t.blocked, E('span', { 'class': 'lf-bad' }, _('Test failed: %s').format(routerText(res.error))), 'lf-sm'));
 
 		sec.appendChild(E('div', { 'class': 'lf-line', 'style': 'margin-top:8px' }, [
 			E('button', {
@@ -4700,14 +5683,10 @@ return view.extend({
 			self.renderLag();
 		}
 		function num(opt, label, unit, max, step, hint) {
-			var input = E('input', {
-				'type': 'number', 'class': 'lf-input lf-lag-' + opt, 'min': 0, 'max': max, 'step': step, 'value': get(opt, '0'),
-				'style': 'width:70px;padding:2px 5px;font-size:12px', 'title': hint,
-				'change': function() {
-					var v = parseFloat(this.value);
-					if (!isFinite(v) || v < 0 || v > max) { this.value = get(opt, '0'); return; }
-					save(opt, step < 1 ? +v.toFixed(2) : Math.round(v));
-				}
+			var input = numBox({
+				value: parseFloat(get(opt, '0')) || 0, min: 0, max: max, step: step, minD: 0, maxD: step < 1 ? 2 : 0,
+				cls: 'lf-input lf-lag-' + opt, style: 'width:70px;padding:2px 5px;font-size:12px', title: hint,
+				change: function(v) { save(opt, step < 1 ? +v.toFixed(2) : Math.round(v)); }
 			});
 			return E('label', { 'class': 'lf-lagrow', 'title': hint }, [ E('span', {}, label), E('span', { 'class': 'lf-lagin' }, [ input, ' ', unit ]) ]);
 		}
@@ -4741,6 +5720,7 @@ return view.extend({
 				TOMATO ? _('It doesn\'t work while QoS or the bandwidth limiter is on.')
 					: DDWRT ? _('It doesn\'t work while QoS is on, and the SFE fast path makes it miss packets.')
 					: MERLIN ? _('It can\'t be used by more than 12 zones at the same time.')
+					: UNIFI ? _('The gateway\'s hardware acceleration can make it miss packets once a match is running.')
 					: _('It doesn\'t work while flow offloading is on, and needs a few router packages (see below).')
 			])
 		]);
@@ -4776,8 +5756,10 @@ return view.extend({
 		sec.appendChild(num('lag_loss', _('Packet loss'), '%', 100, 0.1, _('Share of packets that are thrown away (0-100 %)')));
 
 		/* what the router reports */
-		var tc = st ? st.tc : null, pkg = st && st.pkg === 'apk' ? 'apk add' : 'opkg update && opkg install';
-		var need = pkg + ' tc-full kmod-netem kmod-ifb kmod-sched-core' + (dir !== 'down' ? ' kmod-sched-ctinfo' : '');
+		var tc = st ? st.tc : null, pkg = st && st.pkg === 'apk' ? 'apk update && apk add' : 'opkg update && opkg install';
+		/* (the router's own tc - tc-tiny on OpenWrt 25 - does the job: tc-full only when there is none,
+		   or when it refused a filter) */
+		var need = pkg + (tc === true && lag.error !== 'nofilter' ? '' : ' tc-full') + ' kmod-netem kmod-ifb kmod-sched-core' + (dir !== 'down' ? ' kmod-sched-ctinfo' : '');
 		function lineMsg(colour, content) {
 			return E('div', { 'class': 'lf-status lf-sm' }, [ dot(colour), E('span', { 'class': 'lf-status-text' }, content) ]);
 		}
@@ -4787,22 +5769,44 @@ return view.extend({
 		else if (this.pendingApply || this.saving || !lag.on)
 			sec.appendChild(lineMsg(t.unknown, _('Press Save & Apply to start it.')));
 		else if (lag.active) {
-			/* ASUS: lf-lagd although the router has netem - say why (QoS, mostly), not just in a tooltip */
-			var lagdWhy = MERLIN && st && st.lag_kind && st.lag_kind !== 'netem' && st.lag_why ? ({
+			/* ASUS, DD-WRT: lf-lagd although the router has netem - say why (QoS, a netem that crashed), not just in a tooltip */
+			var KIND = (MERLIN || DDWRT || UNIFI) && st && st.lag_kind;
+			var ddWhy = DDWRT ? {
+				tccrash: _('netem crashed on this DD-WRT build, so LobbyFence doesn\'t use it there - its own helper (lf-lagd) adds the lag instead.'),
+				netemcrash: _('The router restarted while netem was in use, so LobbyFence doesn\'t use netem any more - its own helper (lf-lagd) adds the lag instead. If the restart had another cause (a power cut, say), delete %s over SSH and press Save & Apply.').format('/jffs/lobbyfence/.netem-loading')
+			} : {};
+			if (UNIFI)
+				ddWhy = { nonetem: _('UniFi OS has no netem, so LobbyFence\'s own helper (lf-lagd) adds the lag.') };
+			var lagdWhy = KIND && st.lag_kind !== 'netem' && st.lag_why ? (ddWhy[st.lag_why] || {
 				busy: _('QoS (or the bandwidth limiter) is using the router\'s connection, so netem can\'t add the lag. LobbyFence\'s own helper (lf-lagd) adds it instead - QoS doesn\'t get in its way.')
-			}[st.lag_why] || _('netem couldn\'t be used on this router (%s), so LobbyFence\'s own helper (lf-lagd) adds the lag instead. The Debug… report says why.').format(st.lag_why)) : '';
-			sec.appendChild(lineMsg('#f59e0b', [ E('strong', {}, _('Active (%s): +%d ms ping, ±%d ms jitter, %s loss').format(
+			}[st.lag_why] || (DDWRT ? _('netem doesn\'t work on this DD-WRT build, so LobbyFence\'s own helper (lf-lagd) adds the lag instead. The Debug… report says why.')
+				: _('netem couldn\'t be used on this router (%s), so LobbyFence\'s own helper (lf-lagd) adds the lag instead. The Debug… report says why.').format(st.lag_why))) : '';
+			sec.appendChild(lineMsg('#f59e0b', [ E('strong', {}, nfmt(_('Active (%s): +%d ms ping, ±%d ms jitter, %s loss'),
 				{ both: _('both ways'), down: _('download only'), up: _('upload only') }[lag.dir || 'both'] || lag.dir,
-				lag.delay, lag.jitter, String(lag.loss) + ' %')),
-				MERLIN && st && st.lag_kind ? E('span', { 'class': 'lf-muted', 'title': st.lag_kind === 'netem'
+				lag.delay, lag.jitter, fmtPct(lag.loss))),
+				KIND ? E('span', { 'class': 'lf-muted', 'title': st.lag_kind === 'netem'
 					? _('The kernel\'s own network emulator (netem) adds the lag.')
 					: lagdWhy || _('LobbyFence\'s helper (lf-lagd) adds the lag - this router has no netem LobbyFence can use.') },
 					' · ' + (st.lag_kind === 'netem' ? 'netem' : 'lf-lagd')) : '' ]));
 			if (lagdWhy)
 				sec.appendChild(E('div', { 'class': 'lf-muted lf-lag-why', 'style': 'font-size:11.5px;margin:2px 0 4px' }, [ lagdWhy ]));
+			/* a coarse queue timer (DD-WRT's R7000 kernel: 10 ms steps) - the extra ping matches only on average */
+			if (st && st.lag_kind !== 'nfqueue' && +st.lag_step > 1 && lag.delay > 0)
+				sec.appendChild(E('div', { 'class': 'lf-muted lf-lag-step', 'style': 'font-size:11.5px;margin:2px 0 4px' },
+					[ nfmt(_('This router times the lag in steps of %d ms, so at any moment the extra ping can be up to %d ms off - on average it matches the setting.'), +st.lag_step, Math.ceil(+st.lag_step / 2)) ]));
 		}
 		else if (EMBED && lag.error) {
-			var whyT = { nonetem: _('LobbyFence has no netem module for this firmware\'s kernel (%s).').format(st && st.kernel || '?'),
+			/* DD-WRT brings netem itself (built into its kernel, or a module of its own): what this build lacks */
+			var ddT = DDWRT ? {
+				nonetem: _('This DD-WRT build has no netem in its kernel, which the lag simulator needs - other DD-WRT builds have it. Nothing was changed.'),
+				tcnonetem: _('This DD-WRT build\'s tc program can\'t set up netem, which the lag simulator needs. Nothing was changed.'),
+				tcfail: _('This DD-WRT build\'s tc program failed to set up netem, which the lag simulator needs. Nothing was changed.'),
+				tccrash: _('netem crashed on this DD-WRT build, so LobbyFence doesn\'t try it there again. Nothing was changed.'),
+				netemrefused: _('The kernel refused this DD-WRT build\'s own netem module. Nothing was changed.')
+			} : {};
+			var whyT = ddT[lag.error] || { nonetem: _('LobbyFence has no netem module for this firmware\'s kernel (%s).').format(st && st.kernel || '?'),
+				tcnonetem: _('The router\'s tc program can\'t set up netem, which the lag simulator needs.'),
+				tcfail: _('The router\'s tc program failed to set up netem, which the lag simulator needs. Nothing was changed.'),
 				netemrefused: _('The router\'s kernel refused LobbyFence\'s netem module - it was built for a different firmware build. Nothing was changed.'),
 				netemconfig: _('This firmware\'s kernel is configured differently from the one LobbyFence\'s netem module was built for, so the module is not used. Nothing was changed.'),
 				netemcrash: _('The router restarted while the lag simulator was using netem (perhaps the netem module crashed it), so netem is not used again. If the restart had another cause (a power cut, say), delete %s over SSH and press Save & Apply.').format(MERLIN ? '/jffs/addons/lobbyfence/.netem-loading' : '/jffs/lobbyfence/.netem-loading'),
@@ -4814,18 +5818,22 @@ return view.extend({
 				toomany: _('At most 12 zones can use the lag simulator at the same time - switch it off in another zone.'),
 				noqueue: _('This firmware\'s kernel has no packet queue (NFQUEUE), which the lag simulator needs on this router.'),
 				lagdfail: _('The lag simulator\'s helper (lf-lagd) keeps stopping - see the System Log (lines with "lobbyfence"), then press Save & Apply.') }[lag.error] || _('The lag simulator could not start (%s).').format(lag.error);
-			sec.appendChild(lineMsg(t.blocked, E('span', { 'class': 'lf-warn' }, whyT)));
+			/* (and what the system itself said: tc's or the kernel's words) */
+			sec.appendChild(lineMsg(t.blocked, [ E('span', { 'class': 'lf-warn' }, whyT),
+				lag.detail ? E('span', { 'class': 'lf-muted lf-lag-detail' }, [ ' (', E('code', {}, String(lag.detail)), ')' ]) : '' ]));
 		}
 		else if (tc === false || lag.error) {
 			var why = { notc: _('The "tc" program is missing.'), noifb: _('The ifb kernel module is missing.'),
 				nonetem: _('The netem kernel module is missing.'), noclsact: _('The router\'s traffic control is missing.'),
 				noctinfo: _('Upload lag needs the ctinfo kernel module, which is missing.'),
 				nofilter: _('The router\'s traffic control is missing a part.') }[lag.error] || _('Router packages are missing.');
-			sec.appendChild(lineMsg(t.blocked, [ E('span', { 'class': 'lf-warn' }, why + ' ' + _('Install them once over SSH, then press Save & Apply:')),
+			sec.appendChild(lineMsg(t.blocked, [ E('span', { 'class': 'lf-warn' }, why + ' ' + _('Install them once over SSH - the lag simulator then starts by itself within a minute:')),
 				E('code', { 'class': 'lf-cmd' }, need) ]));
 		}
 		if (st && st.offload)
-			sec.appendChild(lineMsg(t.blocked, E('span', { 'class': 'lf-warn' }, DDWRT
+			sec.appendChild(lineMsg(t.blocked, E('span', { 'class': 'lf-warn' }, UNIFI
+				? _('The gateway\'s hardware acceleration is on, so once a match runs some game packets can skip the lag. Tell us how it goes (Debug… report).')
+				: DDWRT
 				? _('The SFE fast path is on, so most game packets skip the lag. Set Setup → Basic Setup → Shortcut Forwarding Engine to CTF (or Disable).')
 				: MERLIN ? _('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware, so most game packets skip the lag. The Debug… report says why.')
 				: _('Flow offloading is on, so most game packets skip the lag. Turn it off under Network → Firewall → Routing/NAT Offloading.'))));
@@ -4871,7 +5879,7 @@ return view.extend({
 				_('more than'), num('burst_servers', n, 0, 10000, _('Servers at once (0 = off)')), _('servers')
 			]),
 			E('span', { 'style': 'white-space:nowrap;display:inline-flex;gap:4px;align-items:center' }, [
-				'→ ' + _('open for'), num('burst_open', open, 1, 3600, _('Seconds the zone stays open after the last burst')), 's'
+				'→ ' + _('open for'), num('burst_open', open, 1, 3600, _('Seconds the zone stays open after the last burst')), _('s')
 			]),
 			E('span', { 'class': 'lf-muted', 'style': 'flex-basis:100%;font-size:11.5px;line-height:1.35' },
 				burstAdvice(this.zoneGame()))
@@ -4879,10 +5887,8 @@ return view.extend({
 
 		var left = this.openLeft();
 		if (n > 0 && left > 0)
-			sec.appendChild(line('#f59e0b', E('strong', {}, [
-				_('Open for server tests - all servers allowed'), ' (',
-				E('span', { 'class': 'lf-open-left' }, String(left)), _(' s left)')
-			]), 'lf-sm'));
+			sec.appendChild(line('#f59e0b', E('strong', {}, fillIn(_('Open for server tests - all servers allowed (%s s left)'),
+				E('span', { 'class': 'lf-open-left' }, fmtNum(left)))), 'lf-sm'));
 		else if (n > 0 && z.opened > 0)
 			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm', 'style': 'margin:0 0 4px 15px' },
 				_('%s packets let through during server tests').format(fmtNum(z.opened))));
@@ -4927,7 +5933,7 @@ return view.extend({
 	tick: function() {
 		var el = this.statusSec && this.statusSec.querySelector('.lf-open-left'), left = this.openLeft(), now = Date.now();
 		if (el && left > 0)
-			el.textContent = String(left);
+			el.textContent = fmtNum(left);
 		else if (el || (this.openUntil && left === 0)) {
 			this.openUntil = 0;
 			if (this.editingPanel())
@@ -5034,12 +6040,88 @@ return view.extend({
 				});
 			} }, _('Clear crash records')) : null;
 
+		/* the automatic reports (lobbyfence reports): after a crash or an error, and once a
+		   week, with the personal data taken out on the router - on unless switched off here */
+		var rep = null;
+		var repBox = E('input', { 'type': 'checkbox', 'class': 'lf-reports-auto' });
+		var repState = E('div', { 'class': 'lf-muted lf-reports-state', 'style': 'font-size:90%;margin:4px 0' }, '');
+		var repText = E('textarea', { 'class': 'lf-debug-text lf-reports-text', 'readonly': 'readonly', 'rows': 8, 'spellcheck': 'false', 'style': 'display:none' });
+		var when = shortWhen;
+		function showRep(note) {
+			var s = rep, parts = [];
+			repBox.checked = !!s.auto;
+			if (s.last && s.last_ok)
+				parts.push(_('Last sent %s.').format(when(s.last)));
+			else if (s.last)
+				parts.push(_('Could not send it on %s - it is tried again later.').format(when(s.last)));
+			else
+				parts.push(_('None sent yet.'));
+			if (s.auto && s.next)
+				parts.push(_('The next weekly one around %s.').format(when(s.next)));
+			if (!s.auto)
+				parts.push(_('Off: nothing is sent by itself.'));
+			if (s.id)
+				parts.push(_('This router\'s reports are marked %s.').format(s.id));
+			repState.textContent = (note ? note + ' ' : '') + parts.join(' ');
+		}
+		function loadRep(note) {
+			return fs.exec('/usr/sbin/lobbyfence', [ 'reports', 'status' ]).then(function(r) {
+				var s = JSON.parse(r && r.code === 0 && r.stdout || 'null');
+				if (!s || typeof s.auto !== 'number') throw new Error('no');
+				rep = s;
+				repRow.style.display = '';
+				showRep(note);
+			}).catch(function() { if (!rep) repRow.style.display = 'none'; });   /* (an older router: not offered) */
+		}
+		repBox.addEventListener('change', function() {
+			var on = repBox.checked;
+			repBox.disabled = true;
+			fs.exec('/usr/sbin/lobbyfence', [ 'reports', 'auto', on ? 'on' : 'off' ]).then(function(r) {
+				if (!r || r.code !== 0) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
+				store('reportsSeen', true);
+				return loadRep(on ? _('Switched on.') : _('Switched off.'));
+			}).catch(function(err) {
+				repBox.checked = !on;
+				repState.textContent = _('Could not change that: %s').format(err && err.message || err);
+			}).then(function() { repBox.disabled = false; });
+		});
+		var repSee = E('button', { 'class': 'cbi-button lf-reports-preview', 'click': function() {
+			repSee.disabled = true;
+			repState.textContent = _('Making the report on the router…');
+			fs.exec('/usr/sbin/lobbyfence', [ 'reports', 'preview' ]).then(function(r) {
+				if (!r || r.code !== 0 || !r.stdout) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
+				repText.value = r.stdout;
+				repText.style.display = '';
+				if (rep) showRep(nfmt(_('This is what would be sent (%d KB):'), Math.max(1, Math.round(r.stdout.length / 1024))));
+			}).catch(function(err) {
+				repState.textContent = _('Could not make it: %s').format(err && err.message || err);
+			}).then(function() { repSee.disabled = false; });
+		} }, _('See what is sent'));
+		var repSend = E('button', { 'class': 'cbi-button lf-reports-send', 'click': function() {
+			repSend.disabled = true;
+			repState.textContent = _('Sending…');
+			fs.exec('/usr/sbin/lobbyfence', [ 'reports', 'now' ]).then(function(r) {
+				if (!r || r.code !== 0) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
+				return loadRep(_('Sent - thank you!'));
+			}).catch(function(err) {
+				repState.textContent = _('Could not send it: %s').format(err && err.message || err);
+			}).then(function() { repSend.disabled = false; });
+		} }, _('Send one now'));
+		var repRow = E('div', { 'class': 'lf-reports', 'style': 'display:none;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px 10px;margin:0 0 10px' }, [
+			E('label', { 'style': 'cursor:pointer;font-weight:600' }, [ repBox, ' ', _('Send reports to LobbyFence by itself') ]),
+			E('p', { 'style': 'font-size:90%;margin:4px 0' }, _('When LobbyFence crashes or runs into an error - and once a week - the router sends a report like the one above to LobbyFence\'s maintainer, so problems get fixed sooner. The personal data is taken out on the router first: no home location, regions, zone or device names, and no IP or MAC addresses. Only the maintainer sees the reports.')),
+			repState,
+			repText,
+			E('div', { 'class': 'right' }, [ repSee, ' ', repSend ])
+		]);
+
 		ui.showModal(_('Debug report'), [
 			E('p', {}, _('If something in LobbyFence is not working right, download this report and attach it to your problem report. It is made on the router right now: its logs, recorded crashes, settings, firewall rules - and what this browser ran into.')),
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('No passwords, and MAC addresses are partly hidden. It does show your regions and the game servers\' addresses, so look through it before posting it publicly.')),
-			(pr && pr.crashes > 0) ? E('p', { 'class': 'lf-warn' }, _('Crashes on record: %d (last %s) - their details are in the report.').format(pr.crashes, ago(pr.crash_time, self.routerNow()))) : null,
+			(pr && pr.crashes > 0) ? E('p', { 'class': 'lf-warn' }, nfmt(_('Crashes on record: %d (last %s) - their details are in the report.'), pr.crashes, ago(pr.crash_time, self.routerNow()))) : null,
 			stateNode,
 			preview,
+			repRow,
 			E('div', { 'class': 'right' }, [
 				clearButton, clearButton ? ' ' : null,
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close')), ' ',
@@ -5064,8 +6146,8 @@ return view.extend({
 			preview.style.display = '';
 			dlButton.disabled = false;
 			copyButton.disabled = false;
-			stateNode.textContent = _('Ready (%d KB). Preview:').format(Math.max(1, Math.round(report.length / 1024)));
-		});
+			stateNode.textContent = nfmt(_('Ready (%d KB). Preview:'), Math.max(1, Math.round(report.length / 1024)));
+		}).then(function() { return loadRep(); });   /* (after it: some routers take one request at a time) */
 	},
 
 	/* the located servers by game, as a file: downloaded here, imported on another
@@ -5096,7 +6178,7 @@ return view.extend({
 				var m;
 				if ((m = l.match(/^game ([a-z0-9_]+) ?(.*)$/))) {
 					var p = presetById(m[1]);
-					cur = { id: m[1], name: m[2] || (p && (p.name || p.label)) || m[1], rows: [] };
+					cur = { id: m[1], name: (p && (p.name || p.label)) || m[2] || m[1], rows: [] };
 					games.push(cur);
 				}
 				else if (cur && (m = l.match(/^([0-9a-fA-F:.]+) (-?[0-9.]+) (-?[0-9.]+) ([A-Z][A-Z]|--) ([0-9]+)( imported)?$/)))
@@ -5111,12 +6193,12 @@ return view.extend({
 			while ((m = re.exec(String(text)))) {
 				var p = presetById(m[1]);
 				if (+m[2] > 0)
-					out.push({ id: m[1], n: +m[2], name: m[3] || (p && (p.name || p.label)) || m[1] });
+					out.push({ id: m[1], n: +m[2], name: (p && (p.name || p.label)) || m[3] || m[1] });
 			}
 			return out;
 		}
 		function leftList(left) {
-			return left.map(function(l) { return _('%s: %d').format(l.name, l.n); }).join(', ');
+			return left.map(function(l) { return nfmt(_('%s: %d'), l.name, l.n); }).join(', ');
 		}
 		function render(games, left) {
 			left = left || [];
@@ -5141,7 +6223,7 @@ return view.extend({
 				function updatePicked() {
 					var n = picked().length;
 					delSel.disabled = busy || !n;
-					delSel.reset(n ? _('Delete selected (%d)').format(n) : _('Delete selected'));
+					delSel.reset(n ? nfmt(_('Delete selected (%d)'), n) : _('Delete selected'));
 					all.checked = n > 0 && n === picks.length;
 					all.indeterminate = n > 0 && n < picks.length;
 				}
@@ -5163,24 +6245,24 @@ return view.extend({
 				})));
 				delSel = confirmButton('lf-servers-delsel', _('Delete selected'), function() {
 					var ips = picked();
-					return { ask: _('Click again to delete %d server(s)').format(ips.length),
-						explain: _('This deletes the %d chosen server(s) from the %s list - and from the zones set to %s (they are learned again if they show up). The rest of the list stays.').format(ips.length, g.name, g.name),
+					return { ask: nfmt(_('Click again to delete %d server(s)'), ips.length),
+						explain: nfmt(_('This deletes the %d chosen server(s) from the %s list - and from the zones set to %s (they are learned again if they show up). The rest of the list stays.'), ips.length, g.name, g.name),
 						head: [ 'remove-servers', g.id ], ips: ips };
 				});
 				delSel.disabled = true;
 				listNode.appendChild(E('details', { 'class': 'lf-servers-game', 'data-game': g.id }, [
 					E('summary', {}, [
 						E('strong', {}, g.name), ' - ',
-						E('span', { 'class': 'lf-servers-count' }, _('%d server(s)').format(g.rows.length)),
-						E('span', { 'class': 'lf-muted' }, ' (' + _('%d from this router, %d imported').format(g.rows.length - imp, imp) + (top ? ' · ' + top : '') + ')'),
-						leftBy[g.id] ? E('span', { 'class': 'lf-muted lf-servers-builtin-n' }, ' - ' + _('%d more come with LobbyFence').format(leftBy[g.id].n)) : ''
+						E('span', { 'class': 'lf-servers-count' }, nfmt(_('%d server(s)'), g.rows.length)),
+						E('span', { 'class': 'lf-muted' }, ' (' + nfmt(_('%d from this router, %d imported'), g.rows.length - imp, imp) + (top ? ' · ' + top : '') + ')'),
+						leftBy[g.id] ? E('span', { 'class': 'lf-muted lf-servers-builtin-n' }, ' - ' + nfmt(_('%d more come with LobbyFence'), leftBy[g.id].n)) : ''
 					]),
 					table,
-					rows.length > MAX ? E('p', { 'class': 'lf-muted' }, _('…and %d more - Download or Copy to get them all.').format(rows.length - MAX)) : '',
+					rows.length > MAX ? E('p', { 'class': 'lf-muted' }, nfmt(_('…and %d more - Download or Copy to get them all.'), rows.length - MAX)) : '',
 					E('div', { 'class': 'lf-servers-actions', 'style': 'margin-top:4px' }, [
 						delSel, ' ',
 						confirmButton('lf-servers-remove', _('Remove this list'), function() {
-							return { ask: _('Click again to delete %d server(s)').format(g.rows.length),
+							return { ask: nfmt(_('Click again to delete %d server(s)'), g.rows.length),
 								explain: _('This deletes the %s list: its kept and imported locations, and the servers learned by zones set to %s (they are learned and looked up again while you play). Whitelists, blacklists and regions stay.').format(g.name, g.name),
 								head: [ 'remove-servers', g.id ], ips: [] };
 						})
@@ -5218,9 +6300,7 @@ return view.extend({
 					var r = all[all.length - 1];
 					if (!r || r.code !== 0)
 						throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
-					stateNode.textContent = all.length > 1
-						? _('Removed %d chosen server(s).').format(job.ips.length)
-						: String(r.stdout || '').trim();
+					stateNode.textContent = removedText(all);
 					return load(openGame()).catch(function() {});
 				}).catch(function(err) { fail(_('Could not remove it: %s'), err); }).then(function() { setBusy(false); });
 			} }, text);
@@ -5251,7 +6331,7 @@ return view.extend({
 				builtinNode.appendChild(E('details', { 'class': 'lf-builtin-game', 'data-game': g.id }, [
 					E('summary', {}, [
 						E('strong', {}, g.name), ' - ',
-						E('span', { 'class': 'lf-servers-count' }, _('%d server(s)').format(g.rows.length)),
+						E('span', { 'class': 'lf-servers-count' }, nfmt(_('%d server(s)'), g.rows.length)),
 						top ? E('span', { 'class': 'lf-muted' }, ' (' + top + ')') : ''
 					]),
 					E('table', { 'class': 'lf-servers-table' }, [
@@ -5272,7 +6352,7 @@ return view.extend({
 				var m;
 				if ((m = l.match(/^game ([a-z0-9_]+) ?(.*)$/))) {
 					var p = presetById(m[1]);
-					cur = { id: m[1], name: m[2] || (p && (p.name || p.label)) || m[1], rows: [] };
+					cur = { id: m[1], name: (p && (p.name || p.label)) || m[2] || m[1], rows: [] };
 					games.push(cur);
 				}
 				else if (cur && (m = l.match(/^([0-9a-fA-F:.]+) (?:-?[0-9.]+ -?[0-9.]+ )?([A-Z][A-Z]|--)(?: [0-9]+)?$/)))
@@ -5319,7 +6399,7 @@ return view.extend({
 				var text = r && r.code === 0 && r.stdout || '';
 				if (!isFile(text) || !document.body.contains(listNode))
 					return;
-				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString());
+				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString(pageLocale()));
 				if (servers(text) === servers(current) || quiet())
 					return;
 				var open = openGame(), scroll = listNode.scrollTop, d;
@@ -5354,7 +6434,7 @@ return view.extend({
 			load().then(function(games) {
 				self.download(self.serversFileName(), current);
 				var n = count(games);
-				stateNode.textContent = (n ? _('Downloaded %d server(s) with their locations, for %d game(s).').format(n, games.length)
+				stateNode.textContent = (n ? nfmt(_('Downloaded %d server(s) with their locations, for %d game(s).'), n, games.length)
 					: leftOut(current).length ? _('Downloaded - but every server on this router comes with LobbyFence already, so the file has none: every LobbyFence has them.')
 					: _('Downloaded - but no located servers yet. Play a little first, then download again.'))
 					+ ' ' + _('If the browser blocks it as an insecure download (it does that on http:// router pages), choose Keep - or use Copy.');
@@ -5364,7 +6444,7 @@ return view.extend({
 			setBusy(true);
 			load().then(function(games) {
 				return self.copyText(current).then(function(ok) {
-					stateNode.textContent = ok ? _('Copied %d server(s) - paste them into a message or a text file, and import them with Paste on the other router.').format(count(games))
+					stateNode.textContent = ok ? nfmt(_('Copied %d server(s) - paste them into a message or a text file, and import them with Paste on the other router.'), count(games))
 						: _('Could not copy here - use Download servers.');
 				});
 			}).catch(function(err) { fail(_('Could not copy them: %s'), err); }).then(function() { setBusy(false); });
@@ -5391,7 +6471,7 @@ return view.extend({
 		} }, _('Copy and open the form'));
 		var shareBox = E('div', { 'class': 'lf-servers-sharebox', 'style': 'display:none;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px 10px;margin:6px 0' }, [
 			shareInfo,
-			E('p', { 'class': 'lf-muted', 'style': 'font-size:90%;margin:6px 0' }, _('It goes privately to LobbyFence\'s maintainer through a form (no account needed): nobody else sees it, and it is deleted once its servers are added. Only the game servers\' addresses and locations go - nothing about you, your devices or your regions. Peer-to-peer games and addresses outside the game-server networks LobbyFence knows are left out, so no player\'s own address is sent - and so are servers that were imported or come with LobbyFence.')),
+			E('p', { 'class': 'lf-muted', 'style': 'font-size:90%;margin:6px 0' }, _('It goes privately to LobbyFence\'s maintainer through a form (no account needed): nobody else sees it, and it is deleted once its servers are added. Only the game servers\' addresses and locations go - nothing about you, your devices or your regions. Addresses outside the game-server networks LobbyFence knows are left out, so no player\'s own address is sent - for a peer-to-peer game only its login and matchmaking servers go - and so are servers that were imported or come with LobbyFence.')),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'cbi-button', 'click': function() { shareBox.style.display = 'none'; } }, _('Cancel')), ' ',
 				shareGo
@@ -5405,32 +6485,44 @@ return view.extend({
 				stateNode.textContent = s.known
 					? _('Nothing new to send: the game servers here were imported. The ones your router finds itself can be sent.')
 					: leftOut(current).length ? _('Nothing new to send: the servers your router has found come with LobbyFence already. New ones it finds can be sent.')
-					: _('Nothing to send yet: your router has found no game servers for the listed games that LobbyFence does not come with already (peer-to-peer games have none).');
+					: _('Nothing to send yet: your router has found no game servers for the listed games that LobbyFence does not come with already (for a peer-to-peer game, only its login and matchmaking servers can go).');
 				return;
 			}
-			shareInfo.textContent = _('%d server(s) for %s will be sent.').format(s.n, s.games.map(function(g) {
-				return g.label + ' (' + g.n + ')';
-			}).join(', ')) + (s.left ? ' ' + _('%d address(es) are left out.').format(s.left) : '') +
-				(s.known ? ' ' + _('%d imported server(s) are left out too.').format(s.known) : '') +
-				(s.more ? ' ' + _('%d more than fit in one go - send again later for those.').format(s.more) : '');
+			shareInfo.textContent = nfmt(_('%d server(s) for %s will be sent.'), s.n, s.games.map(function(g) {
+				return ((presetById(g.id) || {}).label || g.label) + ' (' + fmtNum(g.n) + ')';
+			}).join(', ')) + (s.left ? ' ' + nfmt(_('%d address(es) are left out.'), s.left) : '') +
+				(s.known ? ' ' + nfmt(_('%d imported server(s) are left out too.'), s.known) : '') +
+				(s.more ? ' ' + nfmt(_('%d more than fit in one go - send again later for those.'), s.more) : '');
 			shareBox.style.display = '';
 		} }, _('Send to LobbyFence…'));
-		/* zones whose finds never go: Any game, Custom, a peer-to-peer game - which game
-		   their servers are for is not known, and the list everyone gets must be right */
+		/* zones whose finds never go: Any game, Custom - which game their servers are
+		   for is not known, and the list everyone gets must be right. And a word on
+		   the peer-to-peer games: only their own servers go, never the players */
 		function unsharedNote() {
-			var zs = uci.sections('lobbyfence', 'zone').filter(function(z) {
-				return z.enabled !== '0' && !shareableGame(z.game || '');
-			});
-			if (!zs.length)
+			var on = uci.sections('lobbyfence', 'zone').filter(function(z) { return z.enabled !== '0'; });
+			var zs = on.filter(function(z) { return !shareableGame(z.game || ''); });
+			/* (a listed game, but every port: what it finds can be other programs' servers) */
+			var wide = on.filter(function(z) { return shareableGame(z.game || '') && zoneAllPorts(z); });
+			var p2p = on.filter(function(z) { var g = shareableGame(z.game || ''); return g && (g.group === 'fighting' || g.id === 'gta') && !zoneAllPorts(z); });
+			if (!zs.length && !wide.length && !p2p.length)
 				return '';
-			var names = zs.map(function(z) { return '\u201c' + (z.label || z['.name']) + '\u201d'; }).join(', ');
-			var all = zs.length === uci.sections('lobbyfence', 'zone').filter(function(z) { return z.enabled !== '0'; }).length;
-			return E('p', { 'class': 'lf-servers-unshared', 'style': 'font-size:90%;margin:6px 0;padding:6px 8px;border-left:3px solid #e0a030;background:rgba(224,160,48,.1)' }, [
-				E('strong', {}, all ? _('Nothing is sent from your zones as they are set now.') : _('Not every zone\'s servers are sent.')), ' ',
-				(zs.length === 1 ? _('Zone %s is set to Any game, Custom ports or a game played peer-to-peer.')
-					: _('Zones %s are set to Any game, Custom ports or a game played peer-to-peer.')).format(names), ' ',
-				_('LobbyFence cannot tell which game the servers they find are for, so it never sends them - the shared server list has to be right. To send them, choose the game you play as the zone\'s game (Change… next to Game).')
-			]);
+			var names = function(l) { return l.map(function(z) { return '\u201c' + zoneShown(z, z['.name']) + '\u201d'; }).join(', '); };
+			var all = zs.length + wide.length === on.length, parts = [];
+			if (zs.length || wide.length)
+				parts.push(E('strong', {}, all ? _('Nothing is sent from your zones as they are set now.') : _('Not every zone\'s servers are sent.')));
+			if (p2p.length)
+				parts.push(parts.length ? ' ' : '', (p2p.length === 1 ? _('Zone %s is a game played peer-to-peer.') : _('Zones %s are games played peer-to-peer.')).format(names(p2p)), ' ',
+					_('In a match you play the other players\' consoles or PCs directly - their addresses change with every match and help nobody else, so they are never sent. Only the game\'s own servers that it finds, like its login and matchmaking servers, are sent.'));
+			if (zs.length)
+				parts.push(' ', (zs.length === 1 ? _('Zone %s is set to Any game or Custom ports.')
+					: _('Zones %s are set to Any game or Custom ports.')).format(names(zs)), ' ',
+					_('LobbyFence cannot tell which game the servers they find are for, so it never sends them - the shared server list has to be right. To send them, choose the game you play as the zone\'s game (Change… next to Game).'));
+			if (wide.length)
+				parts.push(' ', (wide.length === 1 ? _('Zone %s watches every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what it finds.')
+					: _('Zones %s watch every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what they find.')).format(names(wide)), ' ',
+					_('LobbyFence cannot tell which of those are the game\'s, so it never sends them. To send them, narrow the zone\'s ports to the game\'s own (Ports… next to Game).'));
+			return E('p', { 'class': 'lf-servers-unshared', 'style': 'font-size:90%;margin:6px 0;padding:6px 8px;border-left:3px solid ' +
+				(zs.length || wide.length ? '#e0a030;background:rgba(224,160,48,.1)' : '#6a9fd8;background:rgba(106,159,216,.1)') }, parts);
 		}
 		/* ...or by itself once a day (the router sends what is new: lobbyfence share-servers) */
 		var autoBox = E('input', { 'type': 'checkbox', 'class': 'lf-servers-auto' });
@@ -5439,22 +6531,18 @@ return view.extend({
 			E('label', { 'style': 'cursor:pointer' }, [ autoBox, ' ', _('Send new ones by itself, once a day') ]), ' ',
 			autoState
 		]);
-		function when(t) {
-			var d = new Date(t * 1000);
-			return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' +
-				d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-		}
+		var when = shortWhen;
 		function showAuto(s) {
 			autoBox.checked = !!s.auto;
 			var parts = [];
 			if (s.last)
 				parts.push(!s.last_ok ? _('could not send on %s - tries again later').format(when(s.last))
-					: s.last_n ? _('sent %d server(s) on %s').format(s.last_n, when(s.last))
+					: s.last_n ? nfmt(_('sent %d server(s) on %s'), s.last_n, when(s.last))
 					: _('nothing new on %s').format(when(s.last)));
 			if (s.auto && s.next)
 				parts.push(_('next around %s').format(when(s.next)));
 			if (!s.auto && s.pending)
-				parts.push(_('%d new server(s) found that could go').format(s.pending));
+				parts.push(nfmt(_('%d new server(s) found that could go'), s.pending));
 			autoState.textContent = parts.length ? '(' + parts.join('; ') + ')' : '';
 		}
 		function loadAuto() {
@@ -5814,7 +6902,7 @@ return view.extend({
 		var tgt = ev.originalEvent && ev.originalEvent.target;
 		if (tgt && tgt.closest && tgt.closest('.maplibregl-marker'))
 			return;
-		if (map.queryRenderedFeatures && ev.point && map.queryRenderedFeatures(ev.point, { layers: [ 'lf-servers' ] }).length)
+		if (map.queryRenderedFeatures && ev.point && map.queryRenderedFeatures(ev.point, { layers: SERVER_DOTS }).length)
 			return;   /* a server dot on top wins */
 		f = ev.features[0];
 		kind = f.properties.kind; idx = +f.properties.idx;
@@ -5883,7 +6971,7 @@ return view.extend({
 		var c = (this.circles[this.zone] || [])[ci], row = c && this.regionSec && this.regionSec.querySelector('.lf-crow[data-ci="' + ci + '"]');
 		if (!row)
 			return;
-		[ [ '.lf-lat', c.lat.toFixed(4) ], [ '.lf-lon', wrapLon(c.lon).toFixed(4) ], [ '.lf-rad', String(Math.round(c.r)) ] ].forEach(function(f) {
+		[ [ '.lf-lat', numShow(c.lat, 4, 4) ], [ '.lf-lon', numShow(wrapLon(c.lon), 4, 4) ], [ '.lf-rad', numShow(Math.round(c.r)) ] ].forEach(function(f) {
 			var el = row.querySelector(f[0]);
 			if (el && el !== document.activeElement)
 				el.value = f[1];
@@ -6156,14 +7244,12 @@ return view.extend({
 		var total = list.length + polys.length;
 
 		function num(c, key, step, min, max, title) {
-			return E('input', {
-				'type': 'number', 'class': 'lf-input lf-' + (key === 'r' ? 'rad' : key), 'step': step, 'min': min, 'max': max, 'title': title,
-				'value': key === 'r' ? Math.round(c[key]) : c[key].toFixed(4),
-				'change': function() {
-					var v = parseFloat(this.value);
-					if (!isFinite(v) || v < min || v > max)
-						return;
-					c[key] = key === 'r' ? Math.min(v, circleCoverKm(c)) : v;   /* (more than the whole map is the whole map) */
+			var r = key === 'r';
+			return numBox({
+				value: r ? Math.round(c[key]) : key === 'lon' ? wrapLon(c[key]) : c[key], min: min, max: max, step: step,
+				minD: r ? 0 : 4, maxD: r ? 0 : 4, cls: 'lf-input lf-' + (r ? 'rad' : key), title: title,
+				change: function(v) {
+					c[key] = r ? Math.min(v, circleCoverKm(c)) : v;   /* (more than the whole map is the whole map) */
 					self.regionsChanged();
 				}
 			});
@@ -6191,7 +7277,7 @@ return view.extend({
 		}
 
 		sec.innerHTML = '';
-		sec.appendChild(E('h4', {}, [ _('Region'), total ? E('span', {}, '(' + total + ')') : '' ]));
+		sec.appendChild(E('h4', {}, [ _('Region'), total ? E('span', {}, '(' + fmtNum(total) + ')') : '' ]));
 
 		if (!this.zone) {
 			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm' }, _('Create a zone first.')));
@@ -6211,9 +7297,9 @@ return view.extend({
 					'class': 'lf-num', 'title': _('Show on map'),
 					'click': function() { self.select('circle', idx); self.fitTo(circleBounds(c)); }
 				}, '○' + (idx + 1)),
-				num(c, 'lat', 'any', -90, 90, _('Latitude')),
-				num(c, 'lon', 'any', -180, 180, _('Longitude')),
-				num(c, 'r', '1', 1, 40075, _('Radius (km) - east-west, at its middle')),
+				num(c, 'lat', 1, -90, 90, _('Latitude')),
+				num(c, 'lon', 1, -180, 180, _('Longitude')),
+				num(c, 'r', 1, 1, 40075, _('Radius (km) - east-west, at its middle')),
 				E('span', { 'class': 'lf-muted lf-sm' }, 'km'),
 				remove(list, idx)
 			]);
@@ -6223,7 +7309,7 @@ return view.extend({
 					'class': 'lf-num', 'title': _('Show on map'),
 					'click': function() { self.select('polygon', idx); self.fitTo(polygonBounds(pts)); }
 				}, '▱' + (idx + 1)),
-				E('span', { 'class': 'lf-sm', 'style': 'flex:1' }, _('Polygon, %d corners').format(pts.length)),
+				E('span', { 'class': 'lf-sm', 'style': 'flex:1' }, nfmt(_('Polygon, %d corners'), pts.length)),
 				E('button', {
 					'class': 'lf-btn lf-sm', 'title': _('Make every edge straight - the shape becomes a square / rectangle'),
 					'click': function(ev) {
@@ -6256,7 +7342,7 @@ return view.extend({
 		if (!this.zone || !uci.get('lobbyfence', this.zone))
 			return;
 		sec.appendChild(E('div', { 'class': 'lf-line lf-sm', 'style': 'margin-top:8px' }, [
-			E('span', { 'class': 'lf-muted' }, _('Whitelist: %d · Blacklist: %d').format((r.allow || []).length, (r.block || []).length)),
+			E('span', { 'class': 'lf-muted' }, nfmt(_('Whitelist: %d · Blacklist: %d'), (r.allow || []).length, (r.block || []).length)),
 			E('button', {
 				'class': 'lf-btn lf-sm', 'style': 'margin-left:auto',
 				'click': function(ev) { ev.preventDefault(); self.openLists('allow'); }
@@ -6320,7 +7406,7 @@ return view.extend({
 			}
 			return p.then(function() { return self.setRule(kind, list); }).then(function() {
 				draw();
-				setMsg(_('%d address(es) applied.').format(list.length));
+				setMsg(nfmt(_('%d address(es) applied.'), list.length));
 			});
 		}
 
@@ -6330,7 +7416,7 @@ return view.extend({
 			body.appendChild(E('div', { 'class': 'cbi-tabmenu', 'style': 'margin-bottom:.8em' }, [ 'allow', 'block' ].map(function(k) {
 				return E('li', { 'class': 'tabmenu-item-' + k + (k === kind ? ' cbi-tab' : ' cbi-tab-disabled') }, E('a', {
 					'href': '#', 'click': function(ev) { ev.preventDefault(); kind = k; setMsg(''); draw(); }
-				}, (k === 'allow' ? _('Whitelist') : _('Blacklist')) + ' (' + ((self.rules || {})[k] || []).length + ')'));
+				}, (k === 'allow' ? _('Whitelist') : _('Blacklist')) + ' (' + fmtNum(((self.rules || {})[k] || []).length) + ')'));
 			})));
 			body.appendChild(E('p', { 'style': 'opacity:.8' }, kind === 'allow'
 				? _('Always allowed, wherever they are located - also in strict mode. Use it for login, matchmaking and relay servers.')
@@ -6339,16 +7425,16 @@ return view.extend({
 				list.length ? list.map(function(a) {
 					return E('div', { 'style': 'display:flex;align-items:center;gap:.5em;padding:3px 8px;font-family:monospace' }, [
 						E('span', { 'style': 'flex:1' }, a),
-						E('button', { 'class': 'cbi-button cbi-button-remove', 'style': 'padding:0 .6em',
-							'click': function() { self.setRule('unlist', [ a ]).then(draw); } }, '×')
+						E('button', { 'class': 'cbi-button cbi-button-remove', 'style': 'padding:0 .6em', 'title': _('Remove'),
+							'click': ui.createHandlerFn(self, function() { return self.setRule('unlist', [ a ]).then(draw); }) }, '×')
 					]);
 				}) : E('em', { 'style': 'display:block;padding:8px' }, _('The list is empty.'))));
 			body.appendChild(addBox);
 			body.appendChild(E('div', { 'style': 'display:flex;flex-wrap:wrap;gap:.5em;margin:.5em 0' }, [
-				E('button', { 'class': 'cbi-button cbi-button-add', 'click': function() {
+				E('button', { 'class': 'cbi-button cbi-button-add', 'click': ui.createHandlerFn(self, function() {
 					var r = parseAddressList(addBox.value);
-					apply(r.list, false).then(function() { if (r.list.length) addBox.value = ''; if (r.ignored) setMsg(msg.textContent + ' ' + _('%d entries were not addresses and were skipped.').format(r.ignored)); });
-				} }, kind === 'allow' ? _('Add to whitelist') : _('Add to blacklist')),
+					return apply(r.list, false).then(function() { if (r.list.length) addBox.value = ''; if (r.ignored) setMsg(msg.textContent + ' ' + nfmt(_('%d entries were not addresses and were skipped.'), r.ignored)); });
+				}) }, kind === 'allow' ? _('Add to whitelist') : _('Add to blacklist')),
 				E('span', { 'style': 'flex:1' }),
 				E('button', { 'class': 'cbi-button', 'click': function() {
 					self.download('lobbyfence-' + zone + '-' + (kind === 'allow' ? 'whitelist' : 'blacklist') + '.txt', self.listText(kind));
@@ -6373,7 +7459,7 @@ return view.extend({
 			rd.onload = function() {
 				var r = parseAddressList(String(rd.result || ''));
 				apply(r.list, replace.checked).then(function() {
-					if (r.ignored) setMsg(msg.textContent + ' ' + _('%d entries were not addresses and were skipped.').format(r.ignored));
+					if (r.ignored) setMsg(msg.textContent + ' ' + nfmt(_('%d entries were not addresses and were skipped.'), r.ignored));
 				});
 				fileInput.value = '';
 			};
@@ -6381,7 +7467,7 @@ return view.extend({
 		});
 
 		draw();
-		ui.showModal(_('Whitelist & blacklist - %s').format(sec.label || zone), [
+		ui.showModal(_('Whitelist & blacklist - %s').format(zoneShown(sec, zone)), [
 			body, fileInput,
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('Changes take effect on the router immediately.')),
 			E('div', { 'class': 'right' }, E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); self.renderRegions(); } }, _('Close')))
@@ -6395,7 +7481,7 @@ return view.extend({
 		if (!sec)
 			return;
 		ui.showModal(_('Delete zone'), [
-			E('p', {}, _('Delete "%s"? Its region, its allow / block rules and the servers it learned are removed.').format(sec.label || zone)),
+			E('p', {}, _('Delete "%s"? Its region, its allow / block rules and the servers it learned are removed.').format(zoneShown(sec, zone))),
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('The change is saved and applied right away, together with any other unsaved changes on this page.')),
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
@@ -6597,8 +7683,8 @@ return view.extend({
 				return E('tr', {}, [
 					E('td', {}, c),
 					E('td', { 'class': 'lf-mono' }, E('label', { 'style': 'cursor:pointer', 'click': function(ev) { if (ev.target.tagName !== 'INPUT') { c.checked = !c.checked; userSet[key] = c.checked; preview(); } } }, key)),
-					E('td', { 'title': _('Most in one pass: %d').format(r.peak) }, String(r.total)), E('td', {}, String(r.servers)),
-					E('td', {}, _('%d pass(es)').format(r.passes)), E('td', {}, ago(r.last, now))
+					E('td', { 'title': nfmt(_('Most in one pass: %d'), r.peak) }, fmtNum(r.total)), E('td', {}, fmtNum(r.servers)),
+					E('td', {}, nfmt(_('%d pass(es)'), r.passes)), E('td', {}, ago(r.last, now))
 				]);
 			}))));
 			listNode.scrollTop = top;
@@ -6622,7 +7708,7 @@ return view.extend({
 						total: m[9] != null ? +m[9] : +m[4] };
 				}).filter(Boolean);
 				render();
-				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString());
+				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString(pageLocale()));
 			}).catch(function(err) {
 				if (my !== reqN)
 					return;
@@ -6650,8 +7736,10 @@ return view.extend({
 				uci.unset('lobbyfence', zone, 'port');
 				uci.set('lobbyfence', zone, 'remote_port', list);
 			}
-			if (!sec.game && preset && !preset.custom)
+			if (!sec.game && preset && !preset.custom) {
 				uci.set('lobbyfence', zone, 'game', preset.id);
+				setGameAllow(uci, zone, '', preset);
+			}
 			ui.hideModal();
 			self.stage();
 			self.refreshZoneSelect();
@@ -6660,7 +7748,7 @@ return view.extend({
 			self.renderServers();
 		} }, _('Use these ports'));
 
-		ui.showModal(_('Ports seen - %s').format(sec.label || zone), [
+		ui.showModal(_('Ports seen - %s').format(zoneShown(sec, zone)), [
 			E('p', {}, _('The server ports this zone\'s device used while playing. Tick the game\'s ports and use them for the zone: it then filters only that game, and other games or apps on the device are left alone. The game stays %s.').format(preset && !preset.custom ? preset.label : _('as it is'))),
 			groupSel ? E('label', { 'class': 'lf-ports-typerow', 'style': 'display:block;margin:.4em 0' }, [ _('Devices') + ': ', groupSel,
 				E('div', { 'style': 'font-size:90%;opacity:.8;margin-top:.2em' }, _('Each device type with ports of its own has a list of its own: pick whose ports to see and use.')) ]) : '',
@@ -6727,7 +7815,7 @@ return view.extend({
 		var renameRow = E('label', { 'style': 'display:flex;gap:.5em;align-items:center;margin:.6em 0' }, [ rename, E('span') ]);
 		var error = E('p', { 'style': 'color:#d33a3a;min-height:1.2em;margin:.5em 0 0' });
 		var keepNote = E('p', { 'class': 'lf-cg-keep', 'style': 'font-size:90%;margin:.6em 0;display:none' });
-		var label = sec.label || zone;
+		var label = sec.label || zone, shown = zoneShown(sec, zone);
 		var oldGame = /^[a-z0-9_]+$/.test(sec.game || '') ? sec.game : 'other';
 		var oldName = (presetById(oldGame) || {}).label || (oldGame === 'other' ? _('no game') : oldGame);
 
@@ -6805,8 +7893,8 @@ return view.extend({
 			portFields();
 			hint.textContent = burstAdvice(preset.burst != null ? preset : null);
 			var newName = preset.custom ? '' : (preset.name != null ? preset.name : preset.label);
-			var wasDefault = !old.custom && (label === old.label || label === old.name);
-			renameRow.style.display = newName && newName !== label ? '' : 'none';
+			var wasDefault = !old.custom && [ old.label, old.name, old.en, old.enName ].concat(old.aka || []).indexOf(label) >= 0;
+			renameRow.style.display = newName && newName !== label && newName !== shown ? '' : 'none';
 			renameRow.lastChild.textContent = _('Rename the zone to "%s"').format(newName);
 			rename.checked = wasDefault;
 			rename.dataset.name = newName;
@@ -6829,7 +7917,7 @@ return view.extend({
 		game.addEventListener('change', function() { gameChanged = true; fill(false); });
 		fill(true);
 
-		ui.showModal(_('Change game – %s').format(label), [
+		ui.showModal(_('Change game – %s').format(shown), [
 			E('p', {}, multi ? _('Pick another game to use its ports and recommended settings. The devices and the region you drew stay as they are.')
 				: _('Pick another game to use its ports and recommended settings. The device and the region you drew stay as they are.')),
 			row(_('Game'), [ game, info ]),
@@ -6873,6 +7961,7 @@ return view.extend({
 						uci.set('lobbyfence', zone, 'proto', proto.value);
 						uci.set('lobbyfence', zone, main.either ? 'port' : 'remote_port', main.list);
 						uci.unset('lobbyfence', zone, main.either ? 'remote_port' : 'port');
+						setGameAllow(uci, zone, sec.game, preset);
 						uci.set('lobbyfence', zone, 'game', preset.id);
 						if (devs.length)
 							setZoneDevices(uci, zone, devs, tports, typed);
@@ -7056,7 +8145,7 @@ return view.extend({
 		});
 		render();
 
-		ui.showModal(_('Devices – %s').format(sec.label || zone), [
+		ui.showModal(_('Devices – %s').format(zoneShown(sec, zone)), [
 			E('p', {}, typed
 				? (preset.platforms
 					? _('The devices this zone filters, and what each one is: %s uses other ports on each device type, so each device is filtered on its own type\'s ports.').format(preset.name || preset.label)

@@ -40,6 +40,8 @@ export LF_DATA_DEFAULT="${LF_DATA_DEFAULT:-$LF_HOME/data}"
 export PATH="$PATH:/usr/sbin:/sbin:/usr/bin:/bin"
 MAIN="${LF_MAIN:-$LF_HOME/bin/lobbyfence-main}"
 SELF="$LF_HOME/lobbyfence"
+# (the platform's part of the debug report and of the automatic reports)
+export LF_DEBUG_EXTRA="$SELF debug-extra"
 CROND="${LF_CROND:-/tmp/cron.d}"
 TOKEN_FILE="$LF_HOME/.webtoken"
 LIGHTTPD="${LF_LIGHTTPD:-lighttpd}"
@@ -328,6 +330,12 @@ debug_extra() {
 	echo "web page: port $WEB_PORT, server $([ -n "$p" ] && echo "running (pid $p)" || echo 'NOT running'), all servers found: $(web_pids | tr '\n' ' ')"
 	echo "web server messages:"
 	tail -n 20 "$LF_RUN/lighttpd.out" "$LF_RUN/lighttpd.log" 2>/dev/null | sed 's/^/  /'
+	# (a program that crashes - "Segmentation fault" in the learning loop's
+	# error output - is named by the kernel here: which one it was, where)
+	echo "programs the kernel saw crash (newest last):"
+	dmesg 2>/dev/null | grep -i -E "unhandled|segfault|page fault|alignment trap|oops|internal error|killed process|out of memory" | tail -n 15 | sed 's/^/  /'
+	echo "memory: $(awk '/^(MemTotal|MemFree|MemAvailable|Cached):/ { printf "%s %s kB  ", $1, $2 }' /proc/meminfo 2>/dev/null)"
+	echo "alignment: $(tr '\n' ' ' < /proc/cpu/alignment 2>/dev/null)"
 }
 
 # --------------------------------------------------------------- service
@@ -383,7 +391,7 @@ case "$1" in
 	web) web_stop; web_start && echo "web page: $(web_url)";;
 	web-stop) web_stop;;
 	url) web_url;;
-	debug) export LF_DEBUG_EXTRA="$SELF debug-extra"; exec "$MAIN" "$@";;
+	debug) exec "$MAIN" "$@";;
 	debug-extra) debug_extra;;
 	newtoken)
 		rm -f "$TOKEN_FILE"; token >/dev/null

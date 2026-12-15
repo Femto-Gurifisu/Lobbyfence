@@ -641,6 +641,28 @@ def main():
             vis = page.evaluate(names)
             check("real style: and back on", vis and all(x == "visible" for x in vis), vis)
             check("real style: MapLibre accepts every themed style", not page.evaluate("window.__merr"), page.evaluate("window.__merr"))
+            # the page in other languages: the map's names in the language - and MapLibre still takes every style
+            # (a wrong expression and it refuses the whole style: no map at all)
+            for lang, loc in (("de", "de"), ("zh-cn", "zh-CN"), ("ja", "ja"), ("tr", "tr"), ("pt-br", "pt-BR")):
+                page.evaluate("([l, c]) => { window.LFI18N = { lang: l, locale: c, tr: () => null }; }", [lang, loc])
+                for theme in ("light", "midnight", "satellite"):
+                    page.locator(".lf-bar select").last.select_option(theme)
+                    page.wait_for_function("window.view.map.isStyleLoaded() || window.view.map.getStyle()", timeout=10000)
+                    page.wait_for_timeout(1200)
+                    info = page.evaluate("""(([lang, loc]) => { const s = window.view.map.getStyle(), dn = new Intl.DisplayNames([ loc ], { type: 'region' });
+                        const tf = s.layers.filter(l => l.type === 'symbol' && !/^lf-/.test(l.id) && /name/.test(JSON.stringify((l.layout || {})['text-field'])))
+                            .map(l => [ l.id, JSON.stringify(l.layout['text-field']) ]);
+                        const key = { 'zh-cn': 'name:zh', 'pt-br': 'name:pt' }[lang] || 'name:' + lang;
+                        const country = tf.filter(t => /country/.test(t[0]));
+                        const ant = (s.sources['lf-labels'] || { data: { features: [ { properties: {} } ] } }).data.features[0].properties.name;
+                        return { names: tf.length, all: tf.every(t => t[1].indexOf('["get","' + key + '"]') >= 0),
+                                 countries: country.length && country.every(t => t[1].indexOf('"DE","' + dn.of('DE') + '"') > 0),
+                                 ant: ant === dn.of('AQ') ? ant : [ ant, dn.of('AQ') ] }; })""", [lang, loc])
+                    check("real style, %s, %s: the map's names in the language (%d name layers, Antarctica: %s)"
+                          % (lang, theme, info["names"], info["ant"]),
+                          info["names"] >= 3 and info["all"] and info["countries"] and isinstance(info["ant"], str), info)
+            check("real style in other languages: MapLibre accepts every style", not page.evaluate("window.__merr"), page.evaluate("window.__merr"))
+            page.evaluate("delete window.LFI18N")
 
         real = [e for e in errs if "net::" not in e and "AJAXError" not in e and "Failed to fetch" not in e]
         check("real MapLibre: no JavaScript errors", not real, real[:5])

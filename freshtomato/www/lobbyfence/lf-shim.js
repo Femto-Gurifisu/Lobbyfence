@@ -15,16 +15,25 @@ var CGI = window.LF_CGI || '/ext/cgi-bin/lobbyfence.cgi';
 
 function call(cmdline, data) {
 	var body = String(window.LF_TOKEN || '') + '\n' + cmdline + '\n' + (data || '');
+	var headers = { 'Content-Type': 'text/plain' };
+	/* (UniFi OS, behind UniFi's sign-in: UniFi's CSRF token on every request, as
+	   UniFi's own pages send it - UniFi's web server checks it; a new one comes
+	   back with the answers) */
+	if (window.LF_CSRF) headers['X-Csrf-Token'] = window.LF_CSRF;
 	return window.fetch(CGI, {
 		method: 'POST', body: body, credentials: 'same-origin', cache: 'no-store',
-		headers: { 'Content-Type': 'text/plain' }
+		headers: headers
 	}).then(function(r) {
+		var c = window.LF_UNIFI_LOGIN && (r.headers.get('X-Updated-Csrf-Token') || r.headers.get('X-Csrf-Token'));
+		if (c) window.LF_CSRF = c;
+		if (r.status === 401 && window.LF_UNIFI_LOGIN && typeof window.LF_ON_SIGNIN === 'function')
+			window.LF_ON_SIGNIN();
 		if (!r.ok)
-			throw new Error(r.status === 401 ? 'Not logged in - reload the page' : 'HTTP error ' + r.status);
+			throw new Error(r.status === 401 ? _('Not logged in - reload the page') : _('HTTP error %s').format(r.status));
 		return r.text();
 	}).then(function(t) {
 		var d;
-		try { d = JSON.parse(t); } catch (e) { throw new Error('Unexpected answer from the router'); }
+		try { d = JSON.parse(t); } catch (e) { throw new Error(_('Unexpected answer from the router')); }
 		if (d && d.signin && typeof window.LF_ON_SIGNIN === 'function')
 			window.LF_ON_SIGNIN();
 		if (d && d.error)
@@ -62,7 +71,7 @@ var cgiTransport = {
 			return call('read status').then(function(d) { return JSON.stringify(d); });
 		if ((m = /^\/tmp\/lobbyfence\/([A-Za-z0-9_]+)\.servers$/.exec(path)))
 			return call('read servers ' + m[1]).then(function(d) { return d.text; });
-		return Promise.reject(new Error('Not available: ' + path));
+		return Promise.reject(new Error(_('Not available: %s').format(path)));
 	},
 	running: function() { return call('running').then(function(d) { return !!d.running; }); }
 };
@@ -111,7 +120,11 @@ function E(tag, attr, data) {
 	return append(node, data);
 }
 
-function _(s) { return s; }
+/* the page's text in the router's language (lf-i18n.js), else as written */
+function _(s) {
+	var t = window.LFI18N && window.LFI18N.tr(s);
+	return t != null ? t : s;
+}
 
 /* LuCI's String.format: %s %d %f %x %% with flags, width and precision */
 String.prototype.format = function() {
@@ -135,7 +148,7 @@ String.prototype.format = function() {
 /* -------------------------------------------------------------------- L */
 
 var L = {
-	env: { platform: 'tomato' },
+	env: {},
 	resolveDefault: function(p, d) { return Promise.resolve(p).catch(function() { return d; }); },
 	toArray: function(v) {
 		if (v == null) return [];
@@ -143,8 +156,7 @@ var L = {
 		if (typeof v === 'object') return [ v ];
 		var s = String(v).trim();
 		return s === '' ? [] : s.split(/\s+/);
-	},
-	url: function() { return '#'; }
+	}
 };
 
 /* ------------------------------------------------------------------ uci */
@@ -323,19 +335,19 @@ var fs = {
 			return T.exec([ args[0] === 'restart' ? 'restart' : 'unknown' ]);
 		if (path === '/usr/sbin/lobbyfence' && args[0] === 'import-servers') {
 			if (args[1] !== IMPORT_PATH || importText == null || !T.importServers)
-				return Promise.reject(new Error('Not available: ' + args.join(' ')));
+				return Promise.reject(new Error(_('Not available: %s').format(args.join(' '))));
 			var text = importText;
 			importText = null;
 			return T.importServers(text);
 		}
 		if (path === '/usr/sbin/lobbyfence')
 			return T.exec(args);
-		return Promise.reject(new Error('Not available on FreshTomato: ' + path));
+		return Promise.reject(new Error(_('Not available on FreshTomato: %s').format(path)));
 	},
 	read: function(path) { return T.read(path); },
 	write: function(path, data) {
 		if (path !== IMPORT_PATH)
-			return Promise.reject(new Error('Not available: ' + path));
+			return Promise.reject(new Error(_('Not available: %s').format(path)));
 		importText = String(data);
 		return Promise.resolve(0);
 	}
@@ -419,7 +431,7 @@ var rpc = {
 					return { lobbyfence: { instances: running ? { instance1: { running: true } } : {} } };
 				});
 			};
-		return function() { return Promise.reject(new Error('not available')); };
+		return function() { return Promise.reject(new Error(_('Not available: %s').format(o.object + '.' + o.method))); };
 	}
 };
 
@@ -479,10 +491,16 @@ var view = {
 	}
 };
 
-/* evaluate a LuCI view file (it ends in "return view.extend({...})") and show it */
+/* evaluate a LuCI view file (it ends in "return view.extend({...})") and show it -
+   once the page's language is known (lf-i18n.js): the view's text and the
+   page's own (tabs, buttons) in it */
 function boot(url, container) {
-	return window.fetch(url, { credentials: 'same-origin', cache: 'no-cache' }).then(function(r) {
-		if (!r.ok) throw new Error('cannot load ' + url);
+	var lang = window.LFI18N ? window.LFI18N.ready : Promise.resolve();
+	return Promise.all([ window.fetch(url, { credentials: 'same-origin', cache: 'no-cache' }), lang ]).then(function(r) {
+		if (window.LFI18N)
+			window.LFI18N.apply(document);
+		r = r[0];
+		if (!r.ok) throw new Error(_('Cannot load %s').format(url));
 		return r.text();
 	}).then(function(src) {
 		var V = new Function('view', 'uci', 'fs', 'ui', 'rpc', 'poll', 'network', 'L', '_', 'E', src)(
@@ -500,7 +518,6 @@ function boot(url, container) {
 window.E = E;
 window._ = _;
 window.L = L;
-window.LF = { call: call, uci: uci, fs: fs, ui: ui, view: view, E: E, boot: boot, updateIndicator: updateIndicator,
-	parseConfig: parseConfig, serializeConfig: serializeConfig, replay: replay };
+window.LF = { uci: uci, ui: ui, E: E, boot: boot };
 
 })(window, document);

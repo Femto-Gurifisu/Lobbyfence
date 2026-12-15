@@ -1,9 +1,10 @@
 #!/bin/sh
-# Build the four LobbyFence release packages:
+# Build the five LobbyFence release packages:
 #   dist/lobbyfence-openwrt.tar.gz
 #   dist/lobbyfence-freshtomato.tar.gz
 #   dist/lobbyfence-asuswrt-merlin.tar.gz
 #   dist/lobbyfence-ddwrt.tar.gz
+#   dist/lobbyfence-unifi.tar.gz
 #
 # Each one unpacks to a folder named lobbyfence-install - not "lobbyfence",
 # which is the name of the folder a running LobbyFence keeps its memory files
@@ -64,12 +65,25 @@ list() { # platform -> the package's files, one per line
 		ddwrt)
 			echo ddwrt/install.sh
 			installer_files ddwrt/install.sh
-			echo freshtomato/lobbyfence.conf;;
+			echo freshtomato/lobbyfence.conf
+			# (lf-lagd, the lag where netem can't be used: what it is built from)
+			echo asuswrt-merlin/lagd/lf-lagd.c
+			echo asuswrt-merlin/lagd/build.sh
+			# (lf-netem, netem where the firmware's tc can't set it up: its source)
+			echo ddwrt/netem/lf-netem.c
+			echo ddwrt/netem/build.sh;;
+		unifi)
+			echo unifi/install.sh
+			installer_files unifi/install.sh
+			echo freshtomato/lobbyfence.conf
+			# (lf-lagd, the lag - UniFi OS has no netem: what it is built from)
+			echo asuswrt-merlin/lagd/lf-lagd.c
+			echo asuswrt-merlin/lagd/build.sh;;
 	esac
 }
 
 mkdir -p "$OUT"
-for p in openwrt freshtomato asuswrt-merlin ddwrt; do
+for p in openwrt freshtomato asuswrt-merlin ddwrt unifi; do
 	rm -rf "$WORK/$TOP"
 	mkdir -p "$WORK/$TOP"
 	list "$p" | LC_ALL=C sort -u > "$WORK/$p.list"
@@ -81,10 +95,11 @@ for p in openwrt freshtomato asuswrt-merlin ddwrt; do
 	# the same file modes for everyone: scripts and programs executable, the rest not
 	find "$WORK/$TOP" -type d -exec chmod 755 {} +
 	find "$WORK/$TOP" -type f -exec chmod 644 {} +
-	for x in install.sh freshtomato/install.sh asuswrt-merlin/install.sh ddwrt/install.sh \
+	for x in install.sh freshtomato/install.sh asuswrt-merlin/install.sh ddwrt/install.sh unifi/install.sh unifi/lobbyfence \
 		files/usr/sbin/lobbyfence files/etc/init.d/lobbyfence freshtomato/lobbyfence asuswrt-merlin/lobbyfence \
 		ddwrt/lobbyfence ddwrt/mypage.sh freshtomato/www/lobbyfence.cgi ddwrt/www/cgi-bin/lobbyfence.cgi \
-		asuswrt-merlin/bin/lf-lagd freshtomato/modules/build-netem.sh asuswrt-merlin/lagd/build.sh; do
+		asuswrt-merlin/bin/lf-lagd freshtomato/modules/build-netem.sh asuswrt-merlin/lagd/build.sh \
+		ddwrt/bin/lf-netem ddwrt/netem/build.sh; do
 		[ ! -f "$WORK/$TOP/$x" ] || chmod 755 "$WORK/$TOP/$x"
 	done
 	( cd "$WORK" && LC_ALL=C tar -cf - --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name "$TOP" ) | gzip -9n > "$OUT/lobbyfence-$p.tar.gz"

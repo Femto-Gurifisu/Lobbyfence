@@ -24,6 +24,8 @@ LF_CONNTRACK="${LF_CONNTRACK:-/proc/net/nf_conntrack}"
 TC="${LF_TC:-tc}"
 IPCMD="${LF_IP:-ip}"
 LAG_MASK=0x7f000000
+# where a lag zone's number sits in the mark (zone n: n << LAG_SHIFT, inside LAG_MASK)
+LAG_SHIFT=24
 LAG_HANDLE=7a
 LF_NETEM_KO="${LF_NETEM_KO:-${LF_HOME:-/jffs/lobbyfence}/modules/$(uname -r 2>/dev/null)/sch_netem.ko}"
 # netem is guarded on every boot it is used: the guard file (holding this
@@ -261,10 +263,13 @@ ipt_v6_off() { # rejected|incomplete detail rules-file
 	ipt_remove 6
 }
 
+# (a kernel older than the ipset program - UniFi OS on the UDM Pro, kernel 4.19 -
+# makes every ipset command warn "Kernel support protocol versions 6-6 while
+# userspace supports protocol versions 6-7": harmless, and not the reason)
 ipset_restore() { # file
 	[ -s "$1" ] || return 0
 	if ! $IPSET -exist restore < "$1" 2> "$LF_RUN/ipset.err"; then
-		log err "ipset rejected $1: $(head -n 3 "$LF_RUN/ipset.err" | tr '\n' ' ')"
+		log err "ipset rejected $1: $(grep -v 'protocol versions' "$LF_RUN/ipset.err" | head -n 3 | tr '\n' ' ')"
 		return 1
 	fi
 	rm -f "$LF_RUN/ipset.err"
@@ -481,17 +486,35 @@ ipt_ctf_zone() { # zone family
 # LobbyFence's chains that exist right now in a table: ipt_chains 4|6 filter|mangle
 ipt_chains() { $(ipt_of "$1") -t "$2" -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^LF_/ { print $2 }'; }
 
+# does this kernel / iptables know a target (in that table)? Tried once in a
+# scratch chain, remembered until the next reboot.  ipt_target_ok 4|6 'TARGET [options]' [table]
+ipt_target_ok() {
+	local f="$1" t="$2" tb="${3:-filter}" key r
+	key="$LF_RUN/target.$f.$( [ "$tb" = filter ] || echo "$tb.")$(echo "$t" | tr -c 'A-Za-z0-9\n' '_')"
+	if [ ! -f "$key" ]; then
+		r="$IPT_RESTORE"; [ "$f" = 6 ] && r="$IP6T_RESTORE"
+		if printf '*%s\n:LF_TEST - [0:0]\n-A LF_TEST -j %s\nCOMMIT\n' "$tb" "$t" | $r -n >/dev/null 2>&1; then
+			echo 1 > "$key"
+		else
+			echo 0 > "$key"
+		fi
+		printf '*%s\n:LF_TEST - [0:0]\n-X LF_TEST\nCOMMIT\n' "$tb" | $r -n >/dev/null 2>&1
+	fi
+	[ "$(cat "$key" 2>/dev/null)" = 1 ]
+}
+
 # the iptables-restore lines that leave exactly <want> (0|1) jumps from a
 # built-in chain to one of LobbyFence's: counted, not just checked - a jump
 # added twice (two applies at once, a check that failed on the xtables lock)
 # would otherwise stay behind when LobbyFence is stopped. Nothing is changed
-# when iptables can't be asked.   ipt_jump 4|6 table chain target want
+# when iptables can't be asked. A new jump goes first in the chain - or last,
+# with "end".   ipt_jump 4|6 table chain target want [end]
 ipt_jump() {
 	local out n
 	out="$($(ipt_of "$1") -t "$2" -S "$3" 2>/dev/null)" || return 0
 	n="$(printf '%s\n' "$out" | grep -c -x -- "-A $3 -j $4")"
 	if [ "${n:-0}" -lt "$5" ]; then
-		echo "-I $3 1 -j $4"
+		if [ "${6:-}" = end ]; then echo "-A $3 -j $4"; else echo "-I $3 1 -j $4"; fi
 	else
 		while [ "$n" -gt "$5" ]; do echo "-D $3 -j $4"; n=$((n - 1)); done
 	fi
@@ -529,26 +552,33 @@ ipt_rules_file() { # 4|6 ctf
 }
 
 ipt_rules_write() { # 4|6 ctf
-	local f="$1" z cmd old want="$LF_RUN/chains.want.$$" zr="$LF_RUN/zone.rules.$$" e="$LF_RUN/rules.err.$$"
+	local f="$1" z cmd old zp want e="$LF_RUN/rules.err.$$"
 	cmd="$(ipt_of "$f")"
-	# (the temporary files are this command's own: no other one can empty them)
 	{
 		echo "*filter"
 		echo ":LF_FWD - [0:0]"
-		for z in $ZONES_ON; do
+		# The zones' part is kept in memory. It went through a file of its own
+		# before - and an Asus router found that file gone right after writing
+		# it, twice (the IPv6 rules came out without their zone). Heredocs, not
+		# printf: on Asus printf is a program, and takes no argument over 128 KB.
+		zp="$(for z in $ZONES_ON; do
 			zone_load "$z"
 			Z_LAG_MARK="$(ipt_lag_mark "$z")"
 			ipt_zone "$z" "$f"
-		done > "$zr"
+		done)"
 		# (for a note when the file comes out without a zone: how big the zones' part was)
-		RW_PART="$(if [ -f "$zr" ]; then echo "$(wc -c < "$zr" | tr -d ' ') bytes"; else echo "no file"; fi)"
-		awk '/^:/ { print substr($1, 2) }' "$zr" > "$want"
-		echo LF_FWD >> "$want"
+		RW_PART="${#zp} bytes"
+		want=" $(awk '/^:/ { printf "%s ", substr($1, 2) }' <<EOF
+$zp
+EOF
+)LF_FWD "
 		# chains of zones that are gone: emptied, then removed below
-		for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo ":$old - [0:0]"; done
-		cat "$zr"
+		for old in $(ipt_chains "$f" filter); do case "$want" in *" $old "*) ;; *) echo ":$old - [0:0]";; esac; done
+		[ -n "$zp" ] && cat <<EOF
+$zp
+EOF
 		ipt_jump "$f" filter FORWARD LF_FWD 1
-		for old in $(ipt_chains "$f" filter); do grep -qx "$old" "$want" || echo "-X $old"; done
+		for old in $(ipt_chains "$f" filter); do case "$want" in *" $old "*) ;; *) echo "-X $old";; esac; done
 		echo "COMMIT"
 		# (some firmware has no mangle table for IPv6)
 		$cmd -t mangle -n -L FORWARD >/dev/null 2>&1 && ipt_mangle "$f" "$2"
@@ -556,7 +586,7 @@ ipt_rules_write() { # 4|6 ctf
 	# what the shell and the tools said meanwhile: kept for that note, and passed on
 	RW_ERR="$(head -n 3 "$e" 2>/dev/null | tr '\n' ' ')"
 	cat "$e" >&2 2>/dev/null
-	rm -f "$zr" "$want" "$e"
+	rm -f "$e"
 }
 
 # the zones a family's rules file has no chains for: " zone <a> zone <b>"
@@ -574,7 +604,7 @@ ipt_file_missing() { # 4|6
 		$1 == "-X" { delete have[$2] }
 		END { n = split(zones, z, " ")
 			for (i = 1; i <= n; i++)
-				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = o (o == "" ? " " : ", ") "zone " z[i]
+				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = (o == "" ? " " : o ", ") "zone " z[i]
 			printf "%s", o }' "$FW_RULES.$1" 2>/dev/null
 }
 
@@ -595,7 +625,7 @@ ipt_missing() { # 4|6 zones
 			if (!jump) o = " the jump into its rules"
 			n = split(zones, z, " ")
 			for (i = 1; i <= n; i++)
-				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = o (o == "" ? " " : ", ") "zone " z[i]
+				if (!(("LF_" z[i] "_o" f) in have) || !(("LF_" z[i] "_i" f) in have)) o = (o == "" ? " " : o ", ") "zone " z[i]
 			printf "%s", o
 		}' "$t"
 	rm -f "$t"
@@ -687,10 +717,11 @@ fw_complete() {
 
 # the mangle table: CTF bypass chains (FreshTomato) and what the platform adds
 # (fw_mangle_extra: chain lines and rules on stdout, its hooks in MANGLE_HOOKS
-# as "BUILTIN:CHAIN ..."); LobbyFence chains no longer wanted are taken out
+# as "BUILTIN:CHAIN ..." - first in the built-in chain - or MANGLE_HOOKS_END -
+# last in it); LobbyFence chains no longer wanted are taken out
 ipt_mangle() { # family ctf
 	local f="$1" ctf="$2" body="$LF_RUN/mangle.rules.$$" want="$LF_RUN/mchains.want.$$" z old h b
-	MANGLE_HOOKS=""
+	MANGLE_HOOKS=""; MANGLE_HOOKS_END=""
 	{
 		if [ "$ctf" = 1 ]; then
 			echo ":LF_CTF_IN - [0:0]"
@@ -712,6 +743,9 @@ ipt_mangle() { # family ctf
 	for h in $MANGLE_HOOKS; do
 		ipt_jump "$f" mangle "${h%%:*}" "${h#*:}" 1
 	done
+	for h in $MANGLE_HOOKS_END; do
+		ipt_jump "$f" mangle "${h%%:*}" "${h#*:}" 1 end
+	done
 	for old in $(ipt_chains "$f" mangle); do
 		grep -qx "$old" "$want" && continue
 		for b in PREROUTING INPUT FORWARD OUTPUT POSTROUTING; do
@@ -724,10 +758,13 @@ ipt_mangle() { # family ctf
 }
 
 # platform hooks (nothing to do on FreshTomato): before the rules are written,
-# additions to the mangle table, after the rules are in place
+# additions to the mangle table, after the rules are in place; another way to
+# add the lag when netem can't (0 = it does now), and stopping that again
 fw_prepare() { :; }
 fw_mangle_extra() { :; }
 fw_after_rules() { :; }
+fw_lag_fallback() { return 1; }
+fw_lag_stop() { :; }
 
 # ---------------------------------------------------------------- backend API
 
@@ -814,18 +851,45 @@ ipt_lag_mark() { # zone -> its mark, empty when the zone has no lag
 	local zn
 	[ "$LAG_SUPPORTED" = 1 ] || return 0
 	for zn in $LAG_ZONES; do
-		[ "${zn%%:*}" = "$1" ] && { printf '0x%08x' $(( ${zn#*:} << 24 )); return 0; }
+		[ "${zn%%:*}" = "$1" ] && { printf '0x%08x' $(( ${zn#*:} << LAG_SHIFT )); return 0; }
 	done
 }
 
 # netem arguments for the zone loaded with zone_load
+# the kernel's queue timer: how finely it can time a packet's release, in ms
+# (0: 1 ms or finer). Without high-resolution timers it ticks with the
+# kernel's clock (100 Hz: every 10 ms), and netem holds each packet until the
+# first tick after its time - half a step more on average.
+lag_timer_step() {
+	local hz
+	hz="$(awk '{ print $4; exit }' "${LF_PSCHED:-/proc/net/psched}" 2>/dev/null)"
+	case "$hz" in ""|*[!0-9a-fA-F]*) echo 0; return;; esac
+	hz=$(printf '%d' "0x$hz" 2>/dev/null) || { echo 0; return; }
+	if [ "$hz" -gt 0 ] && [ "$hz" -lt 1000 ]; then echo $(( (1000 + hz / 2) / hz )); else echo 0; fi
+}
+
+# microseconds as the milliseconds tc, lf-netem and lf-lagd take: 7500 -> 7.5
+us_ms() {
+	local f=$(($1 % 1000 + 1000))
+	f="${f#1}"
+	while :; do case "$f" in *0) f="${f%0}";; *) break;; esac; done
+	echo "$(($1 / 1000))${f:+.$f}"
+}
+
 ipt_netem_args() {
-	local a="limit 10000" dl="$Z_LAG_DELAY" jt="$Z_LAG_JITTER"
-	# both ways: the packets pass twice (out and back), so each pass gets half
+	local a="limit 10000" dl=$((Z_LAG_DELAY * 1000)) jt=$((Z_LAG_JITTER * 1000)) st
+	# both ways: the packets pass twice (out and back), so each pass gets half -
+	# to the half millisecond (15 ms: 7.5 each way, not 7)
 	if [ "$Z_LAG_DIR" = both ]; then dl=$((dl / 2)); jt=$((jt / 2)); fi
+	# a coarse queue timer adds half its step on average: taken off, so the
+	# extra ping matches the setting on average
+	st="$(lag_timer_step)"
+	if [ "$st" -gt 1 ] && [ "$dl" -gt 0 ]; then
+		dl=$((dl - st * 500)); [ "$dl" -lt 0 ] && dl=0
+	fi
 	if [ "$dl" -gt 0 ] || [ "$jt" -gt 0 ]; then
-		a="$a delay ${dl}ms"
-		[ "$jt" -gt 0 ] && a="$a ${jt}ms"
+		a="$a delay $(us_ms "$dl")ms"
+		[ "$jt" -gt 0 ] && a="$a $(us_ms "$jt")ms"
 	fi
 	case "$Z_LAG_LOSS" in *[1-9]*) a="$a loss ${Z_LAG_LOSS}%";; esac
 	echo "$a"
@@ -836,7 +900,7 @@ uptime_s() { awk '{ printf "%d", $1 }' /proc/uptime; }
 
 # the kernel build and module netem works with ("works" holds for these only)
 netem_id() {
-	echo "$(uname -r 2>/dev/null) $(uname -v 2>/dev/null | tr -c 'A-Za-z0-9.:+\n' '_') $(cksum < "$LF_NETEM_KO" 2>/dev/null | awk '{ print $1 }')"
+	echo "$(uname -r 2>/dev/null) $(uname -v 2>/dev/null | tr -c 'A-Za-z0-9.:+\n' '_') $(cksum 2>/dev/null < "$LF_NETEM_KO" | awk '{ print $1 }')"
 }
 netem_ok() { [ -f "$LF_NETEM_OK" ] && [ "$(cat "$LF_NETEM_OK" 2>/dev/null)" = "$(netem_id)" ]; }
 
@@ -923,6 +987,43 @@ ipt_netem_load() {
 	log notice "lag simulator: netem module loaded"
 }
 
+# tc could not set up netem: NETEM_WHY (its first line of output, empty when
+# it said nothing) and its exit code -> NETEM_ERR, the error code for the map.
+# "No such file or directory": the kernel has no netem; "Unknown qdisc": tc
+# doesn't know it; anything else - or nothing at all - is tcfail, shown with
+# tc's words or how it ended (a backend that can tell more replaces this)
+fw_netem_fail() { # tc's exit code
+	case "$NETEM_WHY" in
+		*"nknown qdisc"*) NETEM_ERR=tcnonetem;;
+		*"No such file or directory"*) NETEM_ERR=nonetem;;
+		*) NETEM_ERR=tcfail;;
+	esac
+	[ -n "$NETEM_WHY" ] || NETEM_WHY="$(tc_silent_why "$1")"
+}
+
+# a netem queue on one band of ours (the zone loaded with zone_load): with tc -
+# a backend whose tc can't may have another way. Output: what went wrong.
+fw_netem_add() { # device parent handle
+	# shellcheck disable=SC2046
+	$TC qdisc add dev "$1" parent "$2" handle "$3" netem $(ipt_netem_args) 2>&1
+}
+
+# the filter that sends a lag zone's packets (its mark) to its band: tc, or
+# (backend) another way. Output: what went wrong.
+fw_filter_add() { # device parent mark/mask flowid
+	$TC filter add dev "$1" parent "$2" protocol all prio 1 handle "$3" fw flowid "$4" 2>&1
+}
+
+# tc failed without a word: what its exit code says (above 128 it crashed -
+# killed by signal code-128; 11 is a segmentation fault)
+tc_silent_why() { # exit-code [program]
+	if [ "$1" -gt 128 ] 2>/dev/null; then
+		echo "${2:-tc} crashed without a message (signal $(($1 - 128))$([ "$1" = 139 ] && echo ': segmentation fault'))"
+	else
+		echo "${2:-tc} failed without a message (exit code $1)"
+	fi
+}
+
 # where a zone's downloads leave (towards the device) and where uploads leave (WAN)
 ipt_lag_devs() {
 	local zones="$1" z a d out=""
@@ -941,10 +1042,89 @@ ipt_lag_devs() {
 	LAG_UP_DEVS="$d"
 }
 
+# ---- lf-lagd: LobbyFence's own lag helper, where netem can't be used (Asus
+# routers, DD-WRT builds without a working netem). The zone's packets go to an
+# NFQUEUE queue of their own (7401..7412), its lf-lagd holds them for the
+# zone's delay; "--queue-bypass": without lf-lagd they pass without lag.
+# (LF_LAGD and LAG_QBASE come from the backend)
+
+lag_queue_target() { echo "NFQUEUE --queue-num $1 --queue-bypass"; }
+
+# lf-lagd arguments for the zone loaded with zone_load: each packet waits
+# once, so "both" gives each direction half the ping and jitter
+lagd_args() {
+	local dl=$((Z_LAG_DELAY * 1000)) jt=$((Z_LAG_JITTER * 1000))
+	if [ "$Z_LAG_DIR" = both ]; then dl=$((dl / 2)); jt=$((jt / 2)); fi
+	echo "-d $(us_ms "$dl") -j $(us_ms "$jt") -l $Z_LAG_LOSS"
+}
+
+lagd_pid() { # zone -> pid if running
+	local p
+	p="$(cat "$LF_RUN/lagd.$1.pid" 2>/dev/null)"
+	# really lf-lagd (not a finished one waiting to be reaped, nor a reused pid)
+	[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null && echo "$p"
+}
+
+lagd_start() { # zone queue -> 0 when it runs
+	local z="$1" q="$2" p n=0
+	# shellcheck disable=SC2046
+	"$LF_LAGD" -q "$q" $(lagd_args) </dev/null >/dev/null 2>"$LF_RUN/lagd.$z.log" 8>&- 9>&- &
+	p=$!
+	echo "$p" > "$LF_RUN/lagd.$z.pid"
+	# it binds its queue at once - a failure shows within a moment
+	while [ "$n" -lt 4 ]; do
+		sleep 1
+		kill -0 "$p" 2>/dev/null || break
+		grep -q "delay" "$LF_RUN/lagd.$z.log" 2>/dev/null && return 0
+		n=$((n + 1))
+	done
+	kill -0 "$p" 2>/dev/null && return 0
+	log warning "lag simulator (zone $z): lf-lagd stopped: $(tail -n 1 "$LF_RUN/lagd.$z.log" 2>/dev/null)"
+	rm -f "$LF_RUN/lagd.$z.pid"
+	return 1
+}
+
+# every lf-lagd stopped - the ones started for the zones, and any left from
+# before a crash of this script
+lagd_stop_all() {
+	local f p
+	for f in "$LF_RUN"/lagd.*.pid; do
+		[ -f "$f" ] || continue
+		p="$(cat "$f")"
+		# (only while it is lf-lagd: the number may belong to another program by now)
+		[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null && kill "$p" 2>/dev/null
+		rm -f "$f"
+	done
+	for p in $(pidof lf-lagd 2>/dev/null); do kill "$p" 2>/dev/null; done
+	rm -f "$LF_RUN"/lagd.*.restarts
+}
+
+# every pass: an lf-lagd that stopped is started again - 3 times, then its
+# zone says so until the next Save & Apply
+lagd_check() {
+	local zn z n r
+	for zn in $(cat "$LF_RUN/lag.zones" 2>/dev/null); do
+		z="${zn%%:*}"; n="${zn#*:}"
+		[ -f "$LF_RUN/lag.$z.err" ] && continue
+		[ -n "$(lagd_pid "$z")" ] && continue
+		r="$(cat "$LF_RUN/lagd.$z.restarts" 2>/dev/null)"; r=$((${r:-0} + 1))
+		echo "$r" > "$LF_RUN/lagd.$z.restarts"
+		if [ "$r" -gt 3 ]; then
+			echo lagdfail > "$LF_RUN/lag.$z.err"
+			log warning "lag simulator (zone $z): lf-lagd keeps stopping - switched off until the next Save & Apply"
+			continue
+		fi
+		log notice "lag simulator (zone $z): lf-lagd was not running - starting it again"
+		zone_load "$z"
+		lagd_start "$z" $((LAG_QBASE + n)) || echo lagdfail > "$LF_RUN/lag.$z.err"
+	done
+	return 0
+}
+
 # our queue on a device: a prio qdisc (handle 7a:) whose first 3 bands carry
 # everything as before, plus one netem band per lag zone picked by the mark
 ipt_lag_dev() { # device "zone:index ..."
-	local d="$1" zl="$2" root zn z n bands=3 b
+	local d="$1" zl="$2" root zn z n bands=3 b e rc
 	root="$($TC qdisc show dev "$d" 2>/dev/null | awk '/ root / { print $2, $3; exit }')"
 	case "$root" in
 		""|*" 0:") ;;                                           # the kernel's default queue
@@ -960,20 +1140,31 @@ ipt_lag_dev() { # device "zone:index ..."
 	for zn in $zl; do
 		z="${zn%%:*}"; n="${zn#*:}"; b=$((b + 1))
 		zone_load "$z"
-		# shellcheck disable=SC2046
-		$TC qdisc add dev "$d" parent $LAG_HANDLE:$(printf '%x' $b) handle $(printf '%x' $((0x80 + n))): netem $(ipt_netem_args) 2>/dev/null || \
-			{ NETEM_ERR="nonetem"; return 1; }
-		$TC filter add dev "$d" parent $LAG_HANDLE: protocol all prio 1 handle $(printf '0x%x' $((n << 24)))/$LAG_MASK fw \
-			flowid $LAG_HANDLE:$(printf '%x' $b) 2>/dev/null || { NETEM_ERR="nofilter"; return 1; }
+		# (what tc says is kept - or, when it says nothing, how it ended: its
+		# exit code, a crash)
+		e="$(fw_netem_add "$d" "$LAG_HANDLE:$(printf '%x' $b)" "$(printf '%x' $((0x80 + n))):")" || {
+			rc=$?
+			NETEM_WHY="$(echo "$e" | grep . | head -n 1)"
+			fw_netem_fail "$rc"
+			log warning "lag simulator: $d: netem could not be set up: $NETEM_WHY"
+			return 1
+		}
+		e="$(fw_filter_add "$d" "$LAG_HANDLE:" "$(printf '0x%x' $((n << LAG_SHIFT)))/$LAG_MASK" "$LAG_HANDLE:$(printf '%x' $b)")" || {
+			NETEM_ERR="nofilter"; NETEM_WHY="$(echo "$e" | grep . | head -n 1)"
+			log warning "lag simulator: $d: the filter for the lag band could not be set up: ${NETEM_WHY:-no message}"
+			return 1
+		}
 	done
 }
 
 ipt_lag_clear() {
 	local d
 	for d in $(cat "$LF_RUN/lag.devs" 2>/dev/null); do
+		case "$d" in queue*) continue;; esac       # (lf-lagd's queues: fw_lag_stop)
 		$TC qdisc show dev "$d" 2>/dev/null | grep -q "^qdisc prio $LAG_HANDLE: root" && $TC qdisc del dev "$d" root 2>/dev/null
 	done
-	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN/lag.updev"
+	fw_lag_stop
+	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN/lag.updev" "$LF_RUN/lag.detail"
 }
 
 ipt_lag_apply() {
@@ -986,7 +1177,7 @@ ipt_lag_apply() {
 		log warning "zone $z: at most 12 zones can use the lag simulator at once - not for this one"
 	done
 	[ -n "$LAG_ZONES" ] || { netem_trial_stop; return 0; }
-	NETEM_ERR=""
+	NETEM_ERR=""; NETEM_WHY=""
 	if ! have "$TC"; then NETEM_ERR="notc"
 	else ipt_netem_load
 	fi
@@ -1005,28 +1196,32 @@ ipt_lag_apply() {
 		fi
 	fi
 	echo "$LAG_ZONES" > "$LF_RUN/lag.zones"
-	for zn in $LAG_ZONES; do
-		z="${zn%%:*}"
-		if [ -n "$NETEM_ERR" ]; then
-			echo "$NETEM_ERR" > "$LF_RUN/lag.$z.err"
-		else
-			zone_load "$z"
-			log notice "zone $z: lag simulator on ($Z_LAG_DIR: $(ipt_netem_args))"
-		fi
-	done
-	if [ -n "$NETEM_ERR" ]; then
-		ipt_lag_clear; echo "$LAG_ZONES" > "$LF_RUN/lag.zones"
-		for zn in $LAG_ZONES; do echo "$NETEM_ERR" > "$LF_RUN/lag.${zn%%:*}.err"; done
-		for z in $LAG_OVER; do echo toomany > "$LF_RUN/lag.$z.err"; done
-		# the queues are gone again before carrying traffic: we got through
-		# loading and setting up, the trial starts again on the next use
-		[ "$NETEM_ERR" = netemcrash ] || netem_trial_unused
+	if [ -z "$NETEM_ERR" ]; then
+		for zn in $LAG_ZONES; do
+			zone_load "${zn%%:*}"
+			log notice "zone ${zn%%:*}: lag simulator on ($Z_LAG_DIR: $(ipt_netem_args))"
+		done
+		return 0
 	fi
+	ipt_lag_clear; echo "$LAG_ZONES" > "$LF_RUN/lag.zones"
+	# the queues are gone again before carrying traffic: we got through
+	# loading and setting up, the trial starts again on the next use
+	[ "$NETEM_ERR" = netemcrash ] || netem_trial_unused
+	# another way to add the lag on this platform? (DD-WRT: lf-lagd)
+	if ! fw_lag_fallback; then
+		for zn in $LAG_ZONES; do echo "$NETEM_ERR" > "$LF_RUN/lag.${zn%%:*}.err"; done
+		# (the system's own words about it, for the page and the debug report)
+		[ -n "$NETEM_WHY" ] && echo "$NETEM_WHY" > "$LF_RUN/lag.detail"
+	fi
+	for z in $LAG_OVER; do echo toomany > "$LF_RUN/lag.$z.err"; done
+	return 0
 }
 
 # a WAN reconnect or network restart recreates devices and drops our queue
 ipt_lag_check() {
 	local d
+	# (lf-lagd carries the lag - DD-WRT without a working netem: its own check)
+	if [ "$(cat "$LF_RUN/lag.kind" 2>/dev/null)" = nfqueue ]; then lagd_check; return 0; fi
 	[ -s "$LF_RUN/lag.devs" ] || return 0
 	netem_trial_check
 	# the internet connection moved to another device (multi-WAN failover):
@@ -1232,33 +1427,58 @@ fw_diag() {
 	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo "not filtered ($(v6_off_why))"; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; elif [ -f "$LF_RUN/v6.noct" ]; then echo 'filtered, without the rules that look at connection states'; else echo filtered; fi)"
 	echo "hardware acceleration (CTF): $(fw_ctf && echo 'on - game devices are marked so their traffic is still checked' || echo off)"
 	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo "netem module for $(uname -r) $(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" && echo loaded || echo 'not loaded')" || echo "no netem module for $(uname -r)")"
+	echo "  queue timer: $(st="$(lag_timer_step)"; [ "$st" -gt 0 ] && echo "steps of $st ms (netem's delay is set $(us_ms $((st * 500))) ms lower to match on average)" || echo "fine (1 ms or finer)")"
 }
 
 fw_status_json() {
 	printf '"platform":"tomato","lag_supported":%s,"offload":false,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)"
-	printf '"kernel":"%s","netem":%s,' "$(uname -r 2>/dev/null)" "$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo true || echo false)"
+	# "lag_step": the queue timer's step (the page says the lag is timed that coarsely)
+	printf '"kernel":"%s","netem":%s,"lag_step":%s,' "$(uname -r 2>/dev/null)" "$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo true || echo false)" "$(lag_timer_step)"
 	printf '"ipv6":"%s",' "$(if [ -f "$LF_RUN/v6.off" ]; then echo off; elif ! fw_v6; then echo none; elif [ -f "$LF_RUN/v6.noset" ]; then echo no-learning; else echo on; fi)"
 	printf '"ctf":%s,"conntrack":%s,"tc":%s,"pkg":"",' "$(fw_ctf && echo true || echo false)" \
 		"$(have conntrack && echo true || echo false)" "$(have "$TC" && echo true || echo false)"
 }
 
-# for the debug report: LobbyFence's rules and sets (sizes, not their contents), lag
+# for the debug report: the short state first - the automatic report keeps only
+# the first 150 lines of this - then how many addresses each set holds (one line
+# a zone) and LobbyFence's rules
 fw_debug() {
 	local t f v
+	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo supported || echo 'not supported')$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo ', netem loaded')"
+	v="$(ls "$LF_RUN"/v6.* 2>/dev/null | sed 's#.*/##' | tr '\n' ' ')"
+	echo "IPv6 state: ${v:-normal (no IPv6 fallback in use)}"
+	[ -f "$LF_RUN/v6.refused" ] && echo "  $(head -n 1 "$LF_RUN/v6.refused")"
+	[ -s "$LF_RUN/ipt.incomplete" ] && echo "the last rules load that was not complete: $(grep -v '^ ' "$LF_RUN/ipt.incomplete" | tail -n 1) (all of them: at the end)"
+	echo
+	echo "ipsets (how many addresses each holds):"
+	# (the members counted where the kernel's header has no "Number of entries" -
+	# a DD-WRT kernel 4.4 showed "?" for every set)
+	$IPSET list 2>/dev/null | awk '
+		function out(   z, k) {
+			if (e == "?") e = m
+			if (n !~ /^lf_/) return
+			z = substr(n, 4); k = z
+			if (match(z, /_[a-z0-9]+$/)) { k = substr(z, RSTART + 1); z = substr(z, 1, RSTART - 1) } else z = ""
+			if (!(z in line)) { order[++nz] = z; line[z] = "" }
+			line[z] = line[z] (line[z] == "" ? "" : ", ") k " " e
+		}
+		/^Name: / { if (n != "") out(); n = $2; e = "?"; m = 0; mem = 0; next }
+		/^Number of entries: / { e = $4; next }
+		/^Members:/ { mem = 1; next }
+		mem && NF { m++ }
+		END { if (n != "") out(); for (i = 1; i <= nz; i++) printf "  lf_%s%s: %s\n", order[i], (order[i] == "" ? "*" : "_*"), line[order[i]] }' | head -n 60
+	if have "$TC"; then
+		echo
+		echo "traffic control:"
+		$TC qdisc show 2>&1 | head -n 40
+	fi
+	echo
 	for f in $(fw_families); do
 		for t in mangle filter raw; do
 			echo "$( [ "$f" = 6 ] && echo ip6tables || echo iptables ) -t $t (LobbyFence's rules):"
 			$(ipt_of "$f") -t "$t" -S 2>&1 | grep -E 'LF_|lf_' | head -n 150
 		done
 	done
-	echo
-	echo "ipsets (headers):"
-	$IPSET list -t 2>/dev/null | awk '/^Name: / { p = ($2 ~ /^lf_/) } p' | head -n 200
-	echo
-	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo supported || echo 'not supported')$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo ', netem loaded')"
-	have "$TC" && $TC qdisc show 2>&1 | head -n 40
-	v="$(ls "$LF_RUN"/v6.* 2>/dev/null | sed 's#.*/##' | tr '\n' ' ')"
-	echo "IPv6 state: ${v:-normal (no IPv6 fallback in use)}"
 	if [ -f "$LF_RUN/v6.refused" ]; then
 		echo
 		case "$(head -n 1 "$LF_RUN/v6.refused")" in

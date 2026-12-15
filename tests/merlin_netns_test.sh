@@ -87,9 +87,10 @@ waitfor '[ -s "$LF_RUN/status.json" ] && [ -L "$W/www/user/lobbyfence/d" ] && [ 
 grep -q "start" "$W/other.log" 2>/dev/null && pass "the other add-on still starts too" || fail "other add-on not started"
 page_name="$(cat "$LF_RUN/webui_page")"
 cmp -s "$W/www/user/$page_name" "$LF_HOME/www/lobbyfence.asp" && pass "page mounted as /$page_name (Merlin's helper.sh)" || fail "page: $page_name"
-grep -A1 'url: "Tools_OtherSettings.asp", tabName:' "$W/tmp/menuTree.js" | grep -q "{url: \"$page_name\", tabName: \"LobbyFence\"}," \
+grep 'index: "menu_LobbyFence"' "$W/tmp/menuTree.js" | grep -q "{url: \"$page_name\", tabName: \"LobbyFence\"}" \
+	&& ! grep -q "^{url: \"$page_name\", tabName: \"LobbyFence\"},\$" "$W/tmp/menuTree.js" \
 	&& inr awk -v f="$W/www/require/modules/menuTree.js" '$2 == f { m = 1 } END { exit !m }' /proc/mounts \
-	&& pass "LobbyFence tab under Administration (after Tweaks), laid over the menu file" || fail "menu: $(grep -n LobbyFence "$W/tmp/menuTree.js")"
+	&& pass "LobbyFence has its own entry in the left menu, laid over the menu file" || fail "menu: $(grep -n LobbyFence "$W/tmp/menuTree.js")"
 for f in app.asp map.js lf-shim.js lf-merlin.js settings.js; do [ -e "$W/www/user/lobbyfence/$f" ] || fail "web file $f missing"; done
 [ -s "$W/www/user/lobbyfence/d/config.json" ] && [ -s "$W/www/user/lobbyfence/d/status.json" ] && [ -s "$W/www/user/lobbyfence/d/cs.json" ] \
 	&& pass "the page's data files are there (settings, status)" || fail "data files: $(ls "$W/www/user/lobbyfence/d/")"
@@ -309,7 +310,7 @@ pages="$(grep -l 'LobbyFence for Asuswrt-Merlin' "$W"/www/user/user*.asp 2>/dev/
 page_name="$(cat "$LF_RUN/webui_page")"
 [ "$pages" = 1 ] && cmp -s "$W/www/user/$page_name" "$LF_HOME/www/lobbyfence.asp" \
 	&& pass "after the update: one page slot, holding the new page" || fail "page slots after the update: $pages ($(ls "$W/www/user"))"
-expect "...and one LobbyFence tab in the menu" 1 "$(grep -c 'tabName: "LobbyFence"' "$W/tmp/menuTree.js")"
+expect "...and one LobbyFence entry in the menu" 1 "$(grep -c 'tabName: "LobbyFence"' "$W/tmp/menuTree.js")"
 expect "filtering after the update" "45.10.0.1 ok 99.30.0.1 blocked" "$(probe 45.10.0.1 99.30.0.1)"
 
 # --- 10. uninstall

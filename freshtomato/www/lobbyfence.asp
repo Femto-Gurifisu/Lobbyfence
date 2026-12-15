@@ -14,6 +14,9 @@
 <link rel="stylesheet" type="text/css" href="tomato.css?rel=<% version(); %>">
 <% css(); %>
 <script src="tomato.js?rel=<% version(); %>"></script>
+<!-- LobbyFence's text in the browser's language (FreshTomato has no language setting) -->
+<script>window.LF_PLATFORM = 'tomato';</script>
+<script src="/ext/lobbyfence/lf-i18n.js?v=@LFVER@"></script>
 <script>
 
 //	<% nvram(''); %>
@@ -35,6 +38,7 @@ function init() {
 	lfPhone();
 	lfFit();
 	window.addEventListener('resize', lfFit);
+	if (window.LFI18N) window.LFI18N.load().then(function() { window.LFI18N.apply(document); });
 }
 </script>
 <style>
@@ -53,8 +57,8 @@ function init() {
 </td></tr>
 <tr id="body"><td id="navi"><script>navi()</script></td>
 <td id="content">
-<div id="ident"><% ident(); %> | LobbyFence <a id="lf-open" href="ext/lobbyfence/app.asp" target="_blank">open full window &#x2197;</a></div>
-<a id="lf-phone" href="ext/lobbyfence/app.asp">On a phone? Open LobbyFence in phone layout &#x2197;</a>
+<div id="ident"><% ident(); %> | LobbyFence <a id="lf-open" href="ext/lobbyfence/app.asp" target="_blank" data-lf-i18n>open full window &#x2197;</a></div>
+<a id="lf-phone" href="ext/lobbyfence/app.asp" data-lf-i18n>On a phone? Open LobbyFence in phone layout &#x2197;</a>
 <iframe id="lf-frame" src="ext/lobbyfence/app.asp?v=@LFVER@" title="LobbyFence" allow="fullscreen; clipboard-write" allowfullscreen></iframe>
 </td></tr>
 </table>

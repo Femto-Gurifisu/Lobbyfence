@@ -13,8 +13,8 @@ nothing that was sent is kept anywhere.
   tools/sync-servers.py FILE...         servers files too (.txt), "-" = stdin
   tools/sync-servers.py --dry-run ...   only report what would be added
 
-Only servers for listed client-server games (not peer-to-peer ones, "Any game" or
-Custom), inside the data-centre networks of files/usr/share/lobbyfence/server-networks.txt, with a
+Only servers for listed games ("Any game", Custom and Minecraft never; for a
+peer-to-peer game only its own servers - login, matchmaking), inside the data-centre networks of files/usr/share/lobbyfence/server-networks.txt, with a
 sane location, are taken - so no player's own address gets into the list. An
 address already listed for that game is left as it is. Run
 python3 tests/safety_static.py afterwards, then commit.
@@ -41,16 +41,21 @@ def networks():
 def games():
     """{id: label} for the games whose servers may be shared, read from map.js"""
     js = MAPJS.read_text()
-    # games never shared: peer-to-peer ones (players, not servers) and Minecraft
-    # (players' own servers) - without that list nothing is safe to take
+    # games never shared: Minecraft (players' own servers) - without that list
+    # nothing is safe to take. (Peer-to-peer games: the players are home addresses,
+    # outside the networks below; what is left are the game's own servers.)
     m = re.search(r"var NOT_SHARED_GAMES = \[([^\]]*)\]", js)
     if not m:
         sys.exit("map.js has no NOT_SHARED_GAMES list - not importing anything")
     p2p = set(re.findall(r"'([a-z0-9_]+)'", m.group(1)))
     out = {}
-    for m in re.finditer(r"\{ id: '([a-z0-9_]+)', group: '([a-z]+)', label: (?:_\()?'((?:[^'\\]|\\.)*)'", js):
+    for line in js.splitlines():
+        # (labels are in English, marked N_('...') for the catalogs)
+        m = re.search(r"\{ id: '([a-z0-9_]+)', group: '([a-z]+)', label: (?:N?_\()?'((?:[^'\\]|\\.)*)'", line)
+        if not m:
+            continue
         gid, group, label = m.group(1), m.group(2), m.group(3).replace("\\'", "'")
-        if group in ("pc", "mobile") and gid not in p2p:
+        if group in ("pc", "mobile", "fighting") and gid not in p2p:
             out[gid] = label
     return out
 
@@ -82,7 +87,7 @@ def parse(text, ok_games, nets, now):
         if t[0] == "game":
             g = t[1] if len(t) > 1 and t[1] in ok_games else False
             if g is False:
-                skipped.append(f"game {t[1] if len(t) > 1 else '?'}: not a listed client-server game")
+                skipped.append(f"game {t[1] if len(t) > 1 else '?'}: not a listed game")
             continue
         if not g:
             continue

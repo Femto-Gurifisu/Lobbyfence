@@ -99,7 +99,26 @@ ipt_lag_apply; ipt_lag_check; echo ppp1 > "$W/wan"; ipt_lag_check; tr '\n' ' ' <
 EOT
 out="$($SH "$W/wan.sh")"
 if [ "$out" = "br0 ppp1 " ] && [ ! -f "$W/tc/dev/vlan2" ] && [ -f "$W/tc/dev/ppp1" ]; then
-	echo "PASS: internet moved to another device: the upload queue moved with it"; echo "ALL LAG UNIT TESTS PASSED"
+	echo "PASS: internet moved to another device: the upload queue moved with it"
 else
 	echo "FAIL: wan move: $out / $(ls "$W/tc/dev")"; exit 1
+fi
+# the queue timer's step in the status (the page's note) and in diag: a 100 Hz
+# kernel without high-resolution timers, then a fine one
+printf '000003e8 00000040 000f4240 00000064\n' > "$W/psched.coarse"
+printf '000003e8 00000040 000f4240 3b9aca00\n' > "$W/psched.fine"
+cat > "$W/step.sh" <<EOT
+LF_RUN="$W/run"; mkdir -p "\$LF_RUN"
+have() { type "\$1" >/dev/null 2>&1; }
+log() { :; }; fw_v6() { return 1; }; fw_ctf() { return 1; }
+LF_TC=nope-tc LF_PROC_MODULES=/dev/null LF_NETEM_KO=/nonexistent
+. "$HERE/../files/usr/share/lobbyfence/fw-ipt.sh"
+LAG_SUPPORTED=1
+for f in coarse fine; do LF_PSCHED="$W/psched.\$f"; fw_status_json | grep -o '"lag_step":[0-9]*'; fw_diag 2>/dev/null | grep "queue timer"; done
+EOT
+out="$($SH "$W/step.sh" | tr '\n' '|')"
+if [ "$out" = '"lag_step":10|  queue timer: steps of 10 ms (netem'"'"'s delay is set 5 ms lower to match on average)|"lag_step":0|  queue timer: fine (1 ms or finer)|' ]; then
+	echo "PASS: the queue timer's step: in the status (for the page's note) and in diag"; echo "ALL LAG UNIT TESTS PASSED"
+else
+	echo "FAIL: queue timer: $out"; exit 1
 fi

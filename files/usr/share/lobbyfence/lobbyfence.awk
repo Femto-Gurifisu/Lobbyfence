@@ -30,6 +30,8 @@
 #   clean_ips, clean_cache, clean_ports
 #                  saved zone list / geo cache / ports tally -> damaged lines left out (-v now, statf)
 #   maskmac        debug report -> MAC addresses partly hidden, cut at -v max bytes
+#   scrub          "B <text>" / "T <text>" lines -> the automatic report: addresses, MACs,
+#                  coordinates, e-mail addresses, keys and (T) the names in -v names out (-v max)
 #
 #   FreshTomato, DD-WRT, Asuswrt-Merlin (iptables + ipset):
 #   ipset_members  `ipset list` -> public addresses in the sets
@@ -46,6 +48,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 function is_num(s) { return s ~ /^-?[0-9]+(\.[0-9]+)?$/ }
+
+# digits that may start with 0s as a number ("010" -> 10: the awk in
+# BusyBox 1.33 - GL.iNet's firmware - reads such text as octal, 8)
+function dec(s) { sub(/^0+/, "", s); return s + 0 }
 
 # (a leading 0 is refused: C libraries and the firewall tools read it
 # differently - octal or not at all)
@@ -88,9 +94,9 @@ function is_v6(s,   t, n, parts, i, np, groups) {
 function fam(s,   a, n) {
 	n = split(s, a, "/")
 	if (n > 2) return ""
-	if (n == 2 && (a[2] !~ /^[0-9]+$/ || length(a[2]) > 3 || a[2] + 0 < 1)) return ""
-	if (is_v4(a[1])) { if (n == 2 && a[2] + 0 > 32) return ""; return "4" }
-	if (is_v6(a[1])) { if (n == 2 && a[2] + 0 > 128) return ""; return "6" }
+	if (n == 2 && (a[2] !~ /^[0-9]+$/ || length(a[2]) > 3 || dec(a[2]) < 1)) return ""
+	if (is_v4(a[1])) { if (n == 2 && dec(a[2]) > 32) return ""; return "4" }
+	if (is_v6(a[1])) { if (n == 2 && dec(a[2]) > 128) return ""; return "6" }
 	return ""
 }
 
@@ -100,8 +106,8 @@ function norm_addr(s,   a, n, p, i, o) {
 	n = split(s, a, "/")
 	if (n > 2 || split(a[1], p, ".") != 4) return s
 	for (i = 1; i <= 4; i++) if (p[i] !~ /^[0-9]+$/ || length(p[i]) > 3) return s
-	o = (p[1] + 0) "." (p[2] + 0) "." (p[3] + 0) "." (p[4] + 0)
-	if (n == 2) { if (a[2] !~ /^[0-9]+$/ || length(a[2]) > 3) return s; o = o "/" (a[2] + 0) }
+	o = dec(p[1]) "." dec(p[2]) "." dec(p[3]) "." dec(p[4])
+	if (n == 2) { if (a[2] !~ /^[0-9]+$/ || length(a[2]) > 3) return s; o = o "/" dec(a[2]) }
 	return o
 }
 
@@ -303,7 +309,8 @@ function emit_set(s,   i, line, k) {
 	if (!cnt[s]) return
 	line = ""; k = 0
 	for (i = 1; i <= cnt[s]; i++) {
-		line = line (k ? ", " : "") lst[s, i]
+		if (k) line = line ", "
+		line = line lst[s, i]
 		k++
 		if (k == 400 || i == cnt[s]) {
 			print "add element inet " t " " p "_" s " { " line " }"
@@ -476,6 +483,138 @@ op == "maskmac" {
 	next
 }
 
+# ---------------------------------------------------------------- scrub
+# the automatic report (lobbyfence reports) with what could say who or where
+# someone is taken out. Its lines come as "B <text>" - made by LobbyFence from
+# its settings and counts - or "T <text>": logs, error output, crash records,
+# firewall rules. In both, every address becomes a number: "<ip3>" a public
+# one, "<lan1>" one of the home network or another private one ("<ip6-1>",
+# "<lan6-1>" for IPv6) - the same address the same number all through the
+# report, so the lines about one server can still be followed. MACs become
+# "<mac1>", coordinates "<coords>", e-mail addresses "<email>", keys in web
+# addresses "(hidden)". A private network with its prefix (192.168.1.0/24,
+# fe80::/10) stays: it says nothing about anyone. In "T" lines also the names
+# in -v names ("<text>\t<shown instead>" a line: zone and device names, the
+# router's name...) and a syslog line's host name go. Cut at -v max bytes.
+function sc_alias(key, kind,   k) {
+	k = kind SUBSEP tolower(key)
+	if (!(k in sc_al)) { sc_n[kind]++; sc_al[k] = "<" kind sc_n[kind] ">" }
+	return sc_al[k]
+}
+# four numbers up to 255 (leading zeros allowed: whatever printed it, it is an address)
+function sc_isv4(s,   p, i) {
+	if (split(s, p, ".") != 4) return 0
+	for (i = 1; i <= 4; i++) if (length(p[i]) > 3 || dec(p[i]) > 255) return 0
+	return 1
+}
+# the prefix length right after an address ("/24..." -> 24), -1 when there is none
+function sc_plen(s) { return match(s, /^\/[0-9]+/) ? dec(substr(s, 2, RLENGTH - 1)) : -1 }
+function sc_v6(s,   o, pre, tok, b, a, ip, pl) {
+	o = ""
+	while (match(s, /[0-9A-Fa-f:]*::[0-9A-Fa-f:.]*|[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f]+:[0-9A-Fa-f.]+/)) {
+		pre = substr(s, 1, RSTART - 1); tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+		# (a ":" or "." right after it is the text's)
+		while (tok ~ /[:.]$/ && tok !~ /::$/) { s = substr(tok, length(tok)) s; tok = substr(tok, 1, length(tok) - 1) }
+		b = (pre == "") ? "" : substr(pre, length(pre), 1)
+		a = substr(s, 1, 1)
+		# (part of a word - "lobbyfence::instance1" - or no address at all: "::")
+		if (b ~ /[A-Za-z0-9_:.]/ || a ~ /[A-Za-z0-9_]/ || tok !~ /[0-9A-Fa-f]/) { o = o pre tok; continue }
+		ip = tolower(tok); pl = sc_plen(s)
+		if (ip == "::1" || (is_private(ip) && pl >= 0 && pl < 128)) { o = o pre tok; continue }
+		o = o pre sc_alias(ip, is_private(ip) ? "lan6-" : "ip6-")
+	}
+	return o s
+}
+function sc_mac(s,   o, pre, tok, b, a) {
+	o = ""
+	while (match(s, sc_mre)) {
+		pre = substr(s, 1, RSTART - 1); tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+		b = (pre == "") ? "" : substr(pre, length(pre), 1)
+		a = substr(s, 1, 1)
+		if (b ~ /[-0-9A-Fa-f:]/ || a ~ /[0-9A-Fa-f]/) { o = o pre tok; continue }
+		gsub(/-/, ":", tok)
+		o = o pre sc_alias(tok, "mac")
+	}
+	return o s
+}
+function sc_v4(s,   o, pre, tok, b, a, ip, pl) {
+	o = ""
+	while (match(s, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/)) {
+		pre = substr(s, 1, RSTART - 1); tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+		b = (pre == "") ? "" : substr(pre, length(pre), 1)
+		a = substr(s, 1, 2)
+		# (part of something longer: a version number "1.2.3.4.5", a name)
+		if (b ~ /[A-Za-z0-9._]/ || a ~ /^\.[0-9]/ || a ~ /^[A-Za-z_]/ || !sc_isv4(tok)) { o = o pre tok; continue }
+		ip = norm_addr(tok); pl = sc_plen(s)
+		if (ip == "0.0.0.0" || ip == "127.0.0.1" || ip == "255.255.255.255" || (is_private(ip) && pl >= 0 && pl < 32)) { o = o pre tok; continue }
+		o = o pre sc_alias(ip, is_private(ip) ? "lan" : "ip")
+	}
+	return o s
+}
+# the names (longest first), each only as a whole word: "Sam" not in "Samantha"
+function sc_names(s,   i, nm, L, low, o, p, b, a) {
+	for (i = 1; i <= sc_nn; i++) {
+		nm = sc_nm[i]; L = length(nm)
+		low = tolower(s)
+		if (!index(low, nm)) continue
+		o = ""
+		while ((p = index(low, nm)) > 0) {
+			b = (p > 1) ? substr(low, p - 1, 1) : ""
+			a = substr(low, p + L, 1)
+			if (b ~ /[a-z0-9]/ || a ~ /[a-z0-9]/) o = o substr(s, 1, p + L - 1)
+			else o = o substr(s, 1, p - 1) sc_rep[i]
+			s = substr(s, p + L); low = substr(low, p + L)
+		}
+		s = o s
+	}
+	return s
+}
+op == "scrub" && !sc_init {
+	sc_init = 1
+	h = "[0-9A-Fa-f][0-9A-Fa-f]"; sc_mre = h "[-:]" h "[-:]" h "[-:]" h "[-:]" h "[-:]" h
+	if (names != "") {
+		while ((getline l < names) > 0) {
+			p = index(l, "\t")
+			if (p < 2) continue
+			nm = tolower(substr(l, 1, p - 1))
+			# (two letters would hit too much text, and say little)
+			if (length(nm) < 3 || (nm in sc_had) || sc_nn >= 400) continue
+			sc_had[nm] = 1
+			# longest first (insertion), so "ps5" does not cut into "sam_s_ps5"
+			for (i = ++sc_nn; i > 1 && length(sc_nm[i - 1]) < length(nm); i--) { sc_nm[i] = sc_nm[i - 1]; sc_rep[i] = sc_rep[i - 1] }
+			sc_nm[i] = nm; sc_rep[i] = substr(l, p + 1)
+		}
+		close(names)
+	}
+}
+op == "scrub" {
+	kind = substr($0, 1, 2); s = $0
+	if (kind == "B " || kind == "T ") s = substr(s, 3)
+	else kind = "T "
+	s = sc_v4(sc_mac(sc_v6(s)))
+	# (a MAC the debug report already partly hid: "70:9e:29:**:**:01")
+	gsub(/[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:\*\*:\*\*:[0-9A-Fa-f][0-9A-Fa-f]/, "<mac>", s)
+	gsub(/-?[0-9]+\.[0-9][0-9][0-9]+ *, *-?[0-9]+\.[0-9][0-9][0-9]+/, "<coords>", s)
+	gsub(/-?[0-9]+\.[0-9][0-9][0-9][0-9]+ +-?[0-9]+\.[0-9][0-9][0-9][0-9]+/, "<coords>", s)
+	gsub(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+/, "<email>", s)
+	s = hide_secrets(s)
+	if (kind == "T ") {
+		# "Dec  6 03:32:01 <host> daemon.notice ...": BusyBox's syslog names the router
+		if (match(s, /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [^ ]+ [a-z]+\.[a-z]+ /)) {
+			match(s, /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] /)
+			l = substr(s, RLENGTH + 1)
+			s = substr(s, 1, RLENGTH) "<router>" substr(l, index(l, " "))
+		}
+		if (sc_nn) s = sc_names(s)
+	}
+	if (max > 0 && (bytes += length(s) + 1) > max - 120) {
+		if (!cut++) print "... (cut here: a report holds at most " max " bytes)"
+		next
+	}
+	print s
+	next
+}
+
 # -------------------------------------------------------------- pending
 op == "pending" && FILENAME == ARGV[1] {
 	if ($1 != "") known[$1] = ($2 != "-" || $5 + 0 >= now - retry)
@@ -491,7 +630,10 @@ op == "pending" {
 
 # -------------------------------------------------------------- geojson
 op == "geojson" {
-	if (is_public_host($1)) out = out (nj++ ? "," : "") "\"" $1 "\""
+	if (is_public_host($1)) {
+		if (nj++) out = out ","
+		out = out "\"" $1 "\""
+	}
 	next
 }
 
@@ -591,6 +733,15 @@ function dur_secs(d,   v, secs) {
 	}
 	return secs
 }
+# "<addr> <seconds since the device last sent to it> <packets it sent>" from
+# `nft list set` (-v window). The packets: the element's counter - a kernel
+# without counters in sets (Linux 5.4: GL.iNet's firmware 4.x) lists none, then
+# those in -v agepk ("<addr> <packets>", from the connection list), else -1
+# (not known)
+op == "ages" && FNR == 1 && NR == 1 && agepk != "" {
+	while ((getline l < agepk) > 0) if (split(l, ipa, " ") == 2) agep[ipa[1]] = ipa[2] + 0
+	close(agepk)
+}
 op == "ages" {
 	line = $0
 	if (!inel) {
@@ -604,18 +755,19 @@ op == "ages" {
 	n = split(line, chunk, ",")
 	for (c = 1; c <= n; c++) {
 		m = split(chunk[c], tk, /[ \t]+/)
-		ip = ""; left = -1; pk = 0
+		ip = ""; left = -1; epk = -1
 		for (i = 1; i <= m; i++) {
 			if (tk[i] == "") continue
 			if (ip == "") ip = tk[i]
 			if (tk[i] == "expires" && i < m) left = dur_secs(tk[i + 1])
-			if (tk[i] == "packets" && i < m) pk = tk[i + 1] + 0
+			if (tk[i] == "packets" && i < m) epk = tk[i + 1] + 0
 		}
 		if (ip == "" || !is_public_host(ip) || (ip in aseen)) continue
 		aseen[ip] = 1
+		if (epk < 0 && (ip in agep)) epk = agep[ip]
 		age = (left < 0) ? 0 : window - left
 		if (age < 0) age = 0
-		printf "%s %d %d\n", ip, int(age + 0.5), pk
+		printf "%s %d %d\n", ip, int(age + 0.5), epk
 	}
 	next
 }
@@ -721,10 +873,10 @@ function v6_norm(s,   g, n, i, out, bs, bl, cs, cl) {
 	}
 	out = ""
 	if (bl < 2) {
-		for (i = 1; i <= 8; i++) out = out (i > 1 ? ":" : "") g[i]
+		for (i = 1; i <= 8; i++) out = (i > 1 ? out ":" : "") g[i]
 		return out
 	}
-	for (i = 1; i < bs; i++) out = out (i > 1 ? ":" : "") g[i]
+	for (i = 1; i < bs; i++) out = (i > 1 ? out ":" : "") g[i]
 	out = out "::"
 	for (i = bs + bl; i <= 8; i++) out = out g[i] (i < 8 ? ":" : "")
 	return out
@@ -737,7 +889,7 @@ function in_ports(p, list,   n, t, i, a, b) {
 		if (t[i] == "") continue
 		a = t[i]; b = t[i]
 		if (index(t[i], "-")) { a = substr(t[i], 1, index(t[i], "-") - 1); b = substr(t[i], index(t[i], "-") + 1) }
-		if (p + 0 >= a + 0 && p + 0 <= b + 0) return 1
+		if (dec(p) >= dec(a) && dec(p) <= dec(b)) return 1
 	}
 	return 0
 }
@@ -908,7 +1060,7 @@ function ex_put(g, line,   ip) {
 		}
 		return
 	}
-	ex_add(g, line (((g SUBSEP ip) in ex_imp) ? " imported" : ""))
+	ex_add(g, ((g SUBSEP ip) in ex_imp) ? line " imported" : line)
 }
 # export: geo.cache, the zones' games and names, "game address seen" of the zones'
 # servers, the kept / imported locations, the list LobbyFence comes with (optional)
@@ -976,7 +1128,7 @@ op == "shared_hit" {
 }
 
 # ---- sending found servers to LobbyFence (share-servers): only this router's own
-# finds, for the listed client-server games, in data-centre networks, and not
+# finds, for the listed games (share-games.txt), in data-centre networks, and not
 # already in the built-in list or sent before - so no player's own address
 function ip4n(s,   sh_a) {
 	if (s !~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) return -1
@@ -1033,7 +1185,8 @@ function urlenc(s,   i, ch, o) {
 	o = ""
 	for (i = 1; i <= length(s); i++) {
 		ch = substr(s, i, 1)
-		o = o (ch ~ /[A-Za-z0-9_.~-]/ ? ch : sprintf("%%%02X", sh_ordc[ch]))
+		if (ch ~ /[A-Za-z0-9_.~-]/) o = o ch
+		else o = o sprintf("%%%02X", sh_ordc[ch])
 	}
 	return o
 }
@@ -1138,7 +1291,8 @@ END {
 		print "lobbyfence-servers 1"
 		for (i = 1; i <= nexo; i++) {
 			g = exo[i]
-			print "game " g (gname[g] != "" ? " " gname[g] : "")
+			if (gname[g] != "") print "game " g " " gname[g]
+			else print "game " g
 			for (j = 1; j <= exn[g]; j++) print exl[g, j]
 		}
 	} else if (op == "shared_in") {

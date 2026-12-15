@@ -75,20 +75,21 @@ body.modal-overlay-active { overflow: hidden; }
 .cbi-tabmenu li.cbi-tab { border-bottom: 2px solid var(--lft-accent); font-weight: 600; }
 </style>
 <script src="/ext/lobbyfence/lf-shim.js?v=@LFVER@"></script>
+<script src="/ext/lobbyfence/lf-i18n.js?v=@LFVER@"></script>
 <script src="/ext/lobbyfence/lf-app.js?v=@LFVER@"></script>
 </head>
 <body>
 <div id="lf-top">
-	<a class="lft-tab" data-tab="map" href="#map">Map</a>
-	<a class="lft-tab" data-tab="settings" href="#settings">Settings</a>
+	<a class="lft-tab" data-tab="map" href="#map" data-lf-i18n>Map</a>
+	<a class="lft-tab" data-tab="settings" href="#settings" data-lf-i18n>Settings</a>
 	<span class="lf-grow"></span>
 	<span id="lf-changes" style="display:none"></span>
 </div>
-<div id="view"><div class="spinning">Loading LobbyFence…</div></div>
+<div id="view"><div class="spinning" data-lf-i18n>Loading LobbyFence…</div></div>
 <div class="cbi-page-actions" id="lf-footer">
-	<button class="cbi-button cbi-button-reset" id="lf-reset" title="Throw away changes that were not applied">Reset</button>
-	<button class="cbi-button" id="lf-save" title="Keep the changes on the router without applying them yet">Save</button>
-	<button class="cbi-button cbi-button-apply" id="lf-apply" title="Save the changes and put them into effect">Save &amp; Apply</button>
+	<button class="cbi-button cbi-button-reset" id="lf-reset" data-lf-i18n data-lf-i18n-title title="Throw away changes that were not applied">Reset</button>
+	<button class="cbi-button" id="lf-save" data-lf-i18n data-lf-i18n-title title="Keep the changes on the router without applying them yet">Save</button>
+	<button class="cbi-button cbi-button-apply" id="lf-apply" data-lf-i18n data-lf-i18n-title title="Save the changes and put them into effect">Save &amp; Apply</button>
 </div>
 <script>
 (function() {
@@ -119,7 +120,7 @@ body.modal-overlay-active { overflow: hidden; }
 	}).catch(function(err) {
 		document.getElementById('view').innerHTML = '';
 		document.getElementById('view').appendChild(LF.E('div', { 'class': 'alert-message error' },
-			[ LF.E('p', {}, [ 'LobbyFence could not start: ' + (err && err.message || err) ]) ]));
+			[ LF.E('p', {}, [ _('LobbyFence could not start: %s').format(err && err.message || err) ]) ]));
 	});
 })();
 </script>

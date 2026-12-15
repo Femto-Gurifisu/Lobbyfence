@@ -60,24 +60,6 @@ LAG_SUPPORTED=0
 # no CTF on these routers (the flow cache is handled with SKIPLOG)
 fw_ctf() { return 1; }
 
-# does this kernel / iptables know a target (in that table)? Tried once in a
-# scratch chain, remembered until the next reboot.  ipt_target_ok 4|6 'TARGET [options]' [table]
-ipt_target_ok() {
-	local f="$1" t="$2" tb="${3:-filter}" key r
-	key="$LF_RUN/target.$f.$( [ "$tb" = filter ] || echo "$tb.")$(echo "$t" | tr -c 'A-Za-z0-9\n' '_')"
-	if [ ! -f "$key" ]; then
-		r="$IPT_RESTORE"; [ "$f" = 6 ] && r="$IP6T_RESTORE"
-		if printf '*%s\n:LF_TEST - [0:0]\n-A LF_TEST -j %s\nCOMMIT\n' "$tb" "$t" | $r -n >/dev/null 2>&1; then
-			echo 1 > "$key"
-		else
-			echo 0 > "$key"
-		fi
-		printf '*%s\n:LF_TEST - [0:0]\n-X LF_TEST\nCOMMIT\n' "$tb" | $r -n >/dev/null 2>&1
-	fi
-	[ "$(cat "$key" 2>/dev/null)" = 1 ]
-}
-
-lag_queue_target() { echo "NFQUEUE --queue-num $1 --queue-bypass"; }
 # netem: the zone's band in LobbyFence's prio queue (3 bands for all other
 # traffic, then one per lag zone) - the qdisc reads it from skb->priority
 lag_band() { printf '%x' $(($1 + 3)); }
@@ -370,40 +352,6 @@ netem_apply() {
 
 # ---- lf-lagd (NFQUEUE)
 
-# lf-lagd arguments for the zone loaded with zone_load: each packet waits
-# once, so "both" gives each direction half the ping and jitter
-lagd_args() {
-	local dl="$Z_LAG_DELAY" jt="$Z_LAG_JITTER"
-	if [ "$Z_LAG_DIR" = both ]; then dl=$((dl / 2)); jt=$((jt / 2)); fi
-	echo "-d $dl -j $jt -l $Z_LAG_LOSS"
-}
-
-lagd_pid() { # zone -> pid if running
-	local p
-	p="$(cat "$LF_RUN/lagd.$1.pid" 2>/dev/null)"
-	# really lf-lagd (not a finished one waiting to be reaped, nor a reused pid)
-	[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null && echo "$p"
-}
-
-lagd_start() { # zone queue -> 0 when it runs
-	local z="$1" q="$2" p n=0
-	# shellcheck disable=SC2046
-	"$LF_LAGD" -q "$q" $(lagd_args) </dev/null >/dev/null 2>"$LF_RUN/lagd.$z.log" 8>&- 9>&- &
-	p=$!
-	echo "$p" > "$LF_RUN/lagd.$z.pid"
-	# it binds its queue at once - a failure shows within a moment
-	while [ "$n" -lt 4 ]; do
-		sleep 1
-		kill -0 "$p" 2>/dev/null || break
-		grep -q "delay" "$LF_RUN/lagd.$z.log" 2>/dev/null && return 0
-		n=$((n + 1))
-	done
-	kill -0 "$p" 2>/dev/null && return 0
-	log warning "lag simulator (zone $z): lf-lagd stopped: $(tail -n 1 "$LF_RUN/lagd.$z.log" 2>/dev/null)"
-	rm -f "$LF_RUN/lagd.$z.pid"
-	return 1
-}
-
 lagd_apply() { # error to show when lf-lagd can't be used either
 	local zn z n err=""
 	echo nfqueue > "$LF_RUN/lag.kind"
@@ -435,18 +383,9 @@ lagd_apply() { # error to show when lf-lagd can't be used either
 # ---- both
 
 ipt_lag_clear() {
-	local f p
 	netem_clear
-	for f in "$LF_RUN"/lagd.*.pid; do
-		[ -f "$f" ] || continue
-		p="$(cat "$f")"
-		# (only while it is lf-lagd: the number may belong to another program by now)
-		[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null && kill "$p" 2>/dev/null
-		rm -f "$f"
-	done
-	# (any left from before a crash of this script)
-	for p in $(pidof lf-lagd 2>/dev/null); do kill "$p" 2>/dev/null; done
-	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN"/lagd.*.restarts "$LF_RUN/lag.why" "$LF_RUN/lag.updev"
+	lagd_stop_all
+	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN/lag.why" "$LF_RUN/lag.updev"
 }
 
 # netem where it can run, lf-lagd otherwise
@@ -474,7 +413,7 @@ ipt_lag_apply() {
 # every pass: netem's queues still there (a WAN reconnect or network restart
 # drops them) and its trial; an lf-lagd that died is started again (3 times)
 ipt_lag_check() {
-	local zn z n r d
+	local d
 	[ -s "$LF_RUN/lag.zones" ] || return 0
 	if [ "$(cat "$LF_RUN/lag.kind" 2>/dev/null)" = netem ]; then
 		[ -s "$LF_RUN/lag.devs" ] || return 0
@@ -497,22 +436,7 @@ ipt_lag_check() {
 		done
 		return 0
 	fi
-	for zn in $(cat "$LF_RUN/lag.zones"); do
-		z="${zn%%:*}"; n="${zn#*:}"
-		[ -f "$LF_RUN/lag.$z.err" ] && continue
-		[ -n "$(lagd_pid "$z")" ] && continue
-		r="$(cat "$LF_RUN/lagd.$z.restarts" 2>/dev/null)"; r=$((${r:-0} + 1))
-		echo "$r" > "$LF_RUN/lagd.$z.restarts"
-		if [ "$r" -gt 3 ]; then
-			echo lagdfail > "$LF_RUN/lag.$z.err"
-			log warning "lag simulator (zone $z): lf-lagd keeps stopping - switched off until the next Save & Apply"
-			continue
-		fi
-		log notice "lag simulator (zone $z): lf-lagd was not running - starting it again"
-		zone_load "$z"
-		lagd_start "$z" $((LAG_QBASE + n)) || echo lagdfail > "$LF_RUN/lag.$z.err"
-	done
-	return 0
+	lagd_check
 }
 
 # the map's live data (packets, servers in use) is a file here: written again
@@ -559,7 +483,7 @@ fw_status_json() {
 	printf '"platform":"merlin","lag_supported":%s,"offload":%s,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)" \
 		"$(fc_on && ! accel_skip_ok && echo true || echo false)"
 	# "lag_why": why lf-lagd carries the lag although this router has netem (busy: QoS)
-	printf '"kernel":"%s","lag_kind":"%s","netem":"%s","lag_why":"%s",' "$(uname -r 2>/dev/null)" \
+	printf '"kernel":"%s","lag_step":%s,"lag_kind":"%s","netem":"%s","lag_why":"%s",' "$(uname -r 2>/dev/null)" "$(lag_timer_step)" \
 		"$(cat "$LF_RUN/lag.kind" 2>/dev/null || { [ "$NETEM_HAVE" = 1 ] && echo netem || echo nfqueue; })" \
 		"$(netem_state)" "$(head -n 1 "$LF_RUN/lag.why" 2>/dev/null | tr -cd 'a-z')"
 	printf '"ipv6":"%s",' "$(if [ -f "$LF_RUN/v6.off" ]; then echo off; elif ! fw_v6; then echo none; elif [ -f "$LF_RUN/v6.noset" ]; then echo no-learning; else echo on; fi)"

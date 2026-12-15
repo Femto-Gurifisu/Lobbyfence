@@ -28,7 +28,8 @@ SCRIPTS = [
     "freshtomato/install.sh", "freshtomato/lobbyfence", "freshtomato/functions.sh",
     "freshtomato/www/lobbyfence.cgi", "freshtomato/modules/build-netem.sh",
     "ddwrt/install.sh", "ddwrt/lobbyfence", "ddwrt/mypage.sh", "ddwrt/www/cgi-bin/lobbyfence.cgi",
-    "asuswrt-merlin/install.sh", "asuswrt-merlin/lobbyfence", "asuswrt-merlin/lagd/build.sh",
+    "asuswrt-merlin/install.sh", "asuswrt-merlin/lobbyfence", "asuswrt-merlin/lagd/build.sh", "ddwrt/netem/build.sh",
+    "files/usr/share/lobbyfence/fw-unifi.sh", "unifi/install.sh", "unifi/lobbyfence", "unifi/www/cgi-bin/lobbyfence.cgi",
 ]
 
 # command words that have no business in LobbyFence (as a command, not in a message)
@@ -50,8 +51,11 @@ RM_LITERAL = re.compile(r"^/(tmp|var/run|jffs|etc/lobbyfence|etc/config/lobbyfen
                         r"usr/share/lobbyfence|www/luci-static|www/user|tmp/var/wwwext|"
                         r"/?tmp/luci-modulecache)\b")
 
-MODULES = re.compile(r"^(ip_set|ip_set_hash_ip|ip_set_hash_net|xt_set|sch_netem|nfnetlink_queue|\"?\$LF_NETEM_KO\"?|\"?\$k(o)?\"?|"
-                     r"xt_SKIPLOG|\"?\$SKIPLOG_KO\"?|\"?\$skiplog_ko\"?)$")
+# ($fw_netem_ko: DD-WRT's own sch_netem.ko, found by that name under /lib/modules;
+#  $fw_queue_ko: DD-WRT's own packet-queue modules for lf-lagd - nfnetlink,
+#  nfnetlink_queue, xt_NFQUEUE - found by those names the same way)
+MODULES = re.compile(r"^(ip_set|ip_set_hash_ip|ip_set_hash_net|xt_set|sch_netem|nfnetlink|nfnetlink_queue|xt_NFQUEUE|\"?\$LF_NETEM_KO\"?|\"?\$k(o)?\"?|"
+                     r"xt_SKIPLOG|\"?\$SKIPLOG_KO\"?|\"?\$skiplog_ko\"?|\"?\$fw_netem_ko\"?|\"?\$fw_queue_ko\"?)$")
 # "$m" in a loop over these modules only
 MODULE_LOOP = re.compile(r"\bfor m in ([\w ]+);")
 
@@ -134,6 +138,7 @@ FIXED = {
     "files/usr/sbin/lobbyfence": [r'^LF_RUN="\$\{LF_RUN:-/tmp/lobbyfence\}"', r'^LF_STATE="\$LF_RUN/state"'],
     "freshtomato/install.sh": [r'^JFFS="\$\{LF_JFFS:-/jffs\}"', r'^DEST="\$JFFS/lobbyfence"', r'^RUN=/tmp/lobbyfence'],
     "ddwrt/install.sh": [r'^JFFS="\$\{LF_JFFS:-/jffs\}"', r'^DEST="\$JFFS/lobbyfence"', r'^RUN=/tmp/lobbyfence'],
+    "unifi/install.sh": [r'^DATA="\$\{LF_DATA_ROOT:-/data\}"', r'^DEST="\$DATA/lobbyfence"', r'^RUN=/tmp/lobbyfence'],
     "asuswrt-merlin/install.sh": [r'^JFFS="\$\{LF_JFFS:-/jffs\}"', r'^DEST="\$JFFS/addons/lobbyfence"', r'^RUN=/tmp/lobbyfence'],
     "asuswrt-merlin/lobbyfence": [r'^WWWUSER="\$\{LF_WWWUSER:-/www/user\}"', r'^WEB="\$WWWUSER/lobbyfence"'],
 }
@@ -180,13 +185,30 @@ if not _m or _m.group(1).split() != HOSTING.split():
 
 # the router sends the same games' servers as the page (share-servers), to the same form
 _p2p = set(re.findall(r"'([a-z0-9_]+)'", re.search(r"var NOT_SHARED_GAMES = \[([^\]]*)\]", _js).group(1)))
-_page_games = [f"{m.group(1)} {m.group(3)}" for m in re.finditer(
-    r"\{ id: '([a-z0-9_]+)', group: '([a-z]+)', label: (?:_\()?'((?:[^'\\]|\\.)*)'", _js)
-    if m.group(2) in ("pc", "mobile") and m.group(1) not in _p2p]
+# (the labels are in English, marked N_('...') for the catalogs)
+_page_games = []
+for _line in _js.splitlines():
+    _m = re.search(r"\{ id: '([a-z0-9_]+)', group: '([a-z]+)', label: (?:N?_\()?'((?:[^'\\]|\\.)*)'", _line)
+    if not _m or _m.group(2) not in ("pc", "mobile", "fighting") or _m.group(1) in _p2p:
+        continue
+    _en = re.search(r", en: '((?:[^'\\]|\\.)*)'", _line)
+    _page_games.append(f"{_m.group(1)} {_en.group(1) if _en else _m.group(3)}")
 _router_games = [l for l in (REPO / "files/usr/share/lobbyfence/share-games.txt").read_text().splitlines() if l and not l.startswith("#")]
 if [g.replace("\\'", "'") for g in _page_games] != _router_games:
     problems.append("files/usr/share/lobbyfence/share-games.txt is not the map page's list of games that may be shared")
 _main = (REPO / "files/usr/sbin/lobbyfence").read_text()
+# a game's own services, always allowed: the router adds them to a zone made
+# before the page did (game_allow_list) - the same as the page's presets
+_page_allow = {}
+_presets = re.search(r"\n\tPRESETS = \[\n(.*?)\n\t\];\n", _js, re.S)
+for _m in re.finditer(r"\{ id: '([a-z0-9_]+)'(.*?)(?=\{ id: '|\Z)", _presets.group(1) if _presets else "", re.S):
+    _a = re.search(r"\ballow: \[([^\]]*)\]", _m.group(2))
+    if _a:
+        _page_allow[_m.group(1)] = re.findall(r"'([^']+)'", _a.group(1))
+_fn = re.search(r"^game_allow_list\(\) \{\n(.*?)^\}", _main, re.S | re.M)
+_router_allow = {g: v.split() for g, v in re.findall(r"^\t\t([a-z0-9_]+)\) echo ([^;]+);;", _fn.group(1) if _fn else "", re.M)}
+if not _page_allow or _page_allow != _router_allow:
+    problems.append(f"the router's game_allow_list ({_router_allow}) is not the map page's presets' allow ({_page_allow})")
 _form = re.search(r"var SHARE_URL = 'https://docs\.google\.com/forms/d/e/([\w-]+)/viewform'", _js)
 if not _form or f"https://docs.google.com/forms/d/e/{_form.group(1)}/formResponse" not in _main:
     problems.append("the router (SHARE_URL in files/usr/sbin/lobbyfence) does not send to the map page's form")
@@ -202,4 +224,5 @@ if problems:
 print(f"PASS: {len(SCRIPTS)} scripts: no flash / firmware / reboot commands, nvram writes only to {sorted(NVRAM_KEYS)},"
       " no device writes, rm -rf only inside LobbyFence's folders, only the ipset, packet-queue, netem and SKIPLOG modules")
 print(f"PASS: servers.txt: all {n_srv} addresses are game servers in data-centre networks (no players' addresses)")
+print(f"PASS: a game's own always-allowed services are the same on the router and the page: {_page_allow}")
 print("ALL STATIC SAFETY CHECKS PASSED")

@@ -69,7 +69,9 @@ else
 	expect="$($NVRAM get http_id 2>/dev/null)"
 	why="session expired - reload the page"
 fi
-if [ -z "$expect" ] || [ "$token" != "$expect" ]; then
+# (UniFi OS: a request UniFi's web server passed on for someone signed in to
+# UniFi - its cgi-bin/lobbyfence.cgi checked that and says so in LF_TRUSTED)
+if [ -z "${LF_TRUSTED:-}" ] && { [ -z "$expect" ] || [ "$token" != "$expect" ]; }; then
 	printf '{"error":"%s","signin":true}\n' "$why"; exit 0
 fi
 
@@ -101,6 +103,10 @@ case "$cmd" in
 			share-servers)
 				# the Servers file window: whether the found servers go to LobbyFence once a day
 				case "$1 $2" in 'status '|'auto on'|'auto off') [ $# -le 2 ] || fail "bad argument"; run "$LF" share-servers "$@";;
+				*) fail "not allowed";; esac;;
+			reports)
+				# the Debug window: the automatic reports - whether they go, what they hold, one now
+				case "$#:$1 $2" in '1:status '|'1:preview '|'1:now '|'2:auto on'|'2:auto off') run "$LF" reports "$@";;
 				*) fail "not allowed";; esac;;
 			debug)
 				# the debug report, or "debug clear" (forget the crash records)

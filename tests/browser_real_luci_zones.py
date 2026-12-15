@@ -38,7 +38,8 @@ L.require('ui').then(function(ui) { return ui.instantiateView('lobbyfence/zones'
 
 CONFIG = {
     "globals": {".anonymous": False, ".type": "globals", ".name": "globals", ".index": 0, "enabled": "1", "interval": "20"},
-    "game": {".anonymous": False, ".type": "zone", ".name": "game", ".index": 1, "enabled": "1", "label": "Game",
+    # (made as "Game", then switched to Apex Legends on the map: its section keeps the name "game")
+    "game": {".anonymous": False, ".type": "zone", ".name": "game", ".index": 1, "enabled": "1", "label": "Apex Legends", "game": "apex",
              "mode": "enforce", "strict": "1", "device": ["192.168.1.23"], "remote_port": ["1024-65535"], "proto": "udp"},
 }
 
@@ -99,7 +100,10 @@ def main():
         def appfile(route):
             n = route.request.url.split("/luci-static/lobbyfence/")[1].split("?")[0]
             f = {"manifest.json": REPO / "luci-app-lobbyfence/htdocs/luci-static/lobbyfence/manifest.json",
-                 "lf-app.js": REPO / "freshtomato/www/lobbyfence/lf-app.js"}.get(n, REPO / "app-icon" / n)
+                 "lf-app.js": REPO / "freshtomato/www/lobbyfence/lf-app.js",
+                 "lf-i18n.js": REPO / "freshtomato/www/lobbyfence/lf-i18n.js"}.get(n, REPO / "app-icon" / n)
+            if n.startswith("i18n-") and n.endswith(".json"):
+                f = REPO / "i18n" / n[len("i18n-"):]
             ct = {"json": "application/manifest+json", "js": "text/javascript", "png": "image/png"}.get(n.rsplit(".", 1)[-1], "text/plain")
             route.fulfill(status=200 if f.exists() else 404, content_type=ct, body=f.read_bytes() if f.exists() else b"")
         page.route("http://router.test/luci-static/lobbyfence/**", appfile)
@@ -120,8 +124,19 @@ def main():
         if not ok:
             b.close()
             return
+        row = page.locator(".cbi-section-table-row[data-sid='game']")
         check("real LuCI: general settings and the zone are shown",
-              page.get_by_text("General settings").is_visible() and page.get_by_text("Game", exact=True).count() >= 1)
+              page.get_by_text("General settings").is_visible() and row.count() == 1)
+        heads = page.locator(".cbi-section-table-titles th").all_inner_texts()
+        check("real LuCI: the zone goes by its name (the game it was switched to), not its section's name, in one Name column",
+              row.get_attribute("data-title") == "Apex Legends" and not any(h.strip() == "Name" for h in heads), [row.get_attribute("data-title"), heads])
+        check("real LuCI: the box for a new zone says it takes a short id (the name comes in the dialog)",
+              page.locator(".cbi-section-create-name").get_attribute("placeholder") == "Short id: a-z, 0-9, _")
+        check("real LuCI: the table's Mode and Protocol columns: their names, not the router's words (enforce, udp)",
+              row.locator("[data-name='mode']").inner_text().strip() == "Enforce" and row.locator("[data-name='proto']").inner_text().strip() == "UDP",
+              [row.locator("[data-name='mode']").inner_text(), row.locator("[data-name='proto']").inner_text()])
+        check("real LuCI: the table's Ports column shows the servers' ports (not \"none\")",
+              row.locator("[data-name='_ports']").inner_text().strip() == "server 1024-65535", row.locator("[data-name='_ports']").inner_text())
         # automatic save: a second change made while the first is still being saved must not be lost
         page.evaluate("window.__slowSet = true")
         iv = page.locator("[data-name='interval'] input")
@@ -199,6 +214,40 @@ def main():
 
         real = [e for e in errs if "favicon" not in e and "404" not in e]
         check("real LuCI: no JavaScript errors", not real, real[:4])
+
+        # the page in other languages (LuCI's own words - Save, Edit ... - are LuCI's translations' job)
+        # (the tabs as LuCI's own translations name them: Korean LuCI calls the tab 영역, its firewall word; Polish has
+        # no LobbyFence catalog - LuCI's words stay)
+        for lang, luci_tabs in (("ko", ["지도", "영역"]), ("de", ["Karte", "Zonen"]), ("pl", ["Mapa", "Strefy"])):
+            f = REPO / "i18n" / ("%s.json" % lang)
+            cat = json.loads(f.read_text()) if f.exists() else {}
+            state["config"] = json.loads(json.dumps(CONFIG))
+            state["config"]["game"].update({"label": "Fortnite", "game": "fortnite", "proto": "both"})
+            pg = b.new_page(viewport={"width": 1300, "height": 900})
+            lerrs = []
+            pg.on("pageerror", lambda e: lerrs.append(str(e)))
+            html = PAGE.replace("<html>", '<html lang="%s">' % lang).replace(
+                '<div id="maincontent">', '<ul class="tabs"><li><a href="/cgi-bin/luci/admin/services/lobbyfence/map">%s</a></li>'
+                '<li><a href="/cgi-bin/luci/admin/services/lobbyfence/zones">%s</a></li></ul><div id="maincontent">' % tuple(luci_tabs))
+            # (one argument only: Playwright hands a second one the request)
+            pg.route("http://router.test/cgi-bin/luci/admin/services/lobbyfence/zones", (lambda h: lambda r: r.fulfill(content_type="text/html", body=h))(html))
+            pg.route("http://router.test/luci-static/resources/**", static)
+            pg.route("http://router.test/luci-static/lobbyfence/**", appfile)
+            pg.route("http://router.test/ubus/**", ubus)
+            pg.route("http://router.test/cgi-bin/luci/admin/translations/**", lambda r: r.fulfill(content_type="text/javascript", body=""))
+            pg.goto("http://router.test/cgi-bin/luci/admin/services/lobbyfence/zones")
+            pg.wait_for_selector(".cbi-section-table-row[data-sid='game']", timeout=15000)
+            r = pg.locator(".cbi-section-table-row[data-sid='game']")
+            got = [r.get_attribute("data-title"), r.locator("[data-name='mode']").inner_text().strip(), r.locator("[data-name='proto']").inner_text().strip()]
+            check("real LuCI, %s: the zone named after its game on an English page shows the game's name in the language, Mode and "
+                  "Protocol theirs (%s)" % (lang, " / ".join(got)),
+                  got == [cat.get("Fortnite", "Fortnite"), cat.get("Enforce", "Enforce"), cat.get("UDP and TCP", "UDP and TCP")], got)
+            pg.wait_for_timeout(1700)
+            tabs = pg.locator("ul.tabs a").all_inner_texts()
+            check("real LuCI, %s: the tabs say what LobbyFence's pages say where it has the language (%s)" % (lang, " / ".join(tabs)),
+                  tabs == ([cat["Map"], cat["Zones"]] if cat else luci_tabs), [tabs, luci_tabs])
+            check("real LuCI, %s: no JavaScript errors" % lang, not lerrs, lerrs[:3])
+            pg.close()
         b.close()
 
 

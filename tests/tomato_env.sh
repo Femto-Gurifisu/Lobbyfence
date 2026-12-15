@@ -66,6 +66,8 @@ cat > "$W/env.sh" <<EOF
 export TPATH="$W/bin:$W/bb"
 export LF_HOME="$W/jffs/lobbyfence"
 export LF_RUN="$W/run"
+# (the automatic reports, on by default, never reach the real form from a test)
+export LF_REPORT_URL="http://127.0.0.1:9/forms/d/e/test/formResponse"
 export LF_WWWEXT="$W/wwwext"
 export LF_LEASES="$W/dnsmasq.leases"
 export LF_NVRAM="$W/bin/nvram"

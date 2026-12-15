@@ -32,6 +32,8 @@ export LF_DATA_DEFAULT="${LF_DATA_DEFAULT:-$LF_HOME/data}"
 MAIN="${LF_MAIN:-$LF_HOME/bin/lobbyfence-main}"
 WWWEXT="${LF_WWWEXT:-/tmp/var/wwwext}"
 SELF="$LF_HOME/lobbyfence"
+# (the platform's part of the debug report and of the automatic reports)
+export LF_DEBUG_EXTRA="$SELF debug-extra"
 NVRAM="${LF_NVRAM:-nvram}"
 # (the web page's Status says so for a week after LobbyFence started fresh)
 export LF_FRESH_FILE="$LF_HOME/.fresh-start"
@@ -400,7 +402,7 @@ case "$1" in
 			daemon_start
 		fi;;
 	web) web_install;;
-	debug) export LF_DEBUG_EXTRA="$SELF debug-extra"; exec "$MAIN" "$@";;
+	debug) exec "$MAIN" "$@";;
 	debug-extra) debug_extra;;
 	restore) svc_lock; do_restore; rc=$?; svc_unlock; exit $rc;;
 	fresh)

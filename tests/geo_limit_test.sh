@@ -118,6 +118,23 @@ rm -f "$W/bin/curl"; ln -s /usr/bin/curl "$W/bin/curl"
 	|| fail "pending removed mid-pass: $((c1 - c0)) lookups, errors: $(head -c 300 "$W/stderr.pend")"
 ls "$W/run"/pending.[0-9]* >/dev/null 2>&1 && fail "a pass's own waiting list was left behind: $(ls "$W/run"/pending.*)" || pass "no pass's own waiting list left behind"
 
+# awk stops while it writes the request (BusyBox 1.33 - GL.iNet's firmware 4.x - did,
+# "Call to undefined function"): nothing is sent, the error says so instead of
+# blaming the network, and no wait is set (lookups go on once awk works)
+rm -f "$W/run/geo.backoff" "$W/run/geo.calls" "$W/run/geo.error"; touch "$W/geo.log.reset"
+awk 'BEGIN { for (i = 0; i < 50; i++) printf "141.9.%d.33\n", i }' > "$W/seen"
+printf '#!/bin/sh\ncase " $* " in *" op=geojson "*) echo "awk: lobbyfence.awk:494: Call to undefined function" >&2; exit 1;; esac\nexec "%s" awk "$@"\n' "$BB" > "$W/bin/awk"
+chmod +x "$W/bin/awk"
+c0="$(calls)"
+lf cycle 2>>"$W/stderr.awk"
+c1="$(calls)"
+rm -f "$W/bin/awk"
+[ "$c1" = "$c0" ] && grep -q "awk stopped" "$W/run/geo.error" 2>/dev/null && [ ! -f "$W/run/geo.backoff" ] \
+	&& pass "awk stopping while it writes the request: nothing sent, the error says awk stopped, no wait" \
+	|| fail "awk stopped: $((c1 - c0)) sent, error '$(cat "$W/run/geo.error" 2>/dev/null)', backoff '$(cat "$W/run/geo.backoff" 2>/dev/null)'"
+lf cycle 2>>"$W/stderr.log"
+[ "$(calls)" -gt "$c1" ] && [ ! -f "$W/run/geo.error" ] && pass "...and once awk works, the lookups are made" || fail "after awk works again: $(( $(calls) - c1 )) sent, error '$(cat "$W/run/geo.error" 2>/dev/null)'"
+
 # a hostile answer (plain HTTP: anyone on the way can answer): endless and fast,
 # or a byte now and then forever - cut at 1 MB and 30 s, with curl and with
 # BusyBox wget (whose -T only limits silence)

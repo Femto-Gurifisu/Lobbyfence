@@ -33,6 +33,8 @@ export UCI_CONFIG_DIR="$W/etc/config"
 export LF_FUNCTIONS="$W/root/lib/functions.sh"
 export LF_SHARE="$REPO/files/usr/share/lobbyfence"
 export LF_RUN="$W/run"
+# (the automatic reports, on by default, never reach the real form from a test)
+export LF_REPORT_URL="http://127.0.0.1:9/forms/d/e/test/formResponse"
 export LF="$BB ash $REPO/files/usr/sbin/lobbyfence"
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 EOF

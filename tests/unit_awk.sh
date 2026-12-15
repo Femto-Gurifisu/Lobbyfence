@@ -159,6 +159,15 @@ t "conntrack: a connection that started over counts from 0" "udp/30000 1 20 1 20
 rm -f /tmp/lf_cl.$$ /tmp/lf_cn.$$ /tmp/lf_ct2.$$ /tmp/lf_ct3.$$
 t "ipset ages: unknown packet count is -1" "45.10.0.1 3 120|80.20.0.1 13 -1|" \
 	"$(printf '45.10.0.1 120\n' > /tmp/lf_pk.$$; printf 'Name: lf_game_now4\nType: hash:ip\nMembers:\n45.10.0.1 timeout 12\n80.20.0.1 timeout 2\n' | ra ipset_ages -v window=15 -v pk=/tmp/lf_pk.$$ | tr '\n' '|')"
+# the nft "now" set: each server's packets from its counter; a kernel without
+# counters in sets (Linux 5.4 - GL.iNet's firmware 4.x) lists none - then from
+# the connection list (-v agepk), else -1: never 0 (that would read as "idle")
+t "nft ages: the element's counter" "45.10.0.1 1 350|80.20.0.1 13 7|" \
+	"$(printf '\tset z_game_now4 {\n\t\tflags dynamic,timeout\n\t\tcounter\n\t\telements = { 45.10.0.1 timeout 15s expires 14s200ms counter packets 350 bytes 21000,\n\t\t\t     80.20.0.1 timeout 15s expires 2s counter packets 7 bytes 420 }\n\t}\n' | ra ages -v window=15 | tr '\n' '|')"
+t "nft ages, no counters in sets: the connection list's count, else -1 (not 0)" "45.10.0.1 1 120|80.20.0.1 13 -1|" \
+	"$(printf '45.10.0.1 120\n' > /tmp/lf_pk.$$; printf '\tset z_game_now4 {\n\t\tflags dynamic,timeout\n\t\telements = { 45.10.0.1 expires 14s200ms, 80.20.0.1 expires 2s }\n\t}\n' | ra ages -v window=15 -v agepk=/tmp/lf_pk.$$ | tr '\n' '|')"
+t "nft ages, no counters and no connection list: -1" "45.10.0.1 1 -1|" \
+	"$(printf '\tset z_game_now4 {\n\t\telements = { 45.10.0.1 expires 14s200ms }\n\t}\n' | ra ages -v window=15 | tr '\n' '|')"
 
 # learned data read back from flash: damaged lines left out (a location line
 # without numbers used to mark its server "outside" for good)
@@ -250,6 +259,8 @@ t "ports_merge: unused for 30 days -> forgotten" "udp/10600 1 4000 2592100 25921
 	"$(ra ports_merge -v now=2592100 /tmp/lf_pt.$$ /tmp/lf_pn.$$ | grep -v 10200 | tr '\n' '|')"
 t "ports_show: covered by the zone's ports or not, then the total (a line from before totals: its peak)" "udp/10200 1 500 100 100 1 1 500|udp/27019 2 8 100 100 1 0 8|" \
 	"$(ra ports_show -v rp='10000-10999' /tmp/lf_pt.$$ | tr '\n' '|')"
+t "ports_show: a typed port with a leading 0 is the decimal port (BusyBox 1.33's awk: octal)" "udp/3074 1 500 100 100 1 1 500|udp/1596 1 5 100 100 1 0 5|" \
+	"$(printf 'udp/3074 1 500 100 100 1\nudp/1596 1 5 100 100 1\n' | ra ports_show -v rp='03074' | tr '\n' '|')"
 t "clean_ports: damaged lines left out and counted" "udp/10200 1 500 100 100 1 500|udp/27019 2 8 100 100 1 8|1" \
 	"$(ra clean_ports -v statf=/tmp/lf_st.$$ /tmp/lf_pt.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
 # totals: what each pass added (5th field from ct_ports) is added up; the peak stays the most in one pass
@@ -275,23 +286,23 @@ t "shared_hit: the router's own / imported locations first, then the ones LobbyF
 	"13.113.128.68 1 1 JP 5|45.32.7.134 40.4993 -74.399 US 1794182174|" \
 	"$(ra shared_hit /tmp/lf_w.$$ /tmp/lf_sc.$$ /tmp/lf_bi.$$ | tr '\n' '|')"
 
-# share-servers: only this router's own finds, listed client-server games, data-centre
+# share-servers: only this router's own finds, listed games, data-centre
 # networks, not sent before (the export has none LobbyFence comes with); newest first
 # under the size limit; form-encoded
 SH="$(dirname "$AWKF")"
-printf 'lobbyfence-servers 1\ngame apex My zone\n155.133.248.200 52.3 4.9 NL 1794416900\n73.1.1.1 1 1 US 1794416900\n3.120.9.77 50.1 8.6 DE 1794416000 imported\n155.133.248.201 52.3 4.9 NL 1794416950\n3.120.9.78 50.1 8.6 DE 1794410000\n3.120.9.79 95 8.6 DE 1794416000\ngame sf6 x\n3.4.5.6 1 1 US 1794416900\ngame fortnite F\n3.120.9.80 50.1 8.6 DE 1794416990\n' > /tmp/lf_ex.$$
+printf 'lobbyfence-servers 1\ngame apex My zone\n155.133.248.200 52.3 4.9 NL 1794416900\n73.1.1.1 1 1 US 1794416900\n3.120.9.77 50.1 8.6 DE 1794416000 imported\n155.133.248.201 52.3 4.9 NL 1794416950\n3.120.9.78 50.1 8.6 DE 1794410000\n3.120.9.79 95 8.6 DE 1794416000\ngame sf6 x\n98.10.20.30 1 1 US 1794416900\n3.4.5.6 40 -70 US 1794416800\ngame minecraft M\n3.4.5.9 40 -70 US 1794416995\ngame fortnite F\n3.120.9.80 50.1 8.6 DE 1794416990\n' > /tmp/lf_ex.$$
 printf 'apex 155.133.248.201\n' > /tmp/lf_sent.$$
-t "share_pick: own finds of listed games in data-centre networks, not sent before" \
-	"1794416990 fortnite 3.120.9.80|1794416900 apex 155.133.248.200|1794410000 apex 3.120.9.78|" \
+t "share_pick: own finds of listed games in data-centre networks, not sent before (a peer-to-peer game's own servers too, never its players; never Minecraft)" \
+	"1794416990 fortnite 3.120.9.80|1794416900 apex 155.133.248.200|1794416800 sf6 3.4.5.6|1794410000 apex 3.120.9.78|" \
 	"$(ra share_pick "$SH/server-networks.txt" "$SH/share-games.txt" /tmp/lf_sent.$$ /tmp/lf_ex.$$ | sort -rn | awk '{ print $1, $2, $3 }' | tr '\n' '|')"
 ra share_pick "$SH/server-networks.txt" "$SH/share-games.txt" /tmp/lf_sent.$$ /tmp/lf_ex.$$ | sort -rn |
 	ra share_text -v max=40000 -v pairs=/tmp/lf_pairs.$$ -v statf=/tmp/lf_st.$$ -v ver="LobbyFence 9" "$SH/share-games.txt" - > /tmp/lf_txt.$$
 t "share_text: a servers file by game (the games' own names), counts and what was sent" \
-	"lobbyfence-servers 1|# sent by LobbyFence 9 (share-servers) - game servers in data-centre networks only|game apex Apex Legends|155.133.248.200 52.3 4.9 NL 1794416900|3.120.9.78 50.1 8.6 DE 1794410000|game fortnite Fortnite|3.120.9.80 50.1 8.6 DE 1794416990|/3 0/fortnite 3.120.9.80 apex 155.133.248.200 apex 3.120.9.78" \
+	"lobbyfence-servers 1|# sent by LobbyFence 9 (share-servers) - game servers in data-centre networks only|game apex Apex Legends|155.133.248.200 52.3 4.9 NL 1794416900|3.120.9.78 50.1 8.6 DE 1794410000|game fortnite Fortnite|3.120.9.80 50.1 8.6 DE 1794416990|game sf6 Street Fighter 6|3.4.5.6 40 -70 US 1794416800|/4 0/fortnite 3.120.9.80 apex 155.133.248.200 sf6 3.4.5.6 apex 3.120.9.78" \
 	"$(tr '\n' '|' < /tmp/lf_txt.$$)/$(cat /tmp/lf_st.$$)/$(tr '\n' ' ' < /tmp/lf_pairs.$$ | sed 's/ $//')"
 ra share_pick "$SH/server-networks.txt" "$SH/share-games.txt" /tmp/lf_sent.$$ /tmp/lf_ex.$$ | sort -rn |
 	ra share_text -v max=390 -v pairs=/tmp/lf_pairs.$$ -v statf=/tmp/lf_st.$$ "$SH/share-games.txt" - > /tmp/lf_txt.$$
-t "share_text: too much for one answer - the newest go, the rest is counted for next time" "1 2|fortnite 3.120.9.80" \
+t "share_text: too much for one answer - the newest go, the rest is counted for next time" "1 3|fortnite 3.120.9.80" \
 	"$(cat /tmp/lf_st.$$)|$(cat /tmp/lf_pairs.$$)"
 t "share_enc: one form field, everything but letters, digits and -_.~ encoded" "entry.1=lobbyfence-servers%201%0Agame%20apex%20A%26B%3D1%2B%C3%A9%0A" \
 	"$(printf 'lobbyfence-servers 1\ngame apex A&B=1+\303\251\n' | ra share_enc -v field=entry.1)"

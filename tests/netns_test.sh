@@ -532,7 +532,7 @@ grep -qx 'lobbyfence-servers 1' "$W/servers.txt" && grep -q '^game fortnite Test
 	&& pass "export: the located servers under the zone's game" || fail "export: $(head -12 "$W/servers.txt")"
 
 # --- 13c. Send to LobbyFence (share-servers): only this router's own finds for the listed
-# client-server games, in data-centre networks, not built in or sent before - to the form
+# games, in data-centre networks, not built in or sent before - to the form
 # (here a stand-in on 127.0.0.1:8090; the test addresses count as data centres in a copy
 # of the network list, the real list leaves them out)
 inr python3 "$HERE/fake_form.py" 8090 "$W/form.log" & FORM=$!

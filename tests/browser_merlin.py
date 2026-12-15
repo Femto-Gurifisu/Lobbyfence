@@ -92,8 +92,8 @@ STUB_GENERAL = """
 function show_menu() {
   if (!bandName.length) return;
   var x = new XMLHttpRequest(); x.open('GET', '/require/modules/menuTree.js', false); x.send();
-  var m = /\\{url: "(user[0-9]+\\.asp)", tabName: "LobbyFence"\\}/.exec(x.responseText);
-  document.getElementById('mainMenu').innerHTML = m ? '<a id="menu-lf" href="/' + m[1] + '">Administration &gt; LobbyFence</a>' : 'no LobbyFence entry';
+  var m = /index: "menu_LobbyFence", tab: \\[\\{url: "(user[0-9]+\\.asp)", tabName: "LobbyFence"\\}/.exec(x.responseText);
+  document.getElementById('mainMenu').innerHTML = m ? '<a id="menu-lf" href="/' + m[1] + '">LobbyFence</a>' : 'no LobbyFence entry';
 }
 """
 
@@ -168,7 +168,7 @@ def main():
         # ---------------------------------------------------------- outer page
         page.goto("http://router.test/" + PAGE)
         page.wait_for_selector("#mainMenu", timeout=15000)
-        check("Merlin frame: the add-on page, with the LobbyFence tab under Administration (menuTree.js laid over)",
+        check("Merlin frame: the add-on page, with LobbyFence's own entry in the left menu (menuTree.js laid over)",
               page.locator("#menu-lf").count() == 1 and page.locator("#menu-lf").get_attribute("href") == "/" + PAGE, page.locator("#mainMenu").inner_text())
         fr = page.frame_locator("#lf-frame")
         try:

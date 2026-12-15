@@ -20,6 +20,13 @@
 
 window.LF_PLATFORM = 'merlin';
 
+/* the messages in the router's language (lf-i18n.js; String.format comes
+   with lf-shim.js), else as written */
+function _(s) {
+	var t = window.LFI18N && window.LFI18N.tr(s);
+	return t != null ? t : s;
+}
+
 var BASE = '/user/lobbyfence/d/';
 var KEY = 'lobbyfence_cmd';
 var PENDING = 'lobbyfence.pending';
@@ -29,7 +36,7 @@ var SETTINGS_MAX = 7600;   /* of 8192 for all add-ons together */
 function get(name, opt) {
 	return window.fetch(BASE + name + '?_=' + Date.now(), { credentials: 'same-origin', cache: 'no-store' }).then(function(r) {
 		if (r.status === 404 && opt) return null;
-		if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Not logged in - reload the page' : 'HTTP error ' + r.status);
+		if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? _('Not logged in - reload the page') : _('HTTP error %s').format(r.status));
 		return r.text();
 	});
 }
@@ -37,7 +44,7 @@ function get(name, opt) {
 function getJSON(name, opt) {
 	return get(name, opt).then(function(t) {
 		if (t == null) return null;
-		try { return JSON.parse(t); } catch (e) { if (opt) return null; throw new Error('Unexpected answer from the router'); }
+		try { return JSON.parse(t); } catch (e) { if (opt) return null; throw new Error(_('Unexpected answer from the router')); }
 	});
 }
 
@@ -82,7 +89,7 @@ function submit(script, settings) {
 	return window.fetch('/start_apply.htm', {
 		method: 'POST', body: body, credentials: 'same-origin', cache: 'no-store'
 	}).then(function(r) {
-		if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'Not logged in - reload the page' : 'HTTP error ' + r.status);
+		if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? _('Not logged in - reload the page') : _('HTTP error %s').format(r.status));
 	});
 }
 
@@ -94,7 +101,7 @@ function waitFor(id, part, last, timeout) {
 			if (d && d.done) return d;
 			if (d && !last && d.ack >= part) return d;
 			if (Date.now() > until)
-				throw new Error('The router did not answer. Is LobbyFence installed with its service-event hook? (System Log shows "lobbyfence")');
+				throw new Error(_('The router did not answer. Is LobbyFence installed with its service-event hook? (System Log shows "lobbyfence")'));
 			return sleep(400).then(poll);
 		});
 	}
@@ -111,7 +118,7 @@ function send(text, timeout) {
 		return addonSettings().then(function(others) {
 			var room = SETTINGS_MAX - JSON.stringify(others).length - 64, size = Math.min(CHUNK, room), parts = [], i = 0, n;
 			if (size < 300)
-				throw new Error('The add-on settings file is full (other add-ons use almost all of its 8 KB)');
+				throw new Error(_('The add-on settings file is full (other add-ons use almost all of its 8 KB)'));
 			while (i < data.length) {
 				n = Math.min(size, data.length - i);
 				/* don't cut a %XX in half */
@@ -191,8 +198,9 @@ window.LF_TRANSPORT = function(h) {
 					return { code: 0, stdout: t || '', stderr: '' };
 				});
 			}
-			/* (the debug report can take a while on a router with many servers) */
-			return send(args.join(' '), args[0] === 'debug' ? 120000 : undefined).then(function(d) {
+			/* (the debug report - and an automatic report, made the same way - can take a
+			   while on a router with many servers) */
+			return send(args.join(' '), args[0] === 'debug' || args[0] === 'reports' ? 120000 : undefined).then(function(d) {
 				return { code: d.code, stdout: d.stdout || '', stderr: d.stderr || '' };
 			});
 		},
@@ -200,7 +208,7 @@ window.LF_TRANSPORT = function(h) {
 		importServers: function(text) {
 			/* (the router takes a request in at most 200 pieces) */
 			if (pctEncode('import-servers\n' + text).length > CHUNK * 190)
-				return Promise.reject(new Error('This file is too big to send to an Asuswrt-Merlin router at once - split it into smaller files'));
+				return Promise.reject(new Error(_('This file is too big to send to an Asuswrt-Merlin router at once - split it into smaller files')));
 			return send('import-servers\n' + text, 300000).then(function(d) {
 				return { code: d.code, stdout: d.stdout || '', stderr: d.stderr || '' };
 			});
@@ -210,10 +218,10 @@ window.LF_TRANSPORT = function(h) {
 			if (path === '/tmp/lobbyfence/status.json') return get('status.json');
 			if ((m = /^\/tmp\/lobbyfence\/([A-Za-z0-9_]+)\.servers$/.exec(path)))
 				return get(m[1] + '.servers.json', true).then(function(t) {
-					if (t == null) throw new Error('no servers yet');
+					if (t == null) throw new Error(_('no servers yet'));
 					return t;
 				});
-			return Promise.reject(new Error('Not available: ' + path));
+			return Promise.reject(new Error(_('Not available: %s').format(path)));
 		},
 		running: function() {
 			return getJSON('status.json', true).then(function(d) { return !!(d && d.daemon); });

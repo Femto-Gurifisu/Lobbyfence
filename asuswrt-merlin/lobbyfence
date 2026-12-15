@@ -5,7 +5,7 @@
 #   reload                   apply the configuration
 #   fwhook                   run from /jffs/scripts/firewall-start after the firewall was rebuilt
 #   watchdog                 run every minute by cron: restarts the learning loop if it died
-#   web                      (re)install the web page and its tab (Administration > LobbyFence)
+#   web                      (re)install the web page and its menu entry (LobbyFence, left menu)
 #   menu | menu-off          the menu entry on its own
 #   service-event <a> <b>    run from /jffs/scripts/service-event (the web page's requests)
 #   anything else            passed to the router script: status, list, whereis, diag, ...
@@ -33,15 +33,20 @@ export LF_CONF_STAGED="${LF_CONF_STAGED:-$LF_RUN/staged.conf}"
 export LF_LEASES="${LF_LEASES:-/var/lib/misc/dnsmasq.leases}"
 export LF_DATA_DEFAULT="${LF_DATA_DEFAULT:-$LF_HOME/data}"
 # the router's time zone: a script the router starts by itself (firewall-start)
-# can run without it, and every time it writes (its log) would then be UTC
-if [ -z "${TZ:-}" ]; then
-	TZ="$(cat "${LF_ETC_TZ:-/etc/TZ}" 2>/dev/null)"
-	[ -n "$TZ" ] || TZ="$( { tr '\0' '\n' < /proc/1/environ; } 2>/dev/null | sed -n 's/^TZ=//p' | head -n 1)"
-	[ -n "$TZ" ] || TZ="$(nvram get time_zone_x 2>/dev/null)"
-	if [ -n "$TZ" ]; then export TZ; else unset TZ; fi
+# can run without it, or with one that reads as UTC - every time it writes (its
+# log) would then be UTC. The router's own setting (/etc/TZ) comes first.
+_tz="$(cat "${LF_ETC_TZ:-/etc/TZ}" 2>/dev/null)"
+if [ -z "$_tz" ] && [ -z "${TZ:-}" ]; then
+	_tz="$( { tr '\0' '\n' < /proc/1/environ; } 2>/dev/null | sed -n 's/^TZ=//p' | head -n 1)"
+	[ -n "$_tz" ] || _tz="$(nvram get time_zone_x 2>/dev/null)"
 fi
+[ -n "$_tz" ] && TZ="$_tz"
+if [ -n "${TZ:-}" ]; then export TZ; else unset TZ; fi
+unset _tz
 MAIN="${LF_MAIN:-$LF_HOME/bin/lobbyfence-main}"
 SELF="$LF_HOME/lobbyfence"
+# (the platform's part of the debug report and of the automatic reports)
+export LF_DEBUG_EXTRA="$SELF debug-extra"
 WWWUSER="${LF_WWWUSER:-/www/user}"
 WEB="$WWWUSER/lobbyfence"
 DATA="$LF_RUN/web"
@@ -219,9 +224,38 @@ web_install() {
 	page_mount && menu_link
 }
 
-# "LobbyFence" as a tab under Administration (next to Tweaks): Merlin's menu file copied to /tmp,
-# the entry added after "Other Settings", laid over the original
+# LobbyFence in the router's left-hand menu, an entry of its own (as add-ons'
+# "Addons" menu is): Merlin's menu file copied to /tmp, a menu with LobbyFence's
+# page as its one tab added at the end of the menu list (just before "exclude:"),
+# laid over the original. Where the file looks different: a tab under
+# Administration instead, after "Other Settings" (1.4.8 and older always did that).
+# the menu's icon (LobbyFence's own icon - the app icon, a globe on a dark rounded square, with a region and a
+# server inside and one outside): a style rule
+# the menu file adds to every router page as it loads - the router draws a menu's
+# icon from a CSS rule named after the menu, and has none for add-ons
+MENU_ICON_JS=';(function(){try{if(typeof document=="undefined"||document.getElementById("lf-menu-icon"))return;var s=document.createElement("style");s.id="lf-menu-icon";s.appendChild(document.createTextNode(".menu_LobbyFence{background:url(data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%20512%20512%27%3E%3Cdefs%3E%3CradialGradient%20id%3D%27b%27%20cx%3D%2735%25%27%20cy%3D%2725%25%27%20r%3D%2785%25%27%3E%3Cstop%20offset%3D%270%27%20stop-color%3D%27%231e2a3d%27%2F%3E%3Cstop%20offset%3D%271%27%20stop-color%3D%27%230d131c%27%2F%3E%3C%2FradialGradient%3E%3CclipPath%20id%3D%27g%27%3E%3Ccircle%20cx%3D%27256%27%20cy%3D%27262%27%20r%3D%27168%27%2F%3E%3C%2FclipPath%3E%3C%2Fdefs%3E%3Crect%20width%3D%27512%27%20height%3D%27512%27%20rx%3D%27112%27%20fill%3D%27url%28%23b%29%27%2F%3E%3Ccircle%20cx%3D%27256%27%20cy%3D%27262%27%20r%3D%27168%27%20fill%3D%27%2318212d%27%2F%3E%3Cg%20clip-path%3D%27url%28%23g%29%27%3E%3Cg%20fill%3D%27none%27%20stroke%3D%27%233a4a5f%27%20stroke-width%3D%2712%27%3E%3Cellipse%20cx%3D%27256%27%20cy%3D%27262%27%20rx%3D%2778%27%20ry%3D%27168%27%2F%3E%3Cline%20x1%3D%27256%27%20y1%3D%2790%27%20x2%3D%27256%27%20y2%3D%27434%27%2F%3E%3Cpath%20d%3D%27M88%20262h336M106%20182c90%2030%20210%2030%20300%200M106%20342c90-30%20210-30%20300%200%27%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%27214%27%20cy%3D%27222%27%20r%3D%2792%27%20fill%3D%27%233b82f6%27%20fill-opacity%3D%27.3%27%20stroke%3D%27%234c9bf0%27%20stroke-width%3D%2716%27%2F%3E%3C%2Fg%3E%3Ccircle%20cx%3D%27256%27%20cy%3D%27262%27%20r%3D%27168%27%20fill%3D%27none%27%20stroke%3D%27%235b6b80%27%20stroke-width%3D%2712%27%2F%3E%3Ccircle%20cx%3D%27214%27%20cy%3D%27222%27%20r%3D%2732%27%20fill%3D%27%2322c55e%27%20stroke%3D%27%230d131c%27%20stroke-width%3D%279%27%2F%3E%3Ccircle%20cx%3D%27352%27%20cy%3D%27352%27%20r%3D%2732%27%20fill%3D%27%23ef4444%27%20stroke%3D%27%230d131c%27%20stroke-width%3D%279%27%2F%3E%3C%2Fsvg%3E) no-repeat center;background-size:30px 30px}"));(document.head||document.documentElement).appendChild(s)}catch(e){}})(); // LobbyFence menu icon'
 menu_mounted() { awk -v f="$1" '$2 == f { m = 1 } END { exit !m }' /proc/mounts 2>/dev/null; }
+
+# the menu file without any of LobbyFence's entries (its own menu, or the old tab)
+menu_strip() { # page file
+	grep -v -e 'index: "menu_LobbyFence"' -e '// LobbyFence menu icon$' -e "^[[:space:]]*{url: \"$1\", tabName: \"LobbyFence\"},[[:space:]]*\$" "$2"
+}
+
+# LobbyFence's menu put in: 0 done, 1 no place for it found
+menu_insert() { # page file
+	awk -v page="$1" '
+		{ line[++n] = $0 }
+		/^[[:space:]]*exclude[[:space:]]*:/ && !ex { ex = n }
+		END {
+			# (the menu list closes on the last "]" line before "exclude:")
+			for (i = ex - 1; i > 0 && !at; i--) if (line[i] ~ /^[[:space:]]*\][[:space:]]*,?[[:space:]]*$/) at = i
+			if (!at) exit 1
+			for (i = 1; i <= n; i++) {
+				if (i == at) print ",{menuName: \"LobbyFence\", index: \"menu_LobbyFence\", tab: [{url: \"" page "\", tabName: \"LobbyFence\"}, {url: \"NULL\", tabName: \"__HIDE__\"}]}"
+				print line[i]
+			}
+		}' "$2"
+}
 
 menu_link() {
 	local page v="$1" err
@@ -232,8 +266,14 @@ menu_link() {
 	(
 		have flock && flock -x 9
 		[ -f "$MENU_TMP" ] || cp "$MENU_JS" "$MENU_TMP"
-		if grep -q "url: \"$page\", tabName: \"LobbyFence\"" "$MENU_TMP"; then
+		if grep -q 'index: "menu_LobbyFence"' "$MENU_TMP" && grep -q "{url: \"$page\", tabName: \"LobbyFence\"}" "$MENU_TMP" && grep -qxF "$MENU_ICON_JS" "$MENU_TMP"; then
 			say "menu entry is there"
+		elif menu_strip "$page" "$MENU_TMP" > "$MENU_TMP.lf" && menu_insert "$page" "$MENU_TMP.lf" > "$MENU_TMP.lf2"; then
+			echo "$MENU_ICON_JS" >> "$MENU_TMP.lf2"
+			cat "$MENU_TMP.lf2" > "$MENU_TMP"
+			say "LobbyFence added to the router's menu (left, at the end) - reload the page with Cmd+Shift+R (Ctrl+Shift+R on Windows)"
+		elif grep -q "url: \"$page\", tabName: \"LobbyFence\"" "$MENU_TMP"; then
+			say "menu entry is there (under Administration)"
 		elif grep -q 'url: "Tools_OtherSettings.asp", tabName:' "$MENU_TMP"; then
 			sed -i "/url: \"Tools_OtherSettings.asp\", tabName:/a {url: \"$page\", tabName: \"LobbyFence\"}," "$MENU_TMP"
 			say "LobbyFence tab added under Administration - reload the page with Cmd+Shift+R (Ctrl+Shift+R on Windows)"
@@ -241,6 +281,7 @@ menu_link() {
 			log warning "menu entry not added: Merlin's menu file looks different"
 			say "could not find where to add the menu entry - the page works at http://<router>/$page"
 		fi
+		rm -f "$MENU_TMP.lf" "$MENU_TMP.lf2"
 		# re-bind so the web server sees the edited copy
 		menu_mounted "$MENU_JS" && umount "$MENU_JS" 2>/dev/null
 		if ! err="$(mount -o bind "$MENU_TMP" "$MENU_JS" 2>&1)"; then
@@ -258,7 +299,8 @@ menu_unlink() {
 	(
 		have flock && flock -x 9
 		if [ -f "$MENU_TMP" ]; then
-			sed -i "/url: \"$page\", tabName: \"LobbyFence\"/d" "$MENU_TMP"
+			menu_strip "$page" "$MENU_TMP" > "$MENU_TMP.lf" && cat "$MENU_TMP.lf" > "$MENU_TMP"
+			rm -f "$MENU_TMP.lf"
 			menu_mounted "$MENU_JS" && umount "$MENU_JS" 2>/dev/null
 			mount -o bind "$MENU_TMP" "$MENU_JS" 2>/dev/null
 		fi
@@ -340,6 +382,11 @@ web_run() { # id file
 			case "$1 $2" in 'status '|'auto on'|'auto off') [ $# -le 2 ] || { answer_err "$id" "bad argument"; return; };;
 			*) answer_err "$id" "not allowed"; return;; esac
 			"$MAIN" share-servers "$@" > "$out" 2> "$err" < /dev/null 8>&-; rc=$?;;
+		reports)
+			# the Debug window: the automatic reports - whether they go, what they hold, one now
+			case "$#:$1 $2" in '1:status '|'1:preview '|'1:now '|'2:auto on'|'2:auto off') ;;
+			*) answer_err "$id" "not allowed"; return;; esac
+			"$MAIN" reports "$@" > "$out" 2> "$err" < /dev/null 8>&-; rc=$?;;
 		import-servers)
 			# the rest of the request: another router's servers file
 			sed 1d "$in" | "$MAIN" import-servers - > "$out" 2> "$err" 8>&-; rc=$?;;
@@ -424,7 +471,7 @@ debug_extra() {
 		echo "/jffs/scripts/$h: $(grep -c lobbyfence "/jffs/scripts/$h" 2>/dev/null || echo missing) LobbyFence line(s)"
 	done
 	echo "cron: $(have cru && cru l 2>/dev/null | grep lobbyfence)"
-	echo "web page: $(cat "$LF_RUN/webui_page" 2>/dev/null || echo 'no page slot') - files $(ls "$WEB" 2>/dev/null | wc -l), menu $(grep -q 'tabName: "LobbyFence"' "$MENU_TMP" 2>/dev/null && menu_mounted "$MENU_JS" && echo added || echo 'not added')"
+	echo "web page: $(cat "$LF_RUN/webui_page" 2>/dev/null || echo 'no page slot') - files $(ls "$WEB" 2>/dev/null | wc -l), menu $(if ! menu_mounted "$MENU_JS"; then echo 'not added'; elif grep -q 'index: "menu_LobbyFence"' "$MENU_TMP" 2>/dev/null; then echo 'added (own entry)'; elif grep -q 'tabName: "LobbyFence"' "$MENU_TMP" 2>/dev/null; then echo 'added (under Administration)'; else echo 'not added'; fi)"
 	echo "add-on settings file: $(wc -c 2>/dev/null < "$CUSTOM" || echo 0) of 8192 bytes"
 	echo "answers waiting for the page: $(ls "$DATA" 2>/dev/null | grep -c '^res-')"
 }
@@ -491,7 +538,7 @@ case "$1" in
 			web_cmd
 		) 8> "$LF_RUN/web.lock";;
 	web) web_install;;
-	debug) export LF_DEBUG_EXTRA="$SELF debug-extra"; exec "$MAIN" "$@";;
+	debug) exec "$MAIN" "$@";;
 	debug-extra) debug_extra;;
 	menu) mkdir -p "$LF_RUN"; [ -s "$LF_RUN/webui_page" ] || page_mount; menu_link verbose;;
 	menu-off) menu_unlink;;

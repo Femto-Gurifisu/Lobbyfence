@@ -10,6 +10,77 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+/* The page's text in the router's language: LobbyFence's own catalog
+ * (lf-i18n.js and its i18n-<language>.json, as on the map page), else the
+ * English it is written in - not LuCI's translations (a few of LuCI's words,
+ * often meant for something else, in an English page). */
+var _ = (function(g) {
+	return function(s) {
+		var t = g.LFI18N && g.LFI18N.tr(s);
+		return t != null ? t : String(s);
+	};
+})(globalThis);
+
+/* the table shows a choice by its name ("Enforce"), not the word the router
+   keeps for it ("enforce") - LuCI's table writes the word */
+function choiceText(o) {
+	o.textvalue = function(section_id) {
+		var v = this.cfgvalue(section_id), i;
+		if (v == null || v === '')
+			v = this.default;
+		i = (this.keylist || []).indexOf(String(v));
+		return i >= 0 ? '%h'.format(this.vallist[i]) : (v != null ? '%h'.format(v) : null);
+	};
+	return o;
+}
+
+/* LuCI's .format(), each %d number written the page's language's way
+   (lf-i18n.js: 14,613 - 14.613 in German) */
+function nfmt(s) {
+	var I = globalThis.LFI18N;
+	if (I && typeof I.fmt === 'function')
+		return I.fmt.apply(I, arguments);
+	return String(s).format.apply(String(s), Array.prototype.slice.call(arguments, 1));
+}
+
+/* the page's language: lf-i18n.js, fetched anew each time (see map.js) */
+function i18nReady() {
+	if (typeof window === 'undefined')
+		return Promise.resolve();
+	if (window.LFI18N)
+		return window.LFI18N.load();
+	var res = window.L && L.env && L.env.resource, src;
+	if (!res || typeof window.fetch !== 'function')
+		return Promise.resolve();
+	src = String(res).replace(/\/resources\/?$/, '') + '/lobbyfence/lf-i18n.js';
+	return window.fetch(src, { credentials: 'same-origin', cache: 'no-cache' }).then(function(r) {
+		if (!r.ok)
+			throw new Error('HTTP ' + r.status);
+		return r.text();
+	}).then(function(code) {
+		if (!window.LFI18N) {
+			window.LF_I18N_SRC = src;
+			(new Function(code))();
+		}
+		return window.LFI18N && window.LFI18N.load();
+	}).catch(function() {});
+}
+
+/* LuCI draws its menu and this page's tabs (Map, Zones) itself, with LuCI's
+ * own translations - not LobbyFence's: where LobbyFence has the page's language
+ * those two say what its pages say (Korean LuCI calls the tab 영역, its word for
+ * firewall zones; LobbyFence's pages say 존); else LuCI's stay */
+function luciTabs() {
+	if (typeof window === 'undefined' || typeof document === 'undefined' || window.LF_PLATFORM || !document.querySelectorAll)
+		return;
+	var names = { map: _('Map'), zones: _('Zones') }, en = { map: 'Map', zones: 'Zones' };
+	Array.prototype.forEach.call(document.querySelectorAll('a[href*="/admin/services/lobbyfence/"]'), function(a) {
+		var m = /\/admin\/services\/lobbyfence\/(map|zones)\/?$/.exec(a.getAttribute('href') || ''), text = (a.textContent || '').trim();
+		if (m && text !== names[m[1]] && (names[m[1]] !== en[m[1]] || text === en[m[1]]))
+			a.textContent = names[m[1]];
+	});
+}
+
 function validateCircle(section_id, value) {
 	if (value == null || value === '')
 		return true;
@@ -35,7 +106,7 @@ function validatePolygon(section_id, value) {
 	for (var i = 0; i < pts.length; i++) {
 		var q = pts[i].split(','), lat = +q[0], lon = +q[1];
 		if (q.length !== 2 || !isFinite(lat) || !isFinite(lon) || lat < -90 || lat > 90 || lon < -540 || lon > 540)
-			return _('Corner %d is not "latitude,longitude"').format(i + 1);
+			return nfmt(_('Corner %d is not "latitude,longitude"'), i + 1);
 	}
 	return true;
 }
@@ -64,12 +135,15 @@ return view.extend({
 	load: function() {
 		return Promise.all([
 			uci.load('lobbyfence'),
-			L.resolveDefault(fs.exec('/usr/sbin/lobbyfence', [ 'devices' ]), null)
+			L.resolveDefault(fs.exec('/usr/sbin/lobbyfence', [ 'devices' ]), null),
+			i18nReady()
 		]);
 	},
 
 	render: function(data) {
 		var devices = [];
+		luciTabs();
+		setTimeout(luciTabs, 1500);
 		try { devices = JSON.parse((data && data[1] && data[1].code === 0 && data[1].stdout) || '[]'); } catch (e) {}
 		var m, s, o;
 
@@ -112,6 +186,27 @@ return view.extend({
 		s.sortable = true;
 		s.nodescriptions = true;
 		s.addbtntitle = _('Add zone…');
+		/* a zone goes by its name. The section's own name (its id: "fortnite") is made
+		   once, from what the zone was called when it was made, and stays the same when
+		   its game or its name changes - the router's files and firewall sets go by it */
+		s.sectiontitle = function(section_id) {
+			var label = uci.get('lobbyfence', section_id, 'label'), I = globalThis.LFI18N;
+			/* one named after its game on an English page: the game's name in the page's language */
+			if (label && I && typeof I.zoneName === 'function')
+				label = I.zoneName(label, uci.get('lobbyfence', section_id, 'game'));
+			return label || section_id;
+		};
+		/* the box next to "Add zone…" takes that id (letters, digits, _), not the name -
+		   the name is set in the dialog that opens (the Map page's New zone… asks for both) */
+		s.renderSectionAdd = function() {
+			var el = form.GridSection.prototype.renderSectionAdd.apply(this, arguments),
+			    input = el && el.querySelector ? el.querySelector('.cbi-section-create-name') : null;
+			if (input) {
+				input.placeholder = _('Short id: a-z, 0-9, _');
+				input.title = _('The zone\'s id on the router (letters, digits and _). Its name is set in the dialog that opens next.');
+			}
+			return el;
+		};
 
 		o = s.option(form.Flag, 'enabled', _('Enabled'));
 		o.editable = true;
@@ -119,12 +214,14 @@ return view.extend({
 
 		o = s.option(form.Value, 'label', _('Name'));
 		o.placeholder = _('e.g. My shooter');
+		o.modalonly = true;   /* (the table shows it as the zone's name) */
 
 		o = s.option(form.ListValue, 'mode', _('Mode'),
 			_('<strong>Enforce</strong> drops connections to servers located outside the region (the default). <strong>Monitor</strong> only learns servers and counts what would be blocked.'));
 		o.value('enforce', _('Enforce'));
 		o.value('monitor', _('Monitor'));
 		o.default = 'enforce';
+		choiceText(o);
 
 		o = s.option(form.Flag, 'strict', _('Strict'),
 			_('Also drop servers that have not been located yet (the default). A new server is usually located within a minute; allow it on the map if you need it sooner.'));
@@ -147,10 +244,29 @@ return view.extend({
 		o.value('tcp', 'TCP');
 		o.value('both', _('UDP and TCP'));
 		o.default = 'udp';
+		choiceText(o);
+
+		/* the table: all of a zone's ports in one column - a game's are mostly the
+		   servers' (a column of the "either side" ones alone said "none" for those) */
+		o = s.option(form.DummyValue, '_ports', _('Ports'));
+		o.modalonly = false;
+		o.textvalue = function(section_id) {
+			var parts = [];
+			function add(opt, words) {
+				var l = L.toArray(uci.get('lobbyfence', section_id, opt));
+				if (l.length)
+					parts.push(words.format(l.slice(0, 3).join(', ') + (l.length > 3 ? ' ' + nfmt(_('+%d more'), l.length - 3) : '')));
+			}
+			add('remote_port', _('server %s'));
+			add('local_port', _('device %s'));
+			add('port', _('either side %s'));
+			return parts.length ? E('span', {}, [ parts.join('; ') ]) : E('em', {}, [ _('none - all of its traffic') ]);
+		};
 
 		o = s.option(form.DynamicList, 'port', _('Game ports (either side)'),
 			_('Matches when the game server or your device uses one of these ports (e.g. 3074 for Call of Duty on consoles).'));
 		o.datatype = 'portrange';
+		o.modalonly = true;
 
 		o = s.option(form.DynamicList, 'remote_port', _('Server ports'),
 			_('Ports the game servers use (e.g. 7000-8000). Set some ports - without any, ALL traffic of the device is filtered.'));

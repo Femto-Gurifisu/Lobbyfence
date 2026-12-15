@@ -47,12 +47,12 @@ const stubs = {
 };
 const HELPERS = [ 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
 	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
-	'themedStyle', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
+	'themedStyle', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
 	'mercY', 'normalizePolygon', 'inPolygon', 'parsePolygons', 'formatPolygon', 'v4num', 'v6groups', 'cidrMatch', 'inList',
 	'edgeKind', 'alignedKind', 'straightenPolygon', 'mercArea', 'satelliteStyle',
 	'parseAddressList', 'deviceLabel', 'RANGES', 'addExtraLabels', 'WORLD_BOUNDS', 'spaceColor', 'mixHex',
-	'execList', 'zoneDevices', 'zoneTypes', 'typePorts', 'presetPorts', 'samePorts', 'setZoneDevices', 'zoneTypePorts', 'portsText' ];
+	'execList', 'zoneDevices', 'zoneTypes', 'typePorts', 'presetPorts', 'samePorts', 'setZoneDevices', 'zoneTypePorts', 'portsText', 'setGameAllow' ];
 
 // even-odd point in polygon on plain lon/lat (what the map draws in mercator)
 function inRing(ring, lon, lat) {
@@ -272,8 +272,19 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		// Minecraft: Mojang's defaults - Java Edition TCP 25565, Bedrock Edition UDP 19132 (IPv6 19133)
 		assert.deepStrictEqual(P('minecraft').remote, [ '19132-19133', '25565' ]);
 		assert(P('minecraft').proto === 'both' && P('minecraft').official && h.needsPlatform(P('minecraft')));
-		// THE FINALS: Embark publishes no match ports - every UDP port until measured
-		assert(P('thefinals').unmeasured && P('thefinals').remote.join() === '1024-65535' && P('thefinals').group === 'pc');
+		// THE FINALS: Embark publishes no match ports - PC and PlayStation as players' routers saw them, the rest every UDP port
+		assert(!P('thefinals').unmeasured && P('thefinals').remote.join() === '1024-65535' && P('thefinals').group === 'pc');
+		assert.deepStrictEqual(h.presetOn(P('thefinals'), 'pc').remote, [ '7200-7299', '7600-7699', '7800-7999', '21100-21199', '32800-32899', '33100-33199',
+			'34800-34899', '41900-41999', '45000-45099', '46800-46899', '47700-47799', '48700-48799', '51700-51799', '58200-58299' ]);
+		assert.deepStrictEqual(h.presetOn(P('thefinals'), 'ps').remote, [ '7000-7399', '7500-7999', '39900-39999', '52000-52099', '56300-56399' ]);
+		// Dragon Ball Xenoverse 2 (peer-to-peer): PC and PlayStation as players' routers saw them, the rest every UDP port
+		assert(!P('dbx2').unmeasured && P('dbx2').remote.join() === '1024-65535' && P('dbx2').burst === 0);
+		assert.deepStrictEqual(h.presetOn(P('dbx2'), 'pc').remote, [ '3400-3499', '4100-4299', '27000-27199' ]);
+		assert.deepStrictEqual(h.presetOn(P('dbx2'), 'ps').remote, [ '1900-2099', '3300-3499', '3600-3699', '8500-8599', '8700-8799', '9500-9599',
+			'22700-22799', '23900-23999', '31500-31599', '32400-32499', '40800-40899', '43400-43499', '45400-45499', '47400-47499', '52200-52499',
+			'54800-54899', '56200-56299', '57800-57899', '59400-59499', '60000-60099' ]);
+		assert.deepStrictEqual(h.presetOn(P('dbx2'), 'switch').remote, [ '1024-65535' ], 'Xenoverse 2 on Switch not measured: every port');
+		assert.deepStrictEqual(h.presetOn(P('thefinals'), 'xbox').remote, [ '1024-65535' ], 'THE FINALS on Xbox not measured: every port');
 		assert.deepStrictEqual(P('r6').remote, [ '3074', '6015', '10000-10099' ]);
 		assert(/reported by players/.test(h.presetSummary(P('r6'))));
 		// fighting games: peer-to-peer, picked with the device type, never open for a burst of players
@@ -283,7 +294,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		fighting.forEach((id) => {
 			const p = P(id);
 			assert(h.needsPlatform(p) && p.burst === 0 && /Peer-to-peer/.test(h.presetSummary(p)), id);
-			assert(id === 'sf6' || (p.unmeasured && p.remote.join() === '1024-65535' && /match ports not known yet/.test(h.presetSummary(p))), id);
+			assert(id === 'sf6' || id === 'dbx2' || (p.unmeasured && p.remote.join() === '1024-65535' && /match ports not known yet/.test(h.presetSummary(p))), id);
 		});
 		assert.deepStrictEqual(P('sf6').either, [ '30840-30859', '30870-30879' ]);             // Capcom's ports, as players report them
 		assert(/reported by players/.test(h.presetSummary(P('sf6'))) && /either side/.test(h.presetSummary(P('sf6'))));
@@ -494,6 +505,26 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(h.portsText({ either: true, list: [ '3074-3079' ] }), 'Ports (either side): 3074-3079');
 		assert.strictEqual(h.portsText({ either: false, list: [] }), 'Server ports: none');
 	});
+	await check('Call of Duty: its matchmaking service (Demonware) always allowed - with the game, gone with it, the zone\'s own entries kept', () => {
+		const DW = '185.34.106.0/23';
+		assert.deepStrictEqual(h.presetById('cod').allow, [ DW ]);
+		assert(/Demonware/.test(h.presetSummary(h.presetById('cod'))), 'the game\'s summary says so');
+		const u = fakeUci({ globals: { '.name': 'globals', '.type': 'globals', enabled: '0' } });
+		const sid = h.createZone(u, { label: 'Call of Duty', device: '10.0.0.5', eitherPorts: [ '3074-3079' ], game: 'cod' });
+		assert.deepStrictEqual(u.secs[sid].allow_ip, [ DW ], 'a new Call of Duty zone');
+		const other = h.createZone(u, { label: 'Apex', device: '10.0.0.6', game: 'apex' });
+		assert(!('allow_ip' in u.secs[other]), 'not for other games');
+		u.secs[sid].allow_ip = [ '185.34.107.128', DW, '9.9.9.9' ];
+		h.setGameAllow(u, sid, 'cod', h.presetById('cod'));
+		assert.deepStrictEqual(u.secs[sid].allow_ip, [ '185.34.107.128', DW, '9.9.9.9' ], 'the same game again: nothing twice');
+		h.setGameAllow(u, sid, 'cod', h.presetOn(h.presetById('apex'), 'ps'));
+		assert.deepStrictEqual(u.secs[sid].allow_ip, [ '185.34.107.128', '9.9.9.9' ], 'another game: the service goes, the zone\'s own entries stay');
+		h.setGameAllow(u, sid, 'apex', h.presetById('cod'));
+		assert.deepStrictEqual(u.secs[sid].allow_ip, [ '185.34.107.128', '9.9.9.9', DW ], 'Call of Duty again (an older zone: Change... next to Game)');
+		u.secs[other].allow_ip = [ DW ];
+		h.setGameAllow(u, other, 'cod', h.presetById('apex'));
+		assert(!('allow_ip' in u.secs[other]), 'an emptied list is removed');
+	});
 	await check('createZone honours an explicit monitor mode', () => {
 		const u = fakeUci({});
 		const sid = h.createZone(u, { label: 'x', device: '10.0.0.9', mode: 'monitor', strict: false });
@@ -648,7 +679,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(ctx.saving, false);
 	});
 	await check('Satellite replaces Slate; satellite style keeps only borders and place names', () => {
-		assert.deepStrictEqual(h.THEME_ORDER, [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'tactical', 'pirate', 'terminal' ]);
+		assert.deepStrictEqual(h.THEME_ORDER, [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ]);
 		assert(!h.THEMES.sonar && !h.THEMES.neon, 'Sonar and Neon left out');
 		assert(!h.THEMES.blood, 'Blood theme removed');
 		assert(!h.THEMES.slate);
@@ -734,9 +765,15 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		// no vector source (the raster fallback): nothing added
 		assert.strictEqual(h.addStateLayers({ version: 8, sources: { osm: { type: 'raster' } }, layers: [] }, h.THEMES.midnight, true).layers.length, 0);
 	});
-	await check('Tactical and Treasure map themes: their decorations', () => {
-		assert(h.THEMES.tactical.dark && !h.THEMES.pirate.dark);
-		assert.strictEqual(h.THEMES.tactical.fx, 'tactical'); assert.strictEqual(h.THEMES.pirate.fx, 'pirate');
+	await check('Storm and Retro arcade themes', () => {
+		[ 'storm', 'arcade' ].forEach((k) => { assert(h.THEMES[k].dark); assert.strictEqual(h.THEMES[k].fx, k); });
+		assert(h.THEMES.arcade.map.upper, 'arcade names in capitals');
+	});
+	await check('Cyberpunk and Treasure map themes: their decorations', () => {
+		assert(h.THEMES.cyberpunk.dark && !h.THEMES.pirate.dark);
+		assert.strictEqual(h.THEMES.cyberpunk.fx, 'cyberpunk');
+		assert(h.THEMES.cyberpunk.map.glow && h.THEMES.cyberpunk.map.coast, 'neon: glowing names and coastlines');
+		assert(!('tactical' in h.THEMES), 'Tactical is gone'); assert.strictEqual(h.THEMES.pirate.fx, 'pirate');
 		assert.strictEqual(h.THEMES.winter.fx, 'winter'); assert.strictEqual(h.THEMES.terminal.fx, 'terminal');
 		// glowing names: a blurred halo in the glow colour; sea names keep the plain halo
 		const base = { version: 8, sources: {}, layers: [ { id: 'place_city', type: 'symbol', paint: {} }, { id: 'water_name', type: 'symbol', paint: {} } ] };
@@ -790,6 +827,10 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			colours.add(o.circle);
 			[ 'allowed', 'blocked', 'unknown' ].forEach((d) => assert(dist(o.circle, o[d]) > 90, k + ': shapes too close to the ' + d + ' dots'));
 			if (t.map) [ 'land', 'water' ].forEach((m) => assert(contrast(o.circle, t.map[m]) >= 3, k + ': shapes hard to see on ' + m + ' (' + contrast(o.circle, t.map[m]).toFixed(2) + ')'));
+			// the dots in the style's own colours: allowed and blocked far apart, both clear on the land
+			assert(dist(o.allowed, o.blocked) > 150, k + ': allowed and blocked dots too alike');
+			[ 'allowed', 'blocked' ].forEach((d) => assert(contrast(o[d], h.inkOn(o[d])) >= 4.5, k + ': the number hard to read on the ' + d + ' dots'));
+			if (t.map) [ 'allowed', 'blocked' ].forEach((d) => assert(contrast(o[d], t.map.land) >= 2.5, k + ': ' + d + ' dots hard to see on land (' + contrast(o[d], t.map.land).toFixed(2) + ')'));
 		});
 		assert(colours.size >= 7, 'the themes have their own shape colours');
 	});
@@ -1028,6 +1069,333 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		const src = require('fs').readFileSync(__dirname + '/../luci-app-lobbyfence/htdocs/luci-static/resources/view/lobbyfence/map.js', 'utf8');
 		assert(/'maplibre-gl\.mjs': 'QRmLI2eafYiSGDQIu\+8uq9x0dFvrkCYfa\+D2YLeusv0='/.test(src));
 		assert(/MAPLIBRE_VERSION = '6\.15\.0'/.test(src), 'the hashes belong to 6.15.0 - update both together');
+	});
+
+	/* ---- the page's language (lf-i18n.js, i18n/<language>.json): on OpenWrt the
+	   translations arrive in load(), after LuCI has run the view file */
+	await check('the page\'s language: every text made while the view file runs is made again once the translations are in', () => {
+		const first = [], again = [];
+		global.LFI18N = { tr: (s) => { first.push(s); return null; } };
+		let m;
+		try { m = loadView('map.js', stubs, HELPERS.concat([ 'staticTables' ])); } finally { delete global.LFI18N; }
+		assert(first.length > 50, 'texts made at load: ' + first.length);
+		global.LFI18N = { tr: (s) => { again.push(s); return 'ZH:' + s; } };
+		try {
+			m.helpers.staticTables();
+			assert.deepStrictEqual(first.filter((s) => again.indexOf(s) < 0), [], 'not made again');
+			assert.strictEqual(m.helpers.presetById('any_udp').name, 'ZH:Any game');
+			assert.strictEqual(m.helpers.presetById('any_udp').label, 'ZH:Any game (all UDP traffic)');
+		} finally { delete global.LFI18N; }
+		const z = [];
+		global.LFI18N = { tr: (s) => { z.push(s); return null; } };
+		try { loadView('zones.js', stubs); } finally { delete global.LFI18N; }
+		assert.deepStrictEqual(z, [], 'zones.js: nothing at load');
+	});
+	await check('the page\'s language: game names in it, their English ones kept (servers files, zones named before)', () => {
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'staticTables' ]));
+		const cat = { 'Fortnite': '堡垒之夜', 'PUBG: BATTLEGROUNDS': '绝地求生', 'PUBG': '绝地求生', 'Overwatch': '守望先锋',
+			'Call of Duty series': '使命召唤系列', 'Roblox (mobile)': '罗布乐思（手机版）' };
+		global.LFI18N = { tr: (s) => cat[s] || null };
+		try {
+			m.helpers.staticTables();
+			const p = m.helpers.presetById;
+			assert.strictEqual(p('fortnite').label, '堡垒之夜');
+			assert.strictEqual(p('fortnite').en, 'Fortnite');
+			assert.strictEqual(p('pubg').name, '绝地求生');
+			assert.strictEqual(p('pubg').enName, 'PUBG');
+			assert.strictEqual(p('pubg').en, 'PUBG: BATTLEGROUNDS');
+			assert.strictEqual(p('cod').label, '使命召唤系列');
+			assert.strictEqual(p('cod').en, 'Call of Duty series');
+			assert.strictEqual(p('roblox_m').en, 'Roblox (mobile)');
+			assert.deepStrictEqual(p('overwatch').aka, [ 'Overwatch 2' ]);
+			assert.strictEqual(m.helpers.presetOn(p('fortnite'), 'ps').en, 'Fortnite', 'a platform\'s copy keeps it');
+			/* a name with no translation of its own stays as it is */
+			assert.strictEqual(p('thefinals').label, 'THE FINALS');
+			assert(!m.helpers.PRESETS.some((x) => /%[sd]/.test(x.label) || /%[sd]/.test(x.en)), 'no format strings left');
+		} finally { delete global.LFI18N; }
+	});
+	await check('the page\'s language: no catalog for it - the page stays English, LuCI\'s own words are not mixed in', () => {
+		const saved = global._;
+		global._ = (s) => 'LUCI:' + s;
+		global.LFI18N = { tr: () => null };
+		try {
+			const m = loadView('map.js', stubs, HELPERS.concat([ 'staticTables' ]));
+			m.helpers.staticTables();
+			assert.strictEqual(m.helpers.presetById('any_udp').name, 'Any game');
+			assert.strictEqual(m.helpers.burstAdvice(m.helpers.presetById('cod')), 'Recommended for Call of Duty series: 0 (off) - do not raise it.');
+		} finally { global._ = saved; delete global.LFI18N; }
+	});
+	await check('the page\'s language: the router\'s geolocation messages translated, anything else as it is', () => {
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'routerText' ]));
+		const cat = { 'request failed (network error or rate limited)': 'RF', 'unexpected response from %s': 'UR %s',
+			'rate limit reached (%d lookups per minute, or the service asked to wait) - try again in a minute': 'RL %d' };
+		global.LFI18N = { tr: (s) => cat[s] || null };
+		try {
+			assert.strictEqual(m.helpers.routerText('request failed (network error or rate limited)'), 'RF');
+			assert.strictEqual(m.helpers.routerText('unexpected response from http://10.0.0.1/batch'), 'UR http://10.0.0.1/batch');
+			assert.strictEqual(m.helpers.routerText('rate limit reached (14 lookups per minute, or the service asked to wait) - try again in a minute'), 'RL 14');
+			assert.strictEqual(m.helpers.routerText('nft: something else'), 'nft: something else');
+		} finally { delete global.LFI18N; }
+	});
+	await check('the page\'s language: every message the router writes to geo.error is one the page knows', () => {
+		const sh = require('fs').readFileSync(__dirname + '/../files/usr/sbin/lobbyfence', 'utf8');
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'routerText' ]));
+		const seen = {};
+		global.LFI18N = { tr: (s) => { seen[s] = 1; return 'T'; } };
+		try {
+			const msgs = [], vars = { G_GEO_URL: 'http://10.0.0.1/batch', ip: '1.2.3.4', GEO_RATE_LIMIT: '14' };
+			const fill = (msg) => msg.replace(/\$\{?(\w+)\}?/g, (all, v) => vars[v] || all);
+			sh.replace(/echo "\$t (.+?)" > "\$LF_RUN\/geo\.error"/g, (all, msg) => { if (msg !== '$err') msgs.push(fill(msg)); });
+			sh.replace(/\berr="([^"]+)"/g, (all, msg) => msgs.push(fill(msg)));
+			sh.replace(/\{"ok":false,"error":"%s"[^']*' \\\n\t*"([^"]+)"/g, (all, msg) => msgs.push(fill(msg)));
+			assert(msgs.length >= 7, 'found the messages: ' + JSON.stringify(msgs));
+			msgs.forEach((msg) => assert.strictEqual(m.helpers.routerText(msg), 'T', msg));
+		} finally { delete global.LFI18N; }
+	});
+	await check('lf-i18n.js: the router\'s language names (Merlin, DD-WRT, LuCI, browsers) -> a catalog or English', () => {
+		const src = require('fs').readFileSync(__dirname + '/../freshtomato/www/lobbyfence/lf-i18n.js', 'utf8');
+		const w = { LF_I18N_SRC: '/x/lf-i18n.js' };
+		new Function('window', 'document', 'navigator', src)(w, { querySelector: () => null }, { languages: [] });
+		const pick = w.LFI18N.pick;
+		for (const [ raw, want ] of [ [ 'CN', 'zh-cn' ], [ 'chinese_simplified', 'zh-cn' ], [ 'zh-cn', 'zh-cn' ], [ 'zh_Hans', 'zh-cn' ],
+			[ 'zh-SG', 'zh-cn' ], [ 'EN', 'en' ], [ 'english', 'en' ], [ 'en-GB', 'en' ],
+			/* the other catalogs, by each router's and browser's names for them */
+			[ 'TW', 'zh-tw' ], [ 'chinese_traditional', 'zh-tw' ], [ 'zh_TW', 'zh-tw' ], [ 'zh-Hant-HK', 'zh-tw' ],
+			[ 'DE', 'de' ], [ 'german', 'de' ], [ 'de-AT', 'de' ], [ 'ES', 'es' ], [ 'spanish', 'es' ], [ 'es-419', 'es' ],
+			[ 'FR', 'fr' ], [ 'french', 'fr' ], [ 'fr-CA', 'fr' ], [ 'IT', 'it' ], [ 'italian', 'it' ],
+			[ 'JP', 'ja' ], [ 'japanese', 'ja' ], [ 'ja-JP', 'ja' ], [ 'KR', 'ko' ], [ 'korean', 'ko' ], [ 'ko-KR', 'ko' ],
+			[ 'BR', 'pt-br' ], [ 'portuguese_braz', 'pt-br' ], [ 'brazilian', 'pt-br' ], [ 'pt_BR', 'pt-br' ],
+			[ 'portuguese', 'pt-br' ], [ 'pt', 'pt-br' ], [ 'pt-PT', 'pt-br' ],
+			[ 'RU', 'ru' ], [ 'russian', 'ru' ], [ 'TR', 'tr' ], [ 'turkish', 'tr' ], [ 'tr-TR', 'tr' ] ])
+			assert.strictEqual(pick(raw), want, raw);
+		for (const raw of [ 'xx', 'PL', 'polish', 'nl-NL', 'sv' ])
+			assert.strictEqual(pick(raw), null, raw);
+	});
+
+	/* lf-i18n.js in a page whose language is `lang`, the browser's own list `nav` */
+	async function i18nIn(lang, nav, catalog) {
+		const src = require('fs').readFileSync(__dirname + '/../freshtomato/www/lobbyfence/lf-i18n.js', 'utf8');
+		const w = { LF_I18N_SRC: '/x/lf-i18n.js', LF_LANG: lang,
+			fetch: () => Promise.resolve({ ok: true, json: () => (catalog || { 'Hello': 'Hallo' }) }) };
+		new Function('window', 'document', 'navigator', src)(w, { querySelector: () => null, documentElement: null }, { languages: nav || [] });
+		await w.LFI18N.ready;
+		return w.LFI18N;
+	}
+	await check('numbers in the page\'s language: grouping, decimals and per cent the language\'s way', async () => {
+		const nf = (l, n, o) => new Intl.NumberFormat(l, o).format(n);
+		for (const [ lang, loc ] of [ [ 'de', 'de' ], [ 'fr', 'fr' ], [ 'ru', 'ru' ], [ 'es', 'es' ], [ 'it', 'it' ], [ 'tr', 'tr' ], [ 'ja', 'ja' ],
+			[ 'ko', 'ko' ], [ 'pt-br', 'pt-BR' ], [ 'zh-cn', 'zh-CN' ], [ 'zh-tw', 'zh-TW' ] ]) {
+			const I = await i18nIn(lang);
+			assert.strictEqual(I.lang, lang);
+			assert.strictEqual(I.locale, loc, lang);
+			assert.strictEqual(I.num(14613), nf(loc, 14613), lang);
+			assert.strictEqual(I.num(0.005, { style: 'percent', maximumFractionDigits: 2 }), nf(loc, 0.005, { style: 'percent', maximumFractionDigits: 2 }), lang);
+		}
+		assert.strictEqual((await i18nIn('de')).num(14613), '14.613');
+		assert.strictEqual((await i18nIn('fr')).num(14613).replace(/\s/g, ' '), '14 613');
+		assert.strictEqual((await i18nIn('tr')).num(0.005, { style: 'percent', maximumFractionDigits: 2 }), '%0,5', 'Turkish: % first');
+		assert.strictEqual((await i18nIn('en')).num(14613), '14,613');
+	});
+	await check('numbers: the browser\'s own variant of the page\'s language (en-GB, de-CH), never another language\'s', async () => {
+		assert.strictEqual((await i18nIn('en', [ 'en-GB', 'de-DE' ])).locale, 'en-GB');
+		assert.strictEqual((await i18nIn('de', [ 'en-US', 'de-CH' ])).locale, 'de-CH');
+		assert.strictEqual((await i18nIn('de', [ 'de-CH' ])).num(14613), new Intl.NumberFormat('de-CH').format(14613));
+		assert.strictEqual((await i18nIn('en', [ 'de-DE' ])).locale, 'en', 'a German browser on an English page: English numbers');
+		assert.strictEqual((await i18nIn('de', [ 'en-US' ])).num(14613), '14.613', 'an American browser on a German page: German numbers');
+		assert.strictEqual((await i18nIn('zh-tw', [ 'zh-CN' ])).locale, 'zh-TW', 'the page\'s own region wins');
+		assert.strictEqual((await i18nIn('pt-br', [ 'pt-PT' ])).locale, 'pt-BR');
+		assert.strictEqual((await i18nIn('de', [ 'de-x-bad tag', 'de-AT' ])).locale, 'de-AT', 'a broken tag is passed over');
+	});
+	await check('LFI18N.fmt: format() with each plain %d written the language\'s way, everything else as format() writes it', async () => {
+		const de = await i18nIn('de'), en = await i18nIn('en');
+		assert.strictEqual(de.fmt('%d servers: %d allowed, %s', 14613, 2, 'x'), '14.613 servers: 2 allowed, x');
+		assert.strictEqual(en.fmt('%d servers: %d allowed, %s', 14613, 2, 'x'), '14,613 servers: 2 allowed, x');
+		assert.strictEqual(de.fmt('%s at %d', 1234, 1234), '1234 at 1.234', '%s: as it is');
+		assert.strictEqual(de.fmt('%d left', 2.9), '2 left', 'like format(): rounded down');
+		assert.strictEqual(de.fmt('%d left', 'x'), '0 left', 'like format(): not a number -> 0');
+		assert.strictEqual(de.num(-1234), new Intl.NumberFormat('de').format(-1234));
+	});
+	await check('the map\'s names in the page\'s language; English pages keep the map as it is', () => {
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'localizeLabels', 'regionNames', 'tokenExpr', 'fmtNum', 'fmtPct', 'nfmt', 'pageLocale' ]));
+		const h2 = m.helpers;
+		const orig = [ 'case', [ 'has', 'name:nonlatin' ], [ 'concat', [ 'get', 'name:latin' ], '\n', [ 'get', 'name:nonlatin' ] ], [ 'coalesce', [ 'get', 'name_en' ], [ 'get', 'name' ] ] ];
+		const style = () => ({ version: 8, glyphs: 'g', sources: { openmaptiles: { type: 'vector' } }, layers: [
+			{ id: 'background', type: 'background' },
+			{ id: 'place_country_major', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', layout: { 'text-field': '{name:latin}\n{name:nonlatin}', 'text-font': [ 'Noto Sans Bold' ] } },
+			{ id: 'place_city', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', layout: { 'text-field': orig } },
+			{ id: 'water_name_ocean', type: 'symbol', source: 'openmaptiles', 'source-layer': 'water_name', layout: { 'text-field': [ 'coalesce', [ 'get', 'name_en' ], [ 'get', 'name' ] ] } },
+			{ id: 'place_town', type: 'symbol', source: 'openmaptiles', 'source-layer': 'place', layout: { 'text-field': [ 'step', [ 'zoom' ], [ 'get', 'name:latin' ], 8, [ 'get', 'name' ] ] } },
+			{ id: 'odd', type: 'symbol', source: 'openmaptiles', 'source-layer': 'water_name', layout: { 'text-field': [ 'case', [ '>', [ 'zoom' ], 5 ], [ 'get', 'name' ], '' ] } },
+			{ id: 'housenumber', type: 'symbol', source: 'openmaptiles', 'source-layer': 'housenumber', layout: { 'text-field': '{housenumber}' } },
+			{ id: 'road_label', type: 'symbol', source: 'openmaptiles', 'source-layer': 'transportation_name', layout: { 'text-field': { stops: [ [ 10, '{name}' ] ] } } },
+			{ id: 'lf-state-labels', type: 'symbol', source: 'lf-states', layout: { 'text-field': [ 'get', 'name' ] } } ] });
+		/* what MapLibre insists on for these expressions (else it refuses the whole style) */
+		const valid = (ex, top) => {
+			if (!Array.isArray(ex)) return;
+			const op = ex[0];
+			assert([ 'match', 'coalesce', 'get', 'has', 'to-string', 'concat', 'case', 'step', 'zoom', '>' ].includes(op), 'operator ' + op);
+			if (op === 'zoom') assert(top === 'step-input', '["zoom"] only as the outermost step\'s input');
+			if (op === 'match') {
+				assert(ex.length >= 5 && ex.length % 2 === 1, 'match: input, label/output pairs, fallback');
+				const labels = ex.filter((x, i) => i >= 2 && i < ex.length - 1 && i % 2 === 0);
+				assert(labels.every((x) => typeof x === 'string'), 'labels are strings');
+				assert.strictEqual(new Set(labels).size, labels.length, 'labels unique');
+				ex.filter((x, i) => i >= 3 && i % 2 === 1).forEach((x) => assert(typeof x === 'string' || Array.isArray(x)));
+			}
+			if (op === 'coalesce') assert(ex.length >= 3);
+			ex.forEach((x, i) => { if (i) valid(x, top === 'top' && op === 'step' && i === 1 ? 'step-input' : 'in'); });
+		};
+		const was = global.LFI18N;
+		try {
+			delete global.LFI18N;
+			assert.deepStrictEqual(h2.localizeLabels(style()), style(), 'English: untouched');
+			global.LFI18N = { lang: 'de', locale: 'de', tr: () => null };
+			const de = h2.localizeLabels(style()), L = (id) => de.layers.find((l) => l.id === id).layout['text-field'];
+			/* ("odd" is no style MapLibre would load: ["zoom"] inside a case - only that it stays as it is) */
+			de.layers.forEach((l) => l.layout && l.id !== 'odd' && valid(l.layout['text-field'], 'top'));
+			/* country: the browser's name by its code, else the map's German name, else as before */
+			const c = L('place_country_major');
+			assert.deepStrictEqual(c.slice(0, 2), [ 'match', [ 'get', 'iso_a2' ] ]);
+			assert.strictEqual(c[c.indexOf('DE') + 1], 'Deutschland');
+			assert.strictEqual(c[c.indexOf('US') + 1], 'Vereinigte Staaten');
+			assert.deepStrictEqual(c[c.length - 1], [ 'coalesce', [ 'get', 'name:de' ], [ 'concat', [ 'to-string', [ 'get', 'name:latin' ] ], '\n', [ 'to-string', [ 'get', 'name:nonlatin' ] ] ] ]);
+			assert.deepStrictEqual(L('place_city')[L('place_city').length - 1], [ 'coalesce', [ 'get', 'name:de' ], orig ]);
+			assert.deepStrictEqual(L('water_name_ocean'), [ 'coalesce', [ 'get', 'name:de' ], [ 'coalesce', [ 'get', 'name_en' ], [ 'get', 'name' ] ] ], 'oceans: no country codes needed');
+			const t = L('place_town');
+			assert.deepStrictEqual(t.slice(0, 2), [ 'step', [ 'zoom' ] ]);
+			assert.deepStrictEqual(t[2][t[2].length - 1], [ 'coalesce', [ 'get', 'name:de' ], [ 'get', 'name:latin' ] ], 'step on zoom: each text');
+			assert.strictEqual(t[3], 8);
+			assert.deepStrictEqual(L('odd'), style().layers[5].layout['text-field'], '["zoom"] deeper inside: left as it is');
+			assert.strictEqual(L('housenumber'), '{housenumber}', 'no names: as it is');
+			assert.deepStrictEqual(L('road_label'), { stops: [ [ 10, '{name}' ] ] }, 'old-style function: as it is');
+			assert.deepStrictEqual(L('lf-state-labels'), [ 'get', 'name' ], 'our own layers: as they are');
+			/* Chinese pages: the map's Chinese names, countries in their script */
+			global.LFI18N = { lang: 'zh-tw', locale: 'zh-TW', tr: () => null };
+			const zh = h2.localizeLabels(style()).layers.find((l) => l.id === 'water_name_ocean').layout['text-field'];
+			assert.deepStrictEqual(zh.slice(0, 3), [ 'coalesce', [ 'get', 'name:zh-Hant' ], [ 'get', 'name:zh' ] ]);
+			const zc = h2.localizeLabels(style()).layers.find((l) => l.id === 'place_country_major').layout['text-field'];
+			assert.strictEqual(zc[zc.indexOf('DE') + 1], '德國');
+			/* Italian: the map has no Italian names, the countries still are */
+			global.LFI18N = { lang: 'it', locale: 'it', tr: () => null };
+			const it = h2.localizeLabels(style()).layers.find((l) => l.id === 'place_country_major').layout['text-field'];
+			assert.strictEqual(it[it.indexOf('DE') + 1], 'Germania');
+			/* our Antarctica label too */
+			const ant = h2.localizeLabels({ version: 8, glyphs: 'g', sources: {}, layers: [
+				{ id: 'place_country_major', type: 'symbol', layout: { 'text-font': [ 'Noto Sans Bold' ], 'text-field': '{name}' }, paint: {} } ] });
+			assert.strictEqual(h.addExtraLabels(ant).sources['lf-labels'].data.features[0].properties.name, 'Antartide');
+			global.LFI18N = { lang: 'de', locale: 'de', tr: () => null };
+			assert.strictEqual(h.addExtraLabels(JSON.parse(JSON.stringify(ant))).sources['lf-labels'].data.features[0].properties.name, 'Antarktis');
+		} finally { if (was) global.LFI18N = was; else delete global.LFI18N; }
+	});
+	await check('map.js numbers: fmtNum, fmtPct and nfmt follow lf-i18n.js; without it English', async () => {
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'fmtNum', 'fmtPct', 'nfmt', 'pageLocale' ]));
+		const was = global.LFI18N;
+		try {
+			delete global.LFI18N;
+			assert.strictEqual(m.helpers.fmtNum(14613), '14,613');
+			assert.strictEqual(m.helpers.fmtPct(0.5), '0.5%');
+			assert.strictEqual(m.helpers.nfmt('%d of %s', 14613, 'x'), '14,613 of x', 'no lf-i18n.js: English');
+			global.LFI18N = await i18nIn('de');
+			assert.strictEqual(m.helpers.fmtNum(14613), '14.613');
+			assert.strictEqual(m.helpers.fmtPct(0.5).replace(/\s/g, ' '), '0,5 %');
+			assert.strictEqual(m.helpers.fmtPct(1).replace(/\s/g, ' '), '1 %');
+			assert.strictEqual(m.helpers.nfmt('%d of %s', 14613, 'x'), '14.613 of x');
+			assert.strictEqual(m.helpers.pageLocale(), 'de');
+			global.LFI18N = await i18nIn('tr');
+			assert.strictEqual(m.helpers.fmtPct(0.5), '%0,5');
+		} finally { if (was) global.LFI18N = was; else delete global.LFI18N; }
+	});
+	await check('number boxes (a circle\'s middle and size, the lag): written and read the page\'s language\'s way', async () => {
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'numShow', 'numRead' ]));
+		const { numShow, numRead } = m.helpers;
+		const was = global.LFI18N;
+		try {
+			global.LFI18N = await i18nIn('de');
+			assert.strictEqual(numShow(48.85664, 4, 4), '48,8566');
+			assert.strictEqual(numShow(-78.056, 4, 4), '-78,0560');
+			assert.strictEqual(numShow(-0.00001, 4, 4), '0,0000', 'no "-0"');
+			assert.strictEqual(numShow(14613), '14613', 'no thousands marks in a box');
+			assert.strictEqual(numShow(0.5, 0, 2), '0,5');
+			assert.strictEqual(numRead('48,8566'), 48.8566);
+			assert.strictEqual(numRead('48.8566'), 48.8566, 'a point too (coordinates copied from elsewhere)');
+			assert.strictEqual(numRead(' -78,056 '), -78.056);
+			assert.strictEqual(numRead('−78,056'), -78.056, 'a real minus sign');
+			assert.strictEqual(numRead('1.129', true), 1129, 'a whole number with the German thousands mark');
+			assert.strictEqual(numRead('1.129'), 1.129, '...not in a box for decimals');
+			assert(isNaN(numRead('39,5,1')) && isNaN(numRead('abc')) && isNaN(numRead('')) && isNaN(numRead('1e5')));
+			global.LFI18N = await i18nIn('zh-cn');
+			assert.strictEqual(numShow(48.85664, 4, 4), '48.8566');
+			assert.strictEqual(numRead('３９。５'), 39.5, 'wide digits and 。 from Chinese input');
+			assert.strictEqual(numRead('－７８．０５'), -78.05, 'wide minus and point');
+			assert.strictEqual(numRead('1,129', true), 1129, 'the Chinese thousands mark');
+			global.LFI18N = await i18nIn('fr');
+			assert.strictEqual(numShow(48.85664, 4, 4), '48,8566');
+			assert.strictEqual(numRead('1 129', true), 1129, 'a space as the thousands mark');
+			global.LFI18N = await i18nIn('de', [ 'de-CH' ]);
+			assert.strictEqual(numShow(48.85664, 4, 4), new Intl.NumberFormat('de-CH', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(48.85664));
+			assert.strictEqual(numRead('1’129', true), 1129, 'the Swiss thousands mark');
+			delete global.LFI18N;
+			assert.strictEqual(numShow(48.85664, 4, 4), '48.8566', 'no lf-i18n.js: English');
+		} finally { if (was) global.LFI18N = was; else delete global.LFI18N; }
+	});
+	await check('the router\'s remove-servers answers: in the page\'s language, with its numbers written its way', async () => {
+		const sh = require('fs').readFileSync(__dirname + '/../files/usr/sbin/lobbyfence', 'utf8');
+		const m = loadView('map.js', stubs, HELPERS.concat([ 'removedText' ]));
+		/* the answers as the router writes them ($# chosen, $n, $what, $learned filled in) */
+		const said = [];
+		sh.replace(/echo "(removed \$(?:#|n) [^"]*?)\$\(\[ "\$learned" -gt 0 \] && echo "([^"]+)"\)"/g, (all, head, tail) => said.push([ head, tail ]));
+		assert.strictEqual(said.length, 2, 'both answers found: ' + JSON.stringify(said));
+		const fill = (t, n, l) => t.replace('$#', n).replace('$n', n).replace('$what', 'cod').replace('$learned', l);
+		const was = global.LFI18N;
+		try {
+			global.LFI18N = await i18nIn('de');
+			const [ chosen, list ] = said[0][0].indexOf('chosen') > 0 ? said : [ said[1], said[0] ];
+			assert.strictEqual(m.helpers.removedText([ { stdout: fill(list[0], '14613', 0) + '\n' } ]), 'Removed 14.613 server(s).');
+			assert.strictEqual(m.helpers.removedText([ { stdout: fill(list[0], '14613', 0) + fill(list[1], 0, '1234') } ]),
+				'Removed 14.613 server(s). 1.234 were learned by zones set to this game - they are learned again while you play.');
+			assert.strictEqual(m.helpers.removedText([ { stdout: fill(chosen[0], '60', 0) + fill(chosen[1], 0, '2') }, { stdout: fill(chosen[0], '1000', 0) } ]),
+				'Removed 1.060 chosen server(s). 2 of them were learned by zones set to this game - if they show up again, they are learned again.', 'runs added up');
+			assert.strictEqual(m.helpers.removedText([ { stdout: 'something else' } ]), 'something else');
+		} finally { if (was) global.LFI18N = was; else delete global.LFI18N; }
+	});
+	await check('a zone named after its game on an English page shows the game\'s name in the page\'s language', async () => {
+		/* lf-i18n.js's game names are the map page's (PRESETS: name, short name, names it had before) */
+		const m = loadView('map.js', stubs, HELPERS);
+		const ko = JSON.parse(fs.readFileSync(__dirname + '/../i18n/ko.json', 'utf8'));
+		const I = await i18nIn('ko', [], ko), want = {};
+		m.helpers.PRESETS.filter((p) => !p.custom).forEach((p) => { want[p.id] = [ p.en, p.enName || null ].concat(p.aka || []); });
+		assert.deepStrictEqual(JSON.parse(JSON.stringify(I.games)), want, 'lf-i18n.js GAMES = map.js PRESETS');
+		assert.strictEqual(I.zoneName('Fortnite', 'fortnite'), ko['Fortnite']);
+		assert.notStrictEqual(ko['Fortnite'], 'Fortnite');
+		assert.strictEqual(I.zoneName('PUBG', 'pubg'), ko['PUBG'] || 'PUBG', 'the short name');
+		assert.strictEqual(I.zoneName('Overwatch 2', 'overwatch'), ko['Overwatch'] || 'Overwatch', 'a name it had before: the one it has now');
+		assert.strictEqual(I.zoneName('Any game', 'any_udp'), ko['Any game']);
+		assert.strictEqual(I.zoneName('My squad', 'fortnite'), 'My squad', 'a name of its own: as it is');
+		assert.strictEqual(I.zoneName('Fortnite', 'apex'), 'Fortnite', 'another game\'s name: as it is');
+		assert.strictEqual(I.zoneName('Monitor', 'fortnite'), 'Monitor', 'only game names, not the page\'s words');
+		assert.strictEqual(I.zoneName('Fortnite', undefined), 'Fortnite');
+		assert.strictEqual((await i18nIn('en')).zoneName('Fortnite', 'fortnite'), 'Fortnite', 'English: as it is');
+		assert.strictEqual(I.zoneName('', 'fortnite'), '');
+	});
+	await check('the device types in the language its players use for them (Japanese, Korean, Chinese)', () => {
+		const tr = (l, k) => JSON.parse(fs.readFileSync(__dirname + '/../i18n/' + l + '.json', 'utf8'))[k];
+		assert.strictEqual(tr('ja', 'PlayStation'), 'プレイステーション');
+		assert.strictEqual(tr('ja', 'Nintendo Switch'), 'ニンテンドースイッチ');
+		assert.strictEqual(tr('ko', 'PlayStation'), '플레이스테이션');
+		assert.strictEqual(tr('ko', 'Xbox'), '엑스박스');
+		assert.strictEqual(tr('ko', 'Nintendo Switch'), '닌텐도 스위치');
+		assert.strictEqual(tr('zh-cn', 'Nintendo Switch'), '任天堂 Switch');
+		assert.strictEqual(tr('zh-tw', 'Nintendo Switch'), '任天堂 Switch');
+		assert.strictEqual(tr('ru', 'PC'), 'ПК');
+	});
+	await check('every %d text is written through nfmt() (format() alone writes "14613" in every language)', () => {
+		for (const f of [ VIEWS + '/map.js', VIEWS + '/zones.js', __dirname + '/../freshtomato/www/lobbyfence/settings.js' ]) {
+			const lines = require('fs').readFileSync(f, 'utf8').split('\n');
+			lines.forEach((l, i) => {
+				if (/_\('(?:[^'\\]|\\.)*%d/.test(l) || /_\("(?:[^"\\]|\\.)*%d/.test(l))
+					assert(/nfmt\(/.test(l), path.basename(f) + ':' + (i + 1) + ' ' + l.trim().slice(0, 80));
+			});
+		}
 	});
 
 	console.log(failures ? failures + ' FAILED' : 'ALL JS TESTS PASSED');

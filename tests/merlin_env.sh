@@ -91,6 +91,8 @@ cat > "$W/env.sh" <<EOF
 export TPATH="$W/bin:$W/bb"
 export LF_HOME="$W/jffs/addons/lobbyfence"
 export LF_RUN="$W/run"
+# (the automatic reports, on by default, never reach the real form from a test)
+export LF_REPORT_URL="http://127.0.0.1:9/forms/d/e/test/formResponse"
 export LF_WWWUSER="$W/www/user"
 export LF_CUSTOM_SETTINGS="$W/jffs/addons/custom_settings.txt"
 export LF_MENU_JS="$W/www/require/modules/menuTree.js"

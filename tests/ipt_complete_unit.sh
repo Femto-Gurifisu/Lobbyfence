@@ -17,7 +17,7 @@
 W="$1"; BB="${2:-busybox}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$HERE/.."
-rm -rf "$W"; mkdir -p "$W/bin" "$W/bb" "$W/share" "$W/fw" "$W/data"
+rm -rf "$W"; mkdir -p "$W/bin" "$W/bb" "$W/share" "$W/fw" "$W/data"; : > "$W/if_inet6"   # (the router has IPv6)
 F=0; ok() { echo "PASS: $*"; }; no() { echo "FAIL: $*"; F=1; }
 
 for a in $("$BB" --list); do ln -s "$(command -v "$BB" || echo "$BB")" "$W/bb/$a"; done
@@ -133,7 +133,7 @@ EOF
 lf() {
 	( umask 000; env -i PATH="$W/bin:$W/bb" HOME="$W" XT_DIR="$W/fw" LF_FW=merlin LF_SHARE="$W/share" LF_FUNCTIONS="$W/share/functions.sh" \
 		LF_CONF_FILE="$W/lobbyfence.conf" LF_RUN="$W/run" LF_DATA_DEFAULT="$W/data" LF_LEASES="$W/leases" LF_CONNTRACK="$W/ct" \
-		LF_IPV6=1 LF_HOME="$W" LF_LAGD=/nonexistent TZ="${TZ_TEST:-UTC0}" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@" )
+		LF_IPV6=1 LF_IF_INET6="$W/if_inet6" LF_HOME="$W" LF_LAGD=/nonexistent TZ="${TZ_TEST:-UTC0}" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@" )
 }
 v6chains() { grep -c '^filter -N LF_call_of_duty_' "$W/fw/ip6tables" 2>/dev/null; }
 v4chains() { grep -c '^filter -N LF_call_of_duty_' "$W/fw/iptables" 2>/dev/null; }
@@ -274,8 +274,9 @@ zone_group() { G_TAG=""; G_LPORT="\$Z_LPORT"; G_RPORT="\$Z_RPORT"; G_PORT="\$Z_P
 ZONES_ON=game; LAG_SUPPORTED=0
 ipt_rules && ipt_load_all; echo "first=\$?" > "$W/xonce.rc"
 eval "\$(sed -n '/^ipt_zone() {/,/^}/p' "\$LF_SHARE/fw-ipt.sh" | sed '1s/^ipt_zone/real_ipt_zone/')"
-lose=1
-ipt_zone() { if [ "\$2" = 4 ] && [ "\$lose" = 1 ]; then lose=0; return 0; fi; real_ipt_zone "\$@"; }
+# (once: a file says so - the zones' part is made in a subshell)
+rm -f "$W/lost.once"
+ipt_zone() { if [ "\$2" = 4 ] && [ ! -f "$W/lost.once" ]; then : > "$W/lost.once"; return 0; fi; real_ipt_zone "\$@"; }
 ipt_rules; echo "second=\$?" >> "$W/xonce.rc"
 EOF
 : > "$W/log3"
@@ -287,6 +288,35 @@ grep -q first=0 "$W/xonce.rc" && grep -q second=0 "$W/xonce.rc" && grep -q "the 
 	&& grep -q "^  the shell and the tools said: nothing$" "$W/run/ipt.incomplete" \
 	&& ok "a rules file that would delete the zone's chains is caught too, and written again (a note says how it came out)" \
 	|| no "-X file: $(cat "$W/xonce.rc" "$W/log3" "$W/xonce.err" 2>/dev/null | head -n 6) / $(grep -c '^-X' "$W/run/rules.4") / $(tail -n 3 "$W/run/ipt.incomplete" 2>/dev/null)"
+
+# --- the GT-AXE16000's case: its IPv6 rules file came out without the zone because
+# the file the zone's part was written to was gone right after ("their part: no
+# file"). Whatever removes files in the RAM folder while the part is made: the
+# part is not in a file any more, so it can't be lost that way
+cat > "$W/gone.sh" <<EOF
+LF_RUN="$W/run"; LF_SHARE="$W/share"; LF_LAGD=/nonexistent; IPT=lf_ipt4
+PATH="$W/bin:$W/bb"; XT_DIR="$W/fw3"; export XT_DIR
+have() { type "\$1" >/dev/null 2>&1; }
+log() { echo "\$*" >> "$W/log4"; }
+addr_list() { :; }
+mac_list() { echo c0:15:1b:aa:bb:01; }
+num_fix() { :; }
+. "\$LF_SHARE/fw-merlin.sh"
+FW_V6=1
+zone_load() { Z_ID=game; Z_PROTO=udp; Z_LPORT=""; Z_RPORT=3074; Z_PORT=""; Z_BURST=0; Z_STRICT=1; Z_MODE=enforce; Z_LAG=0; Z_LAG_DIR=both; Z_DEV=c0:15:1b:aa:bb:01; Z_ALLOW=""; Z_BLOCK=""; Z_GROUPS=""; }
+zone_group() { G_TAG=""; G_LPORT="\$Z_LPORT"; G_RPORT="\$Z_RPORT"; G_PORT="\$Z_PORT"; G_DEV4=""; G_DEV6=""; G_MACS=c0:15:1b:aa:bb:01; }
+ZONES_ON=game; LAG_SUPPORTED=0
+eval "\$(sed -n '/^ipt_zone() {/,/^}/p' "\$LF_SHARE/fw-ipt.sh" | sed '1s/^ipt_zone/real_ipt_zone/')"
+# (while the zone's part is made, every file in the RAM folder but the rules and their error file goes)
+ipt_zone() { real_ipt_zone "\$@"; for x in "$W/run"/*; do case "\$x" in */rules.[46]|*/rules.err.*) ;; *) [ -f "\$x" ] && rm -f "\$x";; esac; done; }
+ipt_rules; echo "rc=\$?" > "$W/gone.rc"
+EOF
+mkdir -p "$W/fw3"; : > "$W/log4"; rm -f "$W/run/ipt.incomplete"
+"$BB" sh "$W/gone.sh" 2>"$W/gone.err"
+grep -q rc=0 "$W/gone.rc" && grep -q '^:LF_game_o4 ' "$W/run/rules.4" && grep -q '^:LF_game_o6 ' "$W/run/rules.6" \
+	&& grep -q -- '^-A LF_game_o6 ' "$W/run/rules.6" && ! grep -q "came out without" "$W/log4" && [ ! -s "$W/gone.err" ] \
+	&& ok "files taken out of the RAM folder while the rules are written: the zone's part is still in both files" \
+	|| no "gone: $(cat "$W/gone.rc" "$W/log4" "$W/gone.err" 2>/dev/null | head -n 5) / $(grep -c LF_game "$W/run/rules.6" 2>/dev/null)"
 
 # --- the debug report says how many files are open (a "can't create" trouble shows there)
 lf debug 2>/dev/null | grep -q "^open files: this report [0-9][0-9]*, the learning loop [0-9?]* (limit [0-9a-z]*)$" \
@@ -329,12 +359,13 @@ printf '#!/bin/sh\ncase "$*" in *neigh*) kill -SEGV $$;; esac\nexit 0\n' > "$W/b
 chmod 755 "$W/bin/ip"
 rm -f "$W/run/daemon.err" "$W/run/daemon.alive" "$W/run/daemon.pid"
 lf daemon >/dev/null 2>&1 &
-i=0; while [ "$i" -lt 60 ] && ! grep -q "devices" "$W/run/daemon.err" 2>/dev/null; do sleep 1; i=$((i + 1)); done
+i=0; while [ "$i" -lt 60 ] && ! grep -q "during: .*devices" "$W/run/daemon.err" 2>/dev/null; do sleep 1; i=$((i + 1)); done
 kill "$(cat "$W/run/daemon.pid" 2>/dev/null)" 2>/dev/null; wait 2>/dev/null
-grep -q "Segmentation fault" "$W/run/daemon.err" 2>/dev/null \
-	&& grep -q "^  ^ during: updating the firewall's server lists: finding call_of_duty's devices (" "$W/run/daemon.err" \
-	&& ok "a crash while the server lists are updated is pinned to the part (finding the zone's devices)" \
-	|| no "crash part: $(head -n 5 "$W/run/daemon.err" 2>&1)"
+# (since 1.5.0 the read is tried again; the note names it, the pin the zone's step)
+grep -q "^neighbour table: Segmentation fault (try 1)$" "$W/run/daemon.err" 2>/dev/null \
+	&& grep -q "^  ^ during: updating the firewall's server lists: finding call_of_duty's devices" "$W/run/daemon.err" \
+	&& ok "a crash while the server lists are updated is named (reading the neighbour table) and pinned to the zone's step" \
+	|| no "crash part: $(head -n 8 "$W/run/daemon.err" 2>&1 | tr '\n' '/')"
 rm -f "$W/bin/ip" "$W/run/daemon.err" "$W/run/daemon.alive" "$W/run/daemon.pid"
 
 # --- sorting a zone's servers by the region fails half-way (a crash, /tmp
@@ -365,6 +396,24 @@ mkdir -p "$W/run5"; : > "$W/run5/live.a.prev"; : > "$W/run5/live.apex_legends.pr
 "$BB" sh "$W/sweep.sh"
 [ -e "$W/run5/live.a.prev" ] && [ ! -e "$W/run5/live.apex_legends.prev" ] \
 	&& ok "a deleted zone's live-rate file is swept, a zone's own stays" || no "sweep: $(ls "$W/run5")"
+
+# --- a deleted zone's files go - its lag simulator's too (the debug report listed
+# lf-lagd logs of zones deleted long before)
+mkdir -p "$W/run6/state" "$W/data6/zones"
+for z in a old; do
+	echo "1.2.3.4 1700000000" > "$W/run6/state/$z.ips"
+	for f in "$z.servers" "lagd.$z.log" "lagd.$z.restarts" "lag.$z.err"; do echo x > "$W/run6/$f"; done
+done
+{
+	echo "LF_RUN=\"$W/run6\"; LF_STATE=\"$W/run6/state\"; G_DATA=\"$W/data6\"; ZONES=\"a\""
+	echo 'keep_servers() { :; }; log() { :; }; sweep_live() { :; }'
+	sed -n '/^cleanup_zones() {/,/^}/p' "$REPO/files/usr/sbin/lobbyfence"
+	echo 'cleanup_zones'
+} > "$W/cleanup.sh"
+"$BB" sh "$W/cleanup.sh"
+[ -e "$W/run6/lagd.a.log" ] && [ -e "$W/run6/lag.a.err" ] && [ -e "$W/run6/a.servers" ] && [ -e "$W/run6/state/a.ips" ] \
+	&& [ -z "$(ls "$W/run6" "$W/run6/state" | grep old)" ] \
+	&& ok "a deleted zone's learned servers and lag simulator files go, a zone's own stay" || no "cleanup: $(ls "$W/run6" "$W/run6/state")"
 
 # --- the debug report's time: the UTC offset, not the zone's name
 r="$(TZ_TEST='UTC-1DST,M3.5.0/2,M10.5.0/3' lf debug 2>/dev/null | grep '^report made:')"

@@ -1,10 +1,12 @@
-"""Stand-in for LobbyFence's Google Form, for tests of share-servers.
+"""Stand-in for LobbyFence's Google Forms, for tests of share-servers and reports.
 
 Like the real one: a POST to /formResponse with the answer in entry.902986460
 gets 200 and the form's confirmation message when the answer holds a servers
 file, 400 when it doesn't (that page carries the confirmation message too,
 inside the form's data - so a client must look at the status as well).
-  fake_form.py <port> <log>
+  fake_form.py <port> <log> [<field> <first line> <confirmation>]
+(the reports' form: entry.1529171049, "lobbyfence-report 1", "LobbyFence
+received the report.")
 Each answer received is appended to <log> (one JSON line). While a file
 "<log>.down" exists every request gets 503. "<log>.mode" can make a taken
 answer come back differently, as some clients may see it:
@@ -18,9 +20,11 @@ import sys
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-FIELD = "entry.902986460"
-OK = b"<html><body><div>LobbyFence received your servers. Thank you!</div></body></html>"
-BAD = b'<html><body><script>var FB_PUBLIC_LOAD_DATA_ = ["LobbyFence received your servers. Thank you!"];</script>Missing answer</body></html>'
+FIELD = sys.argv[3] if len(sys.argv) > 5 else "entry.902986460"
+FIRST = sys.argv[4] if len(sys.argv) > 5 else "lobbyfence-servers 1"
+MSG = sys.argv[5] if len(sys.argv) > 5 else "LobbyFence received your servers. Thank you!"
+OK = ("<html><body><div>%s</div></body></html>" % MSG).encode()
+BAD = ('<html><body><script>var FB_PUBLIC_LOAD_DATA_ = ["%s"];</script>Missing answer</body></html>' % MSG).encode()
 
 
 class H(BaseHTTPRequestHandler):
@@ -33,7 +37,7 @@ class H(BaseHTTPRequestHandler):
         with open(sys.argv[2], "a") as f:
             f.write(json.dumps({"path": self.path, "type": self.headers.get("Content-Type", ""),
                                 "fields": sorted(form), "text": text}) + "\n")
-        if self.path.endswith("/formResponse") and "lobbyfence-servers 1" in text.splitlines()[:1]:
+        if self.path.endswith("/formResponse") and FIRST in text.splitlines()[:1]:
             mode = open(sys.argv[2] + ".mode").read().strip() if os.path.exists(sys.argv[2] + ".mode") else ""
             if mode == "redirect":
                 self.send_response(303)

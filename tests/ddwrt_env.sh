@@ -58,11 +58,15 @@ cat > "$W/env.sh" <<EOF
 export TPATH="$W/bin:$W/bb"
 export LF_HOME="$W/jffs/lobbyfence"
 export LF_RUN="$W/run"
+# (the automatic reports, on by default, never reach the real form from a test)
+export LF_REPORT_URL="http://127.0.0.1:9/forms/d/e/test/formResponse"
 export LF_LEASES="$W/dnsmasq.leases"
 export LF_NVRAM="$W/bin/nvram"
 export LF_CROND="$W/cron.d"
 export LF_IPV6=0
 export LF_LAG_SUPPORTED=0
+# (no netem module of the firmware's: never the test machine's own /lib/modules)
+mkdir -p "$W/kmods"; export LF_KMODS="$W/kmods"
 export TOMATO_SH="$W/busybox-sh"
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
 EOF

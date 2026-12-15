@@ -14,18 +14,46 @@
 
 var ZONE_ID_MAX = 12;
 
+/* String.format(), each %d number written the page's language's way
+   (lf-i18n.js: 14,613 - 14.613 in German) */
+function nfmt(s) {
+	var I = window.LFI18N;
+	if (I && typeof I.fmt === 'function')
+		return I.fmt.apply(I, arguments);
+	return String(s).format.apply(String(s), Array.prototype.slice.call(arguments, 1));
+}
+
+/* a decimal number for a box, the page's language's way: 0.5 - 0,5 (German) */
+function decimalText(v) {
+	var I = window.LFI18N, n = +v;
+	if (v == null || v === '' || !isFinite(n))
+		return v == null ? '' : String(v);
+	return I && typeof I.num === 'function' ? I.num(n, { useGrouping: false, maximumFractionDigits: 2 }) : String(n);
+}
+
+/* a number as typed, the way the router keeps it: the wide digits of Chinese
+   and Japanese input (３９．５) plain; with decimal, a decimal comma a point */
+function plainNumber(v, decimal) {
+	v = String(v).replace(/[\uFF10-\uFF19]/g, function(c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+		.replace(/[\uFF0E\u3002\uFF61]/g, '.').replace(/[\uFF0C\u3001]/g, ',');
+	return decimal ? v.replace(',', '.') : v;
+}
+
 function intIn(min, max) {
-	return function(v) {
+	var check = function(v) {
 		if (!/^\d+$/.test(v)) return _('Whole number please');
 		v = +v;
-		return (v < min || v > max) ? _('Between %d and %d').format(min, max) : true;
+		return (v < min || v > max) ? nfmt(_('Between %d and %d'), min, max) : true;
 	};
+	check.numeric = true;
+	return check;
 }
 
 function pct(v) {
-	if (!/^\d+(\.\d+)?$/.test(v)) return _('A number such as 1 or 0.5 please');
+	if (!/^\d+(\.\d+)?$/.test(v)) return _('A number such as 1 or %s please').format(decimalText(0.5));
 	return +v > 100 ? _('At most 100') : true;
 }
+pct.numeric = true;
 
 function isV4(s) {
 	var p = s.split('.');
@@ -150,9 +178,12 @@ return view.extend({
 		}
 		else {
 			input = E('input', { 'type': 'text', 'class': 'cbi-input-text', 'data-opt': f.opt, 'placeholder': f.placeholder || '' });
-			input.value = v == null ? '' : v;
+			input.value = v == null ? '' : f.decimal ? decimalText(v) : v;
 			input.addEventListener('input', function() {
-				var val = input.value.trim(), ok = (val === '' || !f.validate) ? true : f.validate(val);
+				var val = input.value.trim(), ok;
+				if (f.validate && f.validate.numeric)
+					val = plainNumber(val, f.decimal);   /* "0,5" (German, French ...) is 0.5 */
+				ok = (val === '' || !f.validate) ? true : f.validate(val);
 				if (ok !== true) { bad(ok); return; }
 				bad(null);
 				uci.set('lobbyfence', sid, f.opt, val);
@@ -170,7 +201,8 @@ return view.extend({
 		var self = this, sid = s['.name'], body, badge, title;
 		var circles = L.toArray(s.circle).length, polys = L.toArray(s.polygon).length;
 		badge = E('span', { 'class': 'lfs-badge' + (s.enabled === '1' ? ' on' : '') }, [ s.enabled === '1' ? _('on') : _('off') ]);
-		title = E('b', {}, [ s.label || sid ]);
+		/* (one named after its game on an English page: the game's name in the page's language) */
+		title = E('b', {}, [ (s.label && window.LFI18N && typeof window.LFI18N.zoneName === 'function' ? window.LFI18N.zoneName(s.label, s.game) : s.label) || sid ]);
 
 		function deviceHelper(input) {
 			if (!devices.length) return null;
@@ -212,18 +244,21 @@ return view.extend({
 			{ opt: 'expire_days', label: _('Forget servers after (days)'), placeholder: '30', validate: intIn(0, 36500),
 			  help: _('Servers not seen for this long are removed. 0 keeps them forever.') },
 			{ opt: 'lag', label: _('Lag simulator'), type: 'flag', def: false,
-			  help: _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping. Not while QoS or the bandwidth limiter is on.') },
+			  /* (FreshTomato only: elsewhere LobbyFence's own lag program takes over while QoS is on) */
+			  help: window.LF_PLATFORM === 'tomato'
+				? _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping. Not while QoS or the bandwidth limiter is on.')
+				: _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping.') },
 			{ opt: 'lag_direction', label: _('Lag direction'), type: 'select', def: 'both',
 			  options: [ [ 'both', _('Both ways (half each)') ], [ 'down', _('Download only') ], [ 'up', _('Upload only') ] ] },
 			{ opt: 'lag_delay', label: _('Extra ping (ms)'), placeholder: '0', validate: intIn(0, 5000) },
 			{ opt: 'lag_jitter', label: _('Jitter (ms)'), placeholder: '0', validate: intIn(0, 2000), help: _('How much the extra ping jumps up and down.') },
-			{ opt: 'lag_loss', label: _('Packet loss (%)'), placeholder: '0', validate: pct, help: _('Share of the game\'s packets thrown away, e.g. 1 or 0.5.') }
+			{ opt: 'lag_loss', label: _('Packet loss (%)'), placeholder: '0', validate: pct, decimal: true, help: _('Share of the game\'s packets thrown away, e.g. 1 or %s.').format(decimalText(0.5)) }
 		];
 
 		body = E('div', { 'class': 'lfs-zbody', 'style': open ? '' : 'display:none' },
 			fields.map(function(f) { return self.field(sid, f); }).concat([
 				E('div', { 'class': 'lfs-row' }, [ E('label', {}, [ _('Region') ]), E('div', { 'class': 'lfs-help', 'style': 'padding-top:4px' }, [
-					_('%d circle(s) and %d shape(s) - draw and change them on the Map tab.').format(circles, polys) ]) ]),
+					nfmt(_('%d circle(s) and %d shape(s) - draw and change them on the Map tab.'), circles, polys) ]) ]),
 				E('div', { 'class': 'right' }, [ E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function(ev) {
 					ev.preventDefault();
 					ui.showModal(_('Delete zone'), [
@@ -266,8 +301,9 @@ return view.extend({
 			  help: _('Batch endpoint compatible with ip-api.com (free, HTTP only, non-commercial use).') },
 			{ opt: 'max_batches', label: _('Lookups per pass'), placeholder: '4', validate: intIn(1, 14),
 			  help: _('Each lookup locates up to 100 addresses; at most 14 lookups per minute.') },
-			{ opt: 'data_dir', label: _('Data directory'), placeholder: window.LF_PLATFORM === 'merlin' ? '/jffs/addons/lobbyfence/data' : '/jffs/lobbyfence/data',
-			  help: _('Learned servers and locations are saved here (on JFFS) so they survive a reboot.') }
+			{ opt: 'data_dir', label: _('Data directory'), placeholder: window.LF_PLATFORM === 'merlin' ? '/jffs/addons/lobbyfence/data' : window.LF_PLATFORM === 'unifi' ? '/data/lobbyfence/data' : '/jffs/lobbyfence/data',
+			  help: window.LF_PLATFORM === 'unifi' ? _('Learned servers and locations are saved here so they survive a reboot and firmware updates.')
+				: _('Learned servers and locations are saved here (on JFFS) so they survive a reboot.') }
 		];
 
 		zonesBox = E('div', {}, uci.sections('lobbyfence', 'zone').map(function(s, i, all) {

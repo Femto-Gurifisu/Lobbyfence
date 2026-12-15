@@ -63,6 +63,21 @@
 				"/usr/sbin/lobbyfence share-servers auto off": [
 					"exec"
 				],
+				"/usr/sbin/lobbyfence reports status": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence reports preview": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence reports now": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence reports auto on": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence reports auto off": [
+					"exec"
+				],
 				"/usr/sbin/lobbyfence forget *": [
 					"exec"
 				],

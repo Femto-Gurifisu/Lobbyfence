@@ -452,7 +452,9 @@ st "z=d['zones'][0]; assert d['lag_supported'] is False and z['lag']['error']=='
 # --- 10b. lag simulator: netem is built into DD-WRT's kernel (the test kernel has
 # no prio / fw / netem: tc is a stand-in, the firewall marks are real)
 echo rw > "$W/nvram/wan_ifname"
-lfl() { inr env PATH="$TPATH" LF_LAG_SUPPORTED=1 LF_TC="$HERE/fake_tomato_tc.sh" FAKE_TC_DIR="$W/tc" "$LF_HOME/lobbyfence" "$@" 2>>"$W/stderr.log"; }
+# (LF_KMODS: no netem module of the firmware's - never the test machine's own /lib/modules)
+mkdir -p "$W/kmods"
+lfl() { inr env PATH="$TPATH" LF_LAG_SUPPORTED=1 LF_TC="$HERE/fake_tomato_tc.sh" FAKE_TC_DIR="$W/tc" LF_KMODS="$W/kmods" "$LF_HOME/lobbyfence" "$@" 2>>"$W/stderr.log"; }
 tcs() { cat "$W/tc/dev/$1" 2>/dev/null; }
 cfg set lobbyfence.game.lag_jitter=10; cfg set lobbyfence.game.lag_loss=1.5; cfg set lobbyfence.game.lag_direction=both
 lfl apply || fail "apply with lag"
@@ -474,8 +476,8 @@ tcs rl | grep -q "^qdisc prio 7a: root" && pass "queue put back after a network 
 # a kernel without netem (another build): reported, nothing left behind
 rm -rf "$W/tc/dev"; touch "$W/tc/no-netem"
 lfl apply
-st "z=d['zones'][0]; assert z['lag']['error']=='nonetem', z['lag']" && [ -z "$(tcs rl)$(tcs rw)" ] \
-	&& pass "kernel without netem: reported, queues taken back" || fail "no netem: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
+st "z=d['zones'][0]; assert z['lag']['error']=='nonetem', z['lag']; assert z['lag']['detail']=='RTNETLINK answers: No such file or directory', z['lag']" && [ -z "$(tcs rl)$(tcs rw)" ] \
+	&& pass "kernel without netem: reported with the kernel's words, queues taken back" || fail "no netem: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
 rm -f "$W/tc/no-netem"
 # QoS owns the WAN queue: refuse, change nothing
 cfg set lobbyfence.game.lag_direction=up

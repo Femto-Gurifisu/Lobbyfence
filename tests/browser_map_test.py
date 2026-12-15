@@ -48,6 +48,7 @@ export class Map extends Evented {
   addImage(n, img, o) { (this.images = this.images || {})[n] = { w: img.naturalWidth, o }; }
   getStyle() { return this.style; }
   setLayoutProperty(id, k, v) { (this.layout = this.layout || {})[id + '.' + k] = v; }
+  setPaintProperty(id, k, v) { (this.paints = this.paints || []).push([id, k, v]); }
   queryRenderedFeatures(pt, o) { return (window.__qrf || []).filter((f) => !o || !o.layers || o.layers.includes(f.layer)); }
   getCenter() { return this.center; } getZoom() { return this.zoom; }
   _move(kind, args, c, z) { this.calls.push([kind, args]); if (c) this.center = c; if (z != null) this.zoom = z; this.fire('moveend', {}); }
@@ -132,8 +133,20 @@ window.fs = {
       if (args[1] === 'auto') { s.auto = args[2] === 'on' ? 1 : 0; s.next = s.auto ? s.now + 1800 : 0; return Promise.resolve({ code: 0, stdout: args[2] + '\n' }); }
       return Promise.resolve({ code: 0, stdout: JSON.stringify(s) });
     }
+    if (args && args[0] === 'reports') {
+      (window.__repCalls = window.__repCalls || []).push(args.join(' '));
+      const s = window.__rep;
+      if (!s) return Promise.resolve({ code: 1, stdout: '', stderr: 'unknown command' });
+      if (args[1] === 'auto') { s.auto = args[2] === 'on' ? 1 : 0; return Promise.resolve({ code: 0, stdout: args[2] + '\n' }); }
+      if (args[1] === 'preview') return Promise.resolve({ code: 0, stdout: 'lobbyfence-report 1\nreason: preview\nrouter: ' + s.id + '\n' });
+      if (args[1] === 'now') { s.last = s.now; s.last_ok = 1; s.last_why = 'manual'; return Promise.resolve({ code: 0, stdout: 'sent\n' }); }
+      return Promise.resolve({ code: 0, stdout: JSON.stringify(s) });
+    }
     if (args && args[0] === 'builtin-servers') return Promise.resolve(window.__builtin != null ? { code: 0, stdout: window.__builtin } : { code: 1, stdout: '', stderr: 'unknown command' });
-    (window.__execs = window.__execs || []).push([cmd].concat(args)); return Promise.resolve(window.__execResult || { code: 0, stdout: '' }); }
+    (window.__execs = window.__execs || []).push([cmd].concat(args));
+    const r = window.__execResult || { code: 0, stdout: '' };
+    // (__execDelay: a router that takes a while to answer, as an Asus does)
+    return window.__execDelay ? new Promise(res => setTimeout(() => res(r), window.__execDelay)) : Promise.resolve(r); }
 };
 window.ui = {
   showModal: (title, content) => { const m = E('div', { id: 'modal' }, [ E('h4', {}, title) ].concat(content)); document.body.appendChild(m); },
@@ -363,8 +376,15 @@ def main():
               ports.input_value() == "30840-30859 30870-30879" and modal.get_by_text("Game ports (either side)").is_visible()
               and burst_in.input_value() == "0" and platform.is_visible() and modal.get_by_text("Peer-to-peer", exact=False).is_visible(), ports.input_value())
         game.select_option("dbx2")
-        check("Dragon Ball Xenoverse 2: every UDP port until measured, open for server tests off",
-              ports.input_value() == "1024-65535" and burst_in.input_value() == "0" and modal.get_by_text("match ports not known yet", exact=False).is_visible())
+        platform.select_option("ps")
+        check("Dragon Ball Xenoverse 2 on PlayStation: the ports players' routers saw, open for server tests off, peer-to-peer",
+              ports.input_value() == "1900-2099 3300-3499 3600-3699 8500-8599 8700-8799 9500-9599 22700-22799 23900-23999 31500-31599 32400-32499 "
+              "40800-40899 43400-43499 45400-45499 47400-47499 52200-52499 54800-54899 56200-56299 57800-57899 59400-59499 60000-60099"
+              and burst_in.input_value() == "0" and modal.get_by_text("Peer-to-peer", exact=False).first.is_visible(), (burst_in.input_value(), modal.get_by_text("Peer-to-peer", exact=False).count(), modal.locator(".lf-nz-note, .lf-note").all_inner_texts()[:3]))
+        platform.select_option("pc")
+        check("Dragon Ball Xenoverse 2 on PC: its own ports", ports.input_value() == "3400-3499 4100-4299 27000-27199", ports.input_value())
+        platform.select_option("switch")
+        check("Dragon Ball Xenoverse 2 on Nintendo Switch (not measured): every port", ports.input_value() == "1024-65535", ports.input_value())
         game.select_option("roblox")
         check("Roblox: UDP 49152-65535, published by Roblox",
               ports.input_value() == "49152-65535" and modal.get_by_text("published by Roblox", exact=False).is_visible())
@@ -808,6 +828,11 @@ def main():
         check("panel: LobbyFence's version, and that a newer one is out", page.locator(".lf-panel-version").inner_text() == "LobbyFence 1.0.0 · version 1.1.0 is out - update",
               page.locator(".lf-panel-version").inner_text())
         check("panel: no 'no traffic' warning while packets flow", panel.get_by_text("No game traffic").count() == 0)
+        page.evaluate("window.view.statusKnown = false; window.view.renderStatus()")
+        check("before the router's first answer: \"Asking the router…\" - not \"Not running\" with a Start button, nor \"API not used yet\"",
+              panel.get_by_text("Asking the router…").count() == 1 and panel.get_by_text("Not running").count() == 0
+              and panel.get_by_role("button", name="Start LobbyFence").count() == 0 and panel.get_by_text("API not used yet").count() == 0)
+        page.evaluate("window.view.statusKnown = true; window.view.renderStatus()")
         tabs = page.locator(".lf-tab").all_inner_texts()
         check("tabs count allowed / blocked / unknown", [t.split()[-1] for t in tabs] == ["1", "2", "1"], tabs)
         check("allowed list shows the inside server", page.locator(".lf-row .lf-ip").all_inner_texts() == ["45.10.0.1"])
@@ -871,6 +896,36 @@ def main():
         page.wait_for_timeout(200)
         feats = page.evaluate("window.__map.getSource('lf-servers').data.features.map(f => f.properties.ips)")
         check("'Active now' shows exactly the servers with live traffic", feats == ["80.20.0.1"], feats)
+        pul = page.evaluate("(window.__markers || []).filter(m => m.o.element && m.o.element.className === 'lf-pulse').map(m => [m.p.lng, m.p.lat, m.o.element.style.getPropertyValue('--lf-pulse'), m.removed || false])")
+        check("a server appearing on the map: its dot pulses (three rings, a second apart), in the dot's colour", len(pul) == 1 and pul[0][:2] == [-74.0, 40.71] and pul[0][2].startswith("#") and not pul[0][3], pul)
+        rings = page.evaluate("""(() => { const m = (window.__markers || []).filter(x => x.o.element && x.o.element.className === 'lf-pulse')[0],
+            c = m.o.element.cloneNode(true); document.body.appendChild(c);
+            const d = [...c.querySelectorAll('i')].map(i => getComputedStyle(i).animationDelay); c.remove(); return d; })()""")
+        check("...three pulses: at 0, 1 and 2 s", rings == ["0s", "1s", "2s"], rings)
+        page.wait_for_timeout(2500)
+        check("...still rippling 2.5 s on", page.evaluate("(window.__markers || []).filter(m => m.o.element && m.o.element.className === 'lf-pulse').every(m => !m.removed)"))
+        page.wait_for_timeout(900)
+        check("...and gone after 3 s", page.evaluate("(window.__markers || []).filter(m => m.o.element && m.o.element.className === 'lf-pulse').every(m => m.removed)"))
+        page.evaluate("window.__poll()")
+        page.wait_for_timeout(200)
+        check("...not again while it stays", page.evaluate("(window.__markers || []).filter(m => m.o.element && m.o.element.className === 'lf-pulse').length") == 1)
+        # several servers at one place: a number on the dot; allowed and blocked ones there: side by side
+        grp = page.evaluate("""() => { const v = window.view, keep = [v.servers, v.effective, v.range], T = 1e10;
+            v.servers = [ { ip: '1.1.1.1', lat: 10, lon: 10, cc: 'XX', ts: T }, { ip: '1.1.1.2', lat: 10, lon: 10, cc: 'XX', ts: T },
+                          { ip: '1.1.1.3', lat: 10, lon: 10, cc: 'XX', ts: T }, { ip: '2.2.2.2', lat: 20, lon: 20, cc: 'XX', ts: T },
+                          { ip: '2.2.2.3', lat: 20, lon: 20, cc: 'XX', ts: T }, { ip: '3.3.3.3', lat: 30, lon: 30, cc: 'XX', ts: T } ];
+            v.effective = (x) => x.ip === '1.1.1.3' ? 'out' : 'in'; v.range = 'all';
+            const f = v.serverFeatures().map(x => [ x.properties.ips, x.properties.count, x.properties.slot, x.properties.state ]).sort();
+            v.servers = keep[0]; v.effective = keep[1]; v.range = keep[2]; return f; }""")
+        check("several servers at one place: one dot with their number; allowed and blocked there: two dots side by side",
+              grp == [["1.1.1.1 1.1.1.2", 2, 1, "in"], ["1.1.1.3", 1, 2, "out"], ["2.2.2.2 2.2.2.3", 2, 0, "in"], ["3.3.3.3", 1, 0, "in"]], grp)
+        lay = page.evaluate("""() => { const L = window.__map.layers; return [ 'lf-servers', 'lf-servers-s1', 'lf-servers-s2', 'lf-servers-s3' ].map(id => L[id] && [ L[id].filter[2], L[id].paint['circle-translate'] ]).concat([ !!L['lf-servers-n'] ]); }""")
+        check("...a dot layer for each place in a crowd (shifted left, right, up); no numbers on a map without its own type",
+              lay == [[0, [0, 0]], [1, [-10, 0]], [2, [10, 0]], [3, [0, -15]], False], lay)
+        num = page.evaluate("""() => { const st = window.__map.getStyle(); st.glyphs = 'https://example.test/{fontstack}/{range}.pbf';
+            st.layers.push({ id: 'place_city', type: 'symbol', layout: { 'text-font': [ 'Noto Sans Regular' ] } }, { id: 'place_country', type: 'symbol', layout: { 'text-font': [ 'Noto Sans Bold' ] } });
+            window.view.addLayers(); const l = window.__map.layers['lf-servers-n']; return l && [ l.layout['text-font'], l.filter ]; }""")
+        check("...with the map's type: the number in its bold type, on dots of 2 or more", num == [["Noto Sans Bold"], [">", ["get", "count"], 1]], num)
         page.evaluate("window.__live = { time: 1700000300 + 86400 * 2, zones: { game: { active: { '80.20.0.1': 9 }, active_window: 15 } } }")
         page.evaluate("window.__poll()")
         page.wait_for_timeout(200)
@@ -924,7 +979,7 @@ def main():
         page.wait_for_function("!!window.__map.getLayer('lf-home')")
         home = page.evaluate("""(() => { const m = window.__map, l = m.getLayer('lf-home'), d = m.getSource('lf-home').data;
             return { img: l.layout['icon-image'], anchor: l.layout['icon-anchor'], pt: d.features[0].geometry.coordinates,
-                     loaded: m.hasImage(l.layout['icon-image']), html: (window.__markers || []).filter(x => !x.removed).length }; })()""")
+                     loaded: m.hasImage(l.layout['icon-image']), html: (window.__markers || []).filter(x => !x.removed && !(x.o.element && x.o.element.className === 'lf-pulse')).length }; })()""")
         check("home pin is drawn inside the map (no HTML box around it)", home["img"] == "lf-pin-3b82f6" and home["loaded"]
               and home["anchor"] == "bottom" and home["pt"] == [-73.9971, 40.7506] and home["html"] == 0, home)
         check("map flies home", page.evaluate("window.__map.calls.slice(-1)[0][0]") == "flyTo")
@@ -1001,6 +1056,18 @@ def main():
         check("upload with 'replace' removes old entries, then adds the file's",
               ex[0][:3] == ["/usr/sbin/lobbyfence", "unlist", "game"] and set(ex[0][3:]) == {"1.2.3.4", "5.6.7.0/24"}
               and ex[1] == ["/usr/sbin/lobbyfence", "allow", "game", "80.20.0.1", "2a00:1450::/32"], ex)
+        # a router that takes a few seconds to answer (Asus): × clicked again meanwhile sends the change once
+        page.evaluate("window.__execDelay = 600; window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, allow: ['80.20.0.1', '2a00:1450::/32'], block: [] }) }")
+        n0 = page.evaluate("window.__execs.length")
+        x = lm.locator("button[title=Remove]").first
+        x.click()
+        page.wait_for_timeout(150)
+        x.click()
+        page.wait_for_timeout(1000)
+        ex = page.evaluate("window.__execs.slice(%d)" % n0)
+        check("× clicked again while the router is still answering: the change goes to the router once",
+              ex == [["/usr/sbin/lobbyfence", "unlist", "game", "80.20.0.1"]], ex)
+        page.evaluate("window.__execDelay = 0")
         lm.locator(".tabmenu-item-block a").click()
         check("blacklist tab", lm.get_by_text("Always blocked, even inside your region.").is_visible())
         lm.get_by_role("button", name="Close").click()
@@ -1040,6 +1107,64 @@ def main():
         page.locator("#fake-popup").get_by_role("button", name="Allow all 2").click()
         page.wait_for_timeout(100)
         check("unsaved zone explained", any("Save & Apply first" in n for n in page.evaluate("window.__notes || []")))
+
+        # ---- 5b2. several servers on one spot: each with its own allow / block, and all at once
+        page.evaluate("""() => { const v = window.view, now = Math.floor(Date.now() / 1000);
+            window.__was = { range: v.range, servers: v.servers.slice(), rules: v.rules };
+            v.range = 'all';
+            v.servers = v.servers.filter(s => !/^80[.]20[.]0[.]/.test(s.ip));
+            for (let i = 1; i <= 40; i++) v.servers.push({ ip: '80.20.0.' + i, state: 'out', lat: 40.712, lon: -74.004, cc: 'US', ts: now - i });
+            v.rules = { allow: ['80.20.0.3'], block: [] };
+            v.drawServers(); }""")
+        dots = page.evaluate("window.__map.getSource('lf-servers').data.features.filter(f => f.properties.spot === '40.71,-74.00').map(f => f.properties.count)")
+        check("one spot, servers in two states: two dots on top of each other, each knowing its spot", sorted(dots) == [1, 39], dots)
+        page.evaluate("""() => { const f = window.__map.getSource('lf-servers').data.features.find(f => f.properties.spot === '40.71,-74.00' && f.properties.count === 39);
+            window.__map.fire('click', { features: [ f ] }, 'lf-servers'); }""")
+        pop = page.locator("#fake-popup")
+        rows = pop.locator(".lf-pop-row")
+        check("clicking it lists every server of the spot on a row of its own, in address order - the one under the other dot too",
+              rows.count() == 40 and rows.first.get_attribute("data-ip") == "80.20.0.1" and rows.nth(9).get_attribute("data-ip") == "80.20.0.10"
+              and "allowed by you" in pop.locator(".lf-pop-row[data-ip='80.20.0.3']").inner_text(), [rows.count(), rows.first.get_attribute("data-ip")])
+        check("each row has its own Allow / Block", pop.locator(".lf-pop-row[data-ip='80.20.0.7'] button").all_inner_texts() == ["Allow", "Block"],
+              pop.locator(".lf-pop-row[data-ip='80.20.0.7'] button").all_inner_texts())
+        check("the header counts both kinds, and the all-at-once buttons stay",
+              "40 servers: 1 allowed, 39 blocked" in pop.inner_text() and pop.get_by_role("button", name="Allow all 40").count() == 1
+              and pop.get_by_role("button", name="Block all 40").count() == 1, pop.inner_text()[:80])
+        check("a wider popup for the list", page.evaluate("window.__popup.o.maxWidth") == "340px")
+        # (the stand-in popup is not placed on the map, the panel lies over it: clicks go to the buttons themselves)
+        page.evaluate("document.querySelector('#fake-popup .lf-pop-list').scrollTop = 400")
+        top0 = page.evaluate("document.querySelector('#fake-popup .lf-pop-list').scrollTop")
+        page.evaluate("""window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, zone: 'game', action: 'allow', allow: ['80.20.0.3', '80.20.0.25'], block: [] }) }""")
+        pop.locator(".lf-pop-row[data-ip='80.20.0.25']").get_by_role("button", name="Allow").dispatch_event("click")
+        page.wait_for_function("document.querySelector(\"#fake-popup .lf-pop-row[data-ip='80.20.0.25']\").innerText.includes('allowed by you')")
+        last = page.evaluate("window.__execs.slice(-1)[0]")
+        check("Allow on a row: that server alone, on the router at once", last == ["/usr/sbin/lobbyfence", "allow", "game", "80.20.0.25"], last)
+        r25 = pop.locator(".lf-pop-row[data-ip='80.20.0.25']")
+        check("its row then offers Block and Remove rule, the others still Allow / Block",
+              r25.locator("button").all_inner_texts() == ["Block", "Remove rule"]
+              and pop.locator(".lf-pop-row[data-ip='80.20.0.24'] button").all_inner_texts() == ["Allow", "Block"], r25.locator("button").all_inner_texts())
+        top1 = page.evaluate("document.querySelector('#fake-popup .lf-pop-list').scrollTop")
+        check("the list stays where it was scrolled to", top0 > 0 and abs(top1 - top0) < 2, [top0, top1])
+        check("the header follows", "40 servers: 2 allowed, 38 blocked" in pop.inner_text(), pop.inner_text()[:80])
+        page.evaluate("""window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, zone: 'game', action: 'block', allow: ['80.20.0.3'], block: ['80.20.0.25'] }) }""")
+        r25.get_by_role("button", name="Block").dispatch_event("click")
+        page.wait_for_function("document.querySelector(\"#fake-popup .lf-pop-row[data-ip='80.20.0.25']\").innerText.includes('blocked by you')")
+        check("Block on an allowed row: blocked, for that server alone", page.evaluate("window.__execs.slice(-1)[0]") == ["/usr/sbin/lobbyfence", "block", "game", "80.20.0.25"]
+              and pop.locator(".lf-pop-row[data-ip='80.20.0.25'] button").all_inner_texts() == ["Allow", "Remove rule"])
+        page.evaluate("""window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, zone: 'game', action: 'unlist', allow: ['80.20.0.3'], block: [] }) }""")
+        pop.locator(".lf-pop-row[data-ip='80.20.0.25']").get_by_role("button", name="Remove rule").dispatch_event("click")
+        page.wait_for_function("!document.querySelector(\"#fake-popup .lf-pop-row[data-ip='80.20.0.25']\").innerText.includes('by you')")
+        check("Remove rule on a row: unlisted, that server alone", page.evaluate("window.__execs.slice(-1)[0]") == ["/usr/sbin/lobbyfence", "unlist", "game", "80.20.0.25"])
+        page.evaluate("window.view.rules = { allow: ['80.20.0.0/28'], block: [] }; window.view.refreshPopup()")
+        r5 = pop.locator(".lf-pop-row[data-ip='80.20.0.5']")
+        check("a server in a range you allow: the row says which, and offers nothing it could not do",
+              "(80.20.0.0/28)" in r5.inner_text() and r5.locator("button").count() == 0 and pop.get_by_role("button", name="Remove rules").count() == 0, r5.inner_text())
+        page.evaluate("window.view.rules = { allow: [], block: ['80.20.0.0/28'] }; window.view.refreshPopup()")
+        check("in a range you block: Allow still works there (allow wins), Remove rule is not offered",
+              pop.locator(".lf-pop-row[data-ip='80.20.0.5'] button").all_inner_texts() == ["Allow"])
+        page.evaluate("""() => { const v = window.view, w = window.__was; v.range = w.range; v.servers = w.servers; v.rules = w.rules;
+            if (v.popup) v.popup.remove(); v.drawServers(); v.renderServers(); }""")
+        page.evaluate("""window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, allow: [], block: [] }) }""")
         page.evaluate("""window.__execResult = { code: 0, stdout: JSON.stringify({ ok: true, allow: [], block: [] }) }""")
         page.locator(".lf-tab", has_text="Unknown").click()
         page.locator(".lf-row").first.click()
@@ -1084,8 +1209,8 @@ def main():
         ticked = page.evaluate("[...document.querySelectorAll('.lf-ports-pick')].map(c => c.checked)")
         check("busy ports ticked for you, the short ping ones not (by the most in one pass, not the total)", ticked == [True, True, False, False], ticked)
         cells = page.evaluate("[...document.querySelectorAll('.lf-ports-list tr')].slice(1).map(r => [r.cells[2].innerText, r.cells[2].title])")
-        check("Packets shows the total sent, the busiest pass on hover", cells[0] == ["25000", "Most in one pass: 7922"] and cells[2] == ["400", "Most in one pass: 8"], cells)
-        check("...a port from before totals were kept shows its peak", cells[1][0] == "4371", cells)
+        check("Packets shows the total sent, the busiest pass on hover (numbers written the page's way)", cells[0] == ["25,000", "Most in one pass: 7,922"] and cells[2] == ["400", "Most in one pass: 8"], cells)
+        check("...a port from before totals were kept shows its peak", cells[1][0] == "4,371", cells)
         check("preview rounds to blocks of 100", "10200-10299, 10600-10699" in pm.locator(".lf-ports-preview").inner_text(), pm.locator(".lf-ports-preview").inner_text())
         pm.locator(".lf-ports-pick").nth(2).check(); pm.locator(".lf-ports-pick").nth(3).check()
         check("ping ports merge into one block", "10200-10299, 10600-10699, 27000-27099" in pm.locator(".lf-ports-preview").inner_text(), pm.locator(".lf-ports-preview").inner_text())
@@ -1607,7 +1732,7 @@ def main():
               and "The rest of the list stays" in sm.locator(".lf-servers-state").inner_text(), ds.inner_text())
         page.evaluate("window.__execResult = { code: 0, stdout: 'removed 1 chosen server(s) of game' }")
         ds.click()
-        page.wait_for_function("document.querySelector('.lf-servers-state').innerText.includes('removed 1 chosen')")
+        page.wait_for_function("document.querySelector('.lf-servers-state').innerText === 'Removed 1 chosen server(s).'")
         check("second click deletes just the picked server", ["/usr/sbin/lobbyfence", "remove-servers", "game", "80.20.0.1"] in page.evaluate("window.__execs"))
         page.wait_for_function("document.querySelector('.lf-servers-game[data-game=game]') && document.querySelector('.lf-servers-game[data-game=game]').open")
         check("the game stays open after the list is read again", True)
@@ -1620,7 +1745,7 @@ def main():
               and "Whitelists, blacklists and regions stay" in sm.locator(".lf-servers-state").inner_text(), rb.inner_text())
         page.evaluate("window.__execResult = { code: 0, stdout: 'removed 1 server(s) of apex' }")
         rb.click()
-        page.wait_for_function("document.querySelector('.lf-servers-state').innerText.includes('removed 1 server')")
+        page.wait_for_function("document.querySelector('.lf-servers-state').innerText === 'Removed 1 server(s).'")
         check("second click removes that game's list on the router", page.evaluate("window.__execs").__contains__(["/usr/sbin/lobbyfence", "remove-servers", "apex"]))
         page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }", sfile)
         n = len(page.evaluate("window.__execs"))
@@ -1686,15 +1811,15 @@ def main():
         sm.get_by_role("button", name="Close").click()
         page.evaluate("window.__execResult = null")
 
-        # ---- 6b2. Send to LobbyFence: only data-centre servers of listed client-server games go,
+        # ---- 6b2. Send to LobbyFence: only data-centre servers of listed games go,
         # under the games' own names - no zone labels, no players' addresses - copied, and the
         # maintainer's private form opens to paste them into
         share_src = ("lobbyfence-servers 1\n# exported 2026-11-12 01:00 - LobbyFence 1.3.3\n"
-                     "game apex Victor's PS5 zone\n155.133.248.36 52.2961 4.9549 NL 1794416301\n"
+                     "game apex Riley's PS5 zone\n155.133.248.36 52.2961 4.9549 NL 1794416301\n"
                      "73.12.44.5 40.7 -74.0 US 1794416301\n155.133.248.36 52.2961 4.9549 NL 1794416301\n"
                      "3.120.9.9 50.11 8.68 DE 1794416301 imported\n45.77.0.9 51.5 -0.1 GB 1794416200\n"
-                     "game sf6 My fighting zone\n3.4.5.6 40 -70 US 1794416301\n"
-                     "game gta GTA\n3.4.5.7 40 -70 US 1794416301\n"
+                     "game sf6 My fighting zone\n98.10.20.30 40 -70 US 1794416301\n3.4.5.6 40 -70 US 1794416250\n"
+                     "game gta GTA\n98.10.20.31 40 -70 US 1794416301\n"
                      "game other Custom thing\n3.4.5.8 40 -70 US 1794416301\n")
         page.evaluate("""t => { window.__execResult = { code: 0, stdout: t }; window.__opened = []; window.__copied = [];
             window.view.openWindow = u => window.__opened.push(u);
@@ -1707,7 +1832,7 @@ def main():
         sm.locator(".lf-servers-share").click()
         info = sm.locator(".lf-servers-shareinfo").inner_text()
         check("first it says what will be sent and what is left out, nothing sent yet",
-              "2 server(s) for Apex Legends (2) will be sent" in info and "4 address(es) are left out" in info
+              "3 server(s) for Apex Legends (2), Street Fighter 6 (1) will be sent" in info and "4 address(es) are left out" in info
               and "1 imported server(s) are left out too" in info
               and page.evaluate("window.__opened.length") == 0 and "privately" in sm.locator(".lf-servers-sharebox").inner_text()
               and "nobody else sees it" in sm.locator(".lf-servers-sharebox").inner_text(), info)
@@ -1720,9 +1845,10 @@ def main():
         check("the file sent has only the data-centre servers this router found, each once, under the game's own name",
               sent == "lobbyfence-servers 1\n# sent with Send to LobbyFence - LobbyFence 1.3.3 - game servers in data-centre networks only\n"
                       "game apex Apex Legends\n155.133.248.36 52.2961 4.9549 NL 1794416301\n45.77.0.9 51.5 -0.1 GB 1794416200\n"
+                      "game sf6 Street Fighter 6\n3.4.5.6 40 -70 US 1794416250\n"
               , sent)
-        check("no zone label, home address or peer-to-peer game's server goes",
-              not any(x in sent for x in ("Victor", "73.12.44.5", "3.4.5.6", "3.4.5.7", "3.4.5.8", "imported")), sent)
+        check("no zone label, home address or peer-to-peer game's player goes - only that game's own data-centre server",
+              not any(x in sent for x in ("Riley", "73.12.44.5", "98.10.20.30", "98.10.20.31", "Rockstar", "3.4.5.8", "imported", "fighting")), sent)
         check("...and nothing imported goes back", "3.120.9.9" not in sent, sent)
         op = page.evaluate("window.__opened")
         check("the form opens - nothing about the servers in its address",
@@ -1741,7 +1867,7 @@ def main():
         check("and it says how to paste from the file", "select all, copy" in sm.locator(".lf-servers-state").inner_text())
         sm.get_by_role("button", name="Close").click()
         page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }",
-                      "lobbyfence-servers 1\ngame sf6 SF\n3.4.5.6 40 -70 US 1794416301\ngame apex A\n73.12.44.5 40.7 -74.0 US 1794416301\n")
+                      "lobbyfence-servers 1\ngame sf6 SF\n98.10.20.30 40 -70 US 1794416301\ngame apex A\n73.12.44.5 40.7 -74.0 US 1794416301\n")
         page.get_by_role("button", name="Servers file…").click()
         page.wait_for_function("document.querySelectorAll('.lf-servers-game').length >= 1")
         sm.locator(".lf-servers-share").click()
@@ -1777,7 +1903,30 @@ def main():
         check("a zone set to Any game: the window says its servers are never sent, and how to change that",
               note.count() == 1 and "Nothing is sent from your zones" in note.inner_text() and "\u201cGame\u201d" in note.inner_text()
               and "Change" in note.inner_text(), note.all_inner_texts())
+        # a peer-to-peer game on its own ports: its own servers go, and the window says the players never do
+        sm.get_by_role("button", name="Close").click()
+        page.evaluate("() => { uciState.game.game = 'sf6'; }")
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelector('.lf-servers-unshared')")
+        note = sm.locator(".lf-servers-unshared")
+        check("a peer-to-peer game: the window says only its login and matchmaking servers go, never the players - not that nothing goes",
+              note.count() == 1 and "peer-to-peer" in note.inner_text() and "login and matchmaking" in note.inner_text()
+              and "never sent" in note.inner_text() and "Nothing is sent" not in note.inner_text() and "Any game" not in note.inner_text(), note.all_inner_texts())
         page.evaluate("() => { if (window.__gameWas === undefined) delete uciState.game.game; else uciState.game.game = window.__gameWas; }")
+        # a listed game, but the zone watches every server port: never sent either, and the fix is its ports
+        sm.get_by_role("button", name="Close").click()
+        page.evaluate("() => { window.__rpWas = uciState.game.remote_port; uciState.game.remote_port = [ '1024-65535' ]; }")
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelector('.lf-servers-unshared')")
+        note = sm.locator(".lf-servers-unshared")
+        check("a listed game on every port (1024-65535): never sent either - the window says so, and to narrow the ports",
+              note.count() == 1 and "Nothing is sent from your zones" in note.inner_text() and "every server port (1024-65535)" in note.inner_text()
+              and "Ports" in note.inner_text() and "Any game" not in note.inner_text(), note.all_inner_texts())
+        sm.get_by_role("button", name="Close").click()
+        page.evaluate("() => { uciState.game.remote_port = window.__rpWas; }")
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelector('.lf-servers-autorow') && document.querySelector('.lf-servers-autorow').style.display !== 'none'")
+        check("...its own ports again: no notice", sm.locator(".lf-servers-unshared").count() == 0)
         row = sm.locator(".lf-servers-autorow")
         check("the once-a-day choice shows what was sent and what is waiting, off",
               not sm.locator(".lf-servers-auto").is_checked() and "sent 7 server(s)" in row.inner_text()
@@ -1798,6 +1947,54 @@ def main():
         check("a failed send is shown", "tries again later" in sm.locator(".lf-servers-autorow").inner_text())
         sm.get_by_role("button", name="Close").click()
         page.evaluate("window.__execResult = null; window.__share = null")
+
+        # ---- 6b4. the automatic reports: switched, previewed and sent from the Debug window,
+        # and said once on the page (they are on unless switched off)
+        page.evaluate("window.__rep = null")
+        page.evaluate("window.view.openDebug()")
+        page.wait_for_function("document.querySelector('#modal .lf-debug-text') && document.querySelector('#modal .lf-debug-text').style.display !== 'none'")
+        page.wait_for_timeout(300)
+        check("an older router: no automatic reports in the Debug window", not page.locator("#modal .lf-reports").is_visible())
+        page.evaluate("ui.hideModal()")
+        page.evaluate("""() => { const now = Math.floor(Date.now() / 1000);
+            window.__rep = { auto: 1, id: '3f9a1c2e', last: now - 7200, last_ok: 1, last_why: 'weekly', next: now + 86400 * 6, due: '', now: now };
+            window.__repCalls = []; }""")
+        page.evaluate("window.view.openDebug()")
+        page.wait_for_function("document.querySelector('#modal .lf-reports') && document.querySelector('#modal .lf-reports').style.display !== 'none'")
+        rb = page.locator("#modal .lf-reports")
+        check("the Debug window: reports on, when the last went and the next goes, this router's mark, what is left out",
+              page.locator("#modal .lf-reports-auto").is_checked() and "Last sent" in rb.inner_text() and "The next weekly one around" in rb.inner_text()
+              and "3f9a1c2e" in rb.inner_text() and "no home location" in rb.inner_text(), rb.inner_text())
+        page.locator("#modal .lf-reports-preview").click()
+        page.wait_for_function("document.querySelector('#modal .lf-reports-text').style.display !== 'none'")
+        check("See what is sent: the router's report, as it would go",
+              page.locator("#modal .lf-reports-text").input_value().startswith("lobbyfence-report 1") and "reports preview" in page.evaluate("window.__repCalls"))
+        page.locator("#modal .lf-reports-auto").uncheck()
+        page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Off: nothing is sent')")
+        check("unticking switches them off on the router", "reports auto off" in page.evaluate("window.__repCalls")
+              and not page.locator("#modal .lf-reports-auto").is_checked())
+        page.locator("#modal .lf-reports-send").click()
+        page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Sent - thank you')")
+        check("Send one now sends one (also while they are off)", "reports now" in page.evaluate("window.__repCalls"))
+        page.locator("#modal .lf-reports-auto").check()
+        page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Switched on')")
+        check("ticking switches them on again", "reports auto on" in page.evaluate("window.__repCalls")
+              and page.evaluate("localStorage.getItem('lobbyfence.reportsSeen')") == "true")
+        page.evaluate("ui.hideModal()")
+        page.evaluate("localStorage.removeItem('lobbyfence.reportsSeen'); window.view.status = Object.assign(window.view.status || {}, { reports: 1 }); window.view.renderStatus()")
+        rn = page.locator(".lf-reports-note")
+        check("the page says once that reports are sent, and where to see them or switch them off",
+              rn.count() == 1 and "with the personal data taken out" in rn.inner_text() and "Debug…" in rn.inner_text(), rn.all_inner_texts())
+        rn.locator(".lf-reports-ok").click()
+        check("OK: not said again in this browser", page.locator(".lf-reports-note").count() == 0
+              and page.evaluate("localStorage.getItem('lobbyfence.reportsSeen')") == "true")
+        page.evaluate("localStorage.removeItem('lobbyfence.reportsSeen'); window.view.status.reports = 0; window.view.renderStatus()")
+        check("switched off on the router: nothing to say", page.locator(".lf-reports-note").count() == 0)
+        page.evaluate("window.view.status.reports = 1; window.view.renderStatus()")
+        page.locator(".lf-reports-note .lf-reports-open").click()
+        page.wait_for_function("document.querySelector('#modal .lf-reports') && document.querySelector('#modal .lf-reports').style.display !== 'none'")
+        check("Settings… opens the Debug window with them", page.locator(".lf-reports-note").count() == 0)
+        page.evaluate("ui.hideModal(); window.__rep = null")
 
         # ---- 6c. the lists follow the router by themselves
         page.evaluate("window.__live = null")
@@ -1965,7 +2162,7 @@ def main():
         act["zones"][0]["lag"] = {"on": True, "dir": "up", "delay": 60, "jitter": 15, "loss": 1.5, "active": True, "error": ""}
         boot(page, cfg_lag, dict(files, **{"/tmp/lobbyfence/status.json": json.dumps(act)}), services)
         page.wait_for_function("document.querySelector('.lf-lag').innerText.includes('Active')")
-        check("lag: active state shown", "Active (upload only): +60 ms ping, ±15 ms jitter, 1.5 % loss" in lag.inner_text(), lag.inner_text())
+        check("lag: active state shown (the loss as the page's language writes a per cent)", "Active (upload only): +60 ms ping, ±15 ms jitter, 1.5% loss" in lag.inner_text(), lag.inner_text())
         if SHOTS:
             page.screenshot(path=str(SHOTS / "lag.png"))
         # with lag, burst and the region open the panel is taller than the map: it scrolls
@@ -2064,6 +2261,12 @@ def main():
         page.locator("#modal").get_by_role("button", name="Delete zone").click()
         check("deleting the last zone shows the welcome card", page.get_by_text("Welcome to LobbyFence").is_visible()
               and not page.get_by_role("button", name="Delete zone").is_visible())
+        # a VPN on the router is fine (the game's traffic is checked before the tunnel); an app on the game device hides it
+        wtext = page.locator(".lf-welcome").inner_text()
+        check("welcome card: a VPN on the router works, a VPN app on the game device hides the game",
+              "Works with a VPN on the router" in page.locator(".lf-welcome .lf-wyes").inner_text()
+              and "VPN app on the game device itself" in page.locator(".lf-welcome .lf-wno").inner_text()
+              and "won't filter while one is on" not in wtext, wtext[-600:])
 
         # ---- 9. no WebGL2
         boot(page, fresh, fail_gl=True)
@@ -2164,6 +2367,21 @@ def main():
                       % ("borderless" if borderless else "framed", height),
                       m["oneLine"] and m["buttons"] == 4 and m["buttonRows"] == 1, m)
         check("real scrollbars: the panel did scroll with a scrollbar taking room", seen_bar)
+        # Retro arcade on the globe: the drone orbits the world (placed by the page, no side-to-side
+        # animation), and it is out of sight - and out of reach - while it is behind the globe
+        sp.evaluate("window.view.applyTheme('arcade'); window.view.setGlobe(true)")
+        sp.wait_for_timeout(400)
+        o = sp.evaluate("""() => { const d = document.querySelector('.lf-fx-ar-drone'), seen = new Set(), pos = new Set();
+            return new Promise(res => { let n = 0; const t = setInterval(() => {
+                seen.add(d.classList.contains('lf-behind')); pos.add(d.style.transform);
+                if (++n === 85) { clearInterval(t); res({ orbit: d.classList.contains('lf-orbit'), anim: d.getAnimations().length,
+                    behind: [...seen], moves: pos.size, pe: getComputedStyle(d).pointerEvents }); } }, 200); }); }""")
+        check("Retro arcade on the globe: the drone orbits the world, in front and then behind it",
+              o["orbit"] and o["anim"] == 0 and sorted(o["behind"]) == [False, True] and o["moves"] > 40, o)
+        sp.evaluate("window.view.setGlobe(false)")
+        sp.wait_for_timeout(300)
+        f = sp.evaluate("(() => { const d = document.querySelector('.lf-fx-ar-drone'); return { orbit: d.classList.contains('lf-orbit'), anim: d.getAnimations().length, t: d.style.transform }; })()")
+        check("...back on the flat map: side to side again", not f["orbit"] and f["anim"] == 1 and f["t"] == "", f)
         sb_browser.close()
 
         browser.close()

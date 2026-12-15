@@ -12,6 +12,8 @@
 <meta name="robots" content="noindex,nofollow">
 <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'; form-action 'self'">
 <title>LobbyFence</title>
+<!-- the router's language (Administration > System, or the language menu at the top), for LobbyFence's text -->
+<meta name="lf-router-lang" content="<% nvram_get("preferred_lang"); %>">
 <!-- a home-screen app on phones (Android: browser menu > Add to Home screen; iPhone: Share > Add to Home Screen) -->
 <link rel="manifest" href="/user/lobbyfence/manifest.json?v=@LFVER@" crossorigin="use-credentials">
 <meta name="theme-color" content="#0d131c">
@@ -73,34 +75,46 @@ body.modal-overlay-active { overflow: hidden; }
 </style>
 <script src="/user/lobbyfence/lf-merlin.js?v=@LFVER@"></script>
 <script src="/user/lobbyfence/lf-shim.js?v=@LFVER@"></script>
+<script src="/user/lobbyfence/lf-i18n.js?v=@LFVER@"></script>
 <script src="/user/lobbyfence/lf-app.js?v=@LFVER@"></script>
 </head>
 <body>
 <div id="lf-top">
-	<a class="lft-tab" data-tab="map" href="#map">Map</a>
-	<a class="lft-tab" data-tab="settings" href="#settings">Settings</a>
+	<a class="lft-tab" data-tab="map" href="#map" data-lf-i18n>Map</a>
+	<a class="lft-tab" data-tab="settings" href="#settings" data-lf-i18n>Settings</a>
 	<span class="lf-grow"></span>
 	<span id="lf-changes" style="display:none"></span>
 </div>
-<div id="view"><div class="spinning">Loading LobbyFence…</div></div>
+<div id="view"><div class="spinning" data-lf-i18n>Loading LobbyFence…</div></div>
 <div class="cbi-page-actions" id="lf-footer">
-	<button class="cbi-button cbi-button-reset" id="lf-reset" title="Throw away changes that were not applied">Reset</button>
-	<button class="cbi-button" id="lf-save" title="Keep the changes (in this browser) without applying them yet">Save</button>
-	<button class="cbi-button cbi-button-apply" id="lf-apply" title="Save the changes and put them into effect">Save &amp; Apply</button>
+	<button class="cbi-button cbi-button-reset" id="lf-reset" data-lf-i18n data-lf-i18n-title title="Throw away changes that were not applied">Reset</button>
+	<button class="cbi-button" id="lf-save" data-lf-i18n data-lf-i18n-title title="Keep the changes (in this browser) without applying them yet">Save</button>
+	<button class="cbi-button cbi-button-apply" id="lf-apply" data-lf-i18n data-lf-i18n-title title="Save the changes and put them into effect">Save &amp; Apply</button>
 </div>
 <script>
 (function() {
-	var tab = (location.hash || '#map').slice(1) === 'settings' ? 'settings' : 'map', current = null;
+	var tab = (location.hash || '#map').slice(1) === 'settings' ? 'settings' : 'map', current = null, switching = false;
 	Array.prototype.forEach.call(document.querySelectorAll('#lf-top a.lft-tab'), function(a) {
 		a.classList.toggle('active', a.getAttribute('data-tab') === tab);
 		a.addEventListener('click', function(ev) {
 			ev.preventDefault();
 			if (a.getAttribute('data-tab') === tab) return;
 			/* changes are kept (in this browser) as they are made: save, then switch */
+			switching = true;
 			Promise.resolve(current && current.handleSave ? current.handleSave() : null).catch(function() {}).then(function() {
 				location.hash = a.getAttribute('data-tab');
 				location.reload();
 			});
+		});
+	});
+	/* the browser's Back / Forward between the two (only the address's #map /
+	   #settings changes, the page stays): the same as a click on the tab */
+	window.addEventListener('hashchange', function() {
+		var want = (location.hash || '#map').slice(1);
+		if (switching || !/^(map|settings)$/.test(want) || want === tab) return;
+		switching = true;
+		Promise.resolve(current && current.handleSave ? current.handleSave() : null).catch(function() {}).then(function() {
+			location.reload();
 		});
 	});
 	function busy(btn, p) {
@@ -117,7 +131,7 @@ body.modal-overlay-active { overflow: hidden; }
 	}).catch(function(err) {
 		document.getElementById('view').innerHTML = '';
 		document.getElementById('view').appendChild(LF.E('div', { 'class': 'alert-message error' },
-			[ LF.E('p', {}, [ 'LobbyFence could not start: ' + (err && err.message || err) ]) ]));
+			[ LF.E('p', {}, [ _('LobbyFence could not start: %s').format(err && err.message || err) ]) ]));
 	});
 })();
 </script>

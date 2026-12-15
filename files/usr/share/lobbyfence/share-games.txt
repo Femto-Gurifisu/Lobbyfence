@@ -1,9 +1,11 @@
 # The games whose servers LobbyFence may send (Servers file -> Send to
-# LobbyFence, and once a day when that is on): the listed client-server games -
-# not peer-to-peer ones (the fighting games, Rockstar Games' GTA Online and Red
-# Dead Online), Minecraft (players' own servers), "Any game" or Custom, where
-# players' own addresses show up. <id> <name>; the same as the map page's
-# list (tests/safety_static.py checks that they match).
+# LobbyFence, and once a day when that is on): the listed games - not
+# Minecraft (players' own servers), "Any game" or Custom, where players' own
+# addresses show up. For a peer-to-peer game (the fighting games, Rockstar
+# Games) only its own servers go - login, matchmaking: the other players are
+# home addresses, outside the data-centre networks (server-networks.txt), and
+# never sent. <id> <name>; the same as the map page's list
+# (tests/safety_static.py checks that they match).
 apex Apex Legends
 arcraiders ARC Raiders
 battlefield Battlefield series
@@ -14,13 +16,21 @@ eafc EA SPORTS FC 26
 fortnite Fortnite
 lol League of Legends
 marvelrivals Marvel Rivals
-overwatch Overwatch 2
+overwatch Overwatch
 pubg PUBG: BATTLEGROUNDS
 r6 Rainbow Six Siege X
 roblox Roblox
 rocketleague Rocket League
+gta Rockstar Games
 thefinals THE FINALS
 valorant VALORANT
+dbx2 Dragon Ball Xenoverse 2
+dbsz Dragon Ball: Sparking! ZERO
+ggst Guilty Gear -Strive-
+mk1 Mortal Kombat 1
+sf6 Street Fighter 6
+smash Super Smash Bros. Ultimate
+tekken8 TEKKEN 8
 aov Arena of Valor
 codm Call of Duty: Mobile
 supercell Clash Royale / Clash of Clans
