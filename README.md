@@ -156,7 +156,8 @@ Download the package for your router's firmware from the
 
 | Firmware | Package | Logs in as | Before the first install |
 |---|---|---|---|
-| OpenWrt 23.05 or newer, GL.iNet's firmware 4.x | `lobbyfence-openwrt.tar.gz` | `root` | - |
+| OpenWrt 23.05 or newer | `lobbyfence-openwrt.tar.gz` | `root` | - |
+| GL.iNet's firmware 4.x | `lobbyfence-openwrt.tar.gz` | `root` (the admin panel's password) | [LuCI available](#glinet-firmware) |
 | FreshTomato (ARM) | `lobbyfence-freshtomato.tar.gz` | `root` | [JFFS and SSH on](#freshtomato) |
 | Asuswrt-Merlin (HND, 384.15+) | `lobbyfence-asuswrt-merlin.tar.gz` | your router login (e.g. `admin`) | [JFFS and SSH on](#asuswrt-merlin) |
 | DD-WRT (Broadcom ARM, e.g. R7000) | `lobbyfence-ddwrt.tar.gz` | `root` | [JFFS and SSH on](#dd-wrt) |
@@ -182,7 +183,7 @@ and installs it. You are asked for the router's password once.
   at the end of the second line.
 
 Use your router's address if it isn't the one below (ASUS routers usually use
-192.168.50.1, most others 192.168.1.1).
+192.168.50.1, GL.iNet's 192.168.8.1, most others 192.168.1.1).
 
 **OpenWrt**
 
@@ -192,6 +193,18 @@ ssh root@192.168.1.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install 
 ```
 
 Then open LuCI: **Services > LobbyFence**.
+
+<a id="glinet-firmware"></a>**GL.iNet's firmware** (the OpenWrt package; GL.iNet routers use 192.168.8.1)
+
+```sh
+cd Downloads
+ssh root@192.168.8.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install && tar -xzf lf.tgz && sh lobbyfence-install/install.sh" < lobbyfence-openwrt.tar.gz
+```
+
+The password is the one for GL.iNet's admin panel. LobbyFence's page is in
+LuCI: in the admin panel, **SYSTEM > Advanced Settings > Go To LuCI** (or
+**http://192.168.8.1/cgi-bin/luci**), then **Services > LobbyFence**. If your
+model offers to install LuCI there, do that first.
 
 **FreshTomato**
 
@@ -246,6 +259,7 @@ keeps its working files.
 | Firmware | Remove | Remove everything |
 |---|---|---|
 | OpenWrt | `ssh root@192.168.1.1 "sh /usr/share/lobbyfence/install.sh --uninstall"` | `... --uninstall --purge"` |
+| GL.iNet's firmware | `ssh root@192.168.8.1 "sh /usr/share/lobbyfence/install.sh --uninstall"` | `... --uninstall --purge"` |
 | FreshTomato, DD-WRT | `ssh root@192.168.1.1 "sh /jffs/lobbyfence/install.sh remove"` | `... purge"` |
 | Asuswrt-Merlin | `ssh admin@192.168.50.1 "sh /jffs/addons/lobbyfence/install.sh remove"` | `... purge"` |
 | UniFi OS | `ssh root@192.168.1.1 "sh /data/lobbyfence/install.sh remove"` | `... purge"` |
