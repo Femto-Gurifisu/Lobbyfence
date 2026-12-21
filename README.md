@@ -152,14 +152,21 @@ runs on these routers:
 
 | Router | Firmware | Lag simulator |
 |---|---|---|
+| ASUS RT-AX82U V2 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | lf-lagd (this build has no netem) |
 | ASUS RT-AX88U (Wi-Fi 6) | Asuswrt-Merlin | netem works |
 | ASUS TUF-AX5400 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | netem works |
 | ASUS GT-AXE16000 (Wi-Fi 6E) | Asuswrt-Merlin | netem works |
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
+| GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 | not tried yet |
 | GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11 | netem works on both |
+| Linksys MX2000 | Kwrt (based on OpenWrt) | not tried yet |
 | Netgear R7000 | OpenWrt, FreshTomato, DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
 | UniFi Cloud Gateway Ultra | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
 | UniFi Dream Machine Pro | UniFi OS | lf-lagd (UniFi OS has no netem) |
+| Xiaomi AX9000 | Kwrt (based on OpenWrt) | not tried yet |
+| CHUWI UBox mini PC (x86-64, Ryzen 5 6600H) | OpenWrt 25.12 | netem works |
+| GMKtec M8 mini PC (x86-64, Ryzen 5 PRO 6650H) | OpenWrt 25.12 | not tried yet |
+| x86-64 PC (Intel Core i5-1235U) | OpenWrt 25.12 | not tried yet |
 
 Running it on another model? A debug report (**Debug…** on the map page)
 shows what it uses there - reports are welcome as a GitHub issue.
