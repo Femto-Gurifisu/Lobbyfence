@@ -31,6 +31,8 @@ die() { echo "lobbyfence: ERROR: $*" >&2; exit 1; }
 # file in the package : place under $DEST : mode
 FILES="
 files/usr/sbin/lobbyfence:bin/lobbyfence-main:755
+files/usr/share/lobbyfence/update.sh:share/update.sh:644
+files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
@@ -271,7 +273,7 @@ hooks_add || die "cannot write to $SCRIPTS"
 
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" start >/dev/null 2>&1 || say "warning: start reported a problem - see System Log"
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" menu 2>&1 | sed 's/^/lobbyfence: menu: /'
-say "installed in $DEST"
+say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 if have nvram; then
 	if [ -n "$NETEM_FOR" ]; then
 		say "lag simulator: netem module for this $(nvram get productid) (kernel $(uname -r)) included - it is checked against this firmware's kernel and self-tested before first use"

@@ -264,7 +264,7 @@ def main():
         page.route("https://nominatim.openstreetmap.org/**", lambda r: r.fulfill(content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body="[]"))
         page.locator(".lf-bar").get_by_role("button", name="Home").click()
         hm = page.locator(".modal")
-        hm.locator("input").press_sequentially("02151", delay=40)
+        hm.locator("input.cbi-input-text").press_sequentially("02151", delay=40)
         hm.get_by_role("button", name="02151", exact=False).first.click()
         page.wait_for_timeout(2500)
         g = {}

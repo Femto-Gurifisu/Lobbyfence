@@ -40,6 +40,14 @@ https://github.com/user-attachments/assets/9effa941-76af-4a43-a172-32797c01a261
   exact address lookup (OpenStreetMap Nominatim); it shows as a dark-blue location pin on the map and every
   server shows its distance from home. The server list can be filtered by
   country.
+  - For a circle too, tick **Add a circle at this location** before choosing
+    a result. The map selects a 500 km (about 311 mi) circle in the active zone. Resize it
+    if needed, then press **Save & Apply**. The box starts unchecked and this
+    browser remembers your choice. With no zone yet, you can choose to start
+    your first zone with a circle at home and review that choice on creation.
+  - For an existing pin, **Home → Add circle at home** works without a new
+    search. Choosing the same center selects the existing circle and keeps its
+    radius. Changing or removing the pin leaves previously drawn regions alone.
 * **Whitelist / blacklist** per zone (always allowed / always blocked
   servers): add addresses, download the list as a text file, upload it again
   or share it - changes take effect on the router at once.
@@ -130,6 +138,13 @@ and they are restored after a reboot.
 * The gaming device needs a fixed address (a static DHCP lease) - or pick it
   by its MAC address
 
+For devices selected by MAC address, LobbyFence also checks the router's
+IPv4 neighbour cache if the ARP file has no usable local entries. A clean
+empty device list gets a second read. The previous list covers one empty
+learning pass. Two consecutive clean empty passes clear the old addresses.
+If the reader actually fails, LobbyFence retries and keeps the last good
+list when available.
+
 ### Tested on real routers
 
 Besides the test suite's emulated routers (see [Tests](#tests)), LobbyFence
@@ -141,7 +156,7 @@ runs on these routers:
 | ASUS TUF-AX5400 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | netem works |
 | ASUS GT-AXE16000 (Wi-Fi 6E) | Asuswrt-Merlin | netem works |
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
-| GL.iNet GL-MT6000 (Flint 2) | OpenWrt | netem works |
+| GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11 | netem works on both |
 | Netgear R7000 | OpenWrt, FreshTomato, DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
 | UniFi Cloud Gateway Ultra | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
 | UniFi Dream Machine Pro | UniFi OS | lf-lagd (UniFi OS has no netem) |
@@ -283,11 +298,48 @@ On a phone, the map page offers to put LobbyFence on your home screen (a tip
 above the map, with the steps for your browser); the icon opens straight to
 the map.
 
-**Which version do I have?** The map page's Status section shows it next to
-its heading - *LobbyFence 1.4.2 · up to date*, or *version 1.4.3 is out -
-update* with a link to the latest release. To know that, your
-browser (not the router) asks GitHub for the newest release, at most twice a
-day; nothing else is sent. From the command line: `lobbyfence version`.
+**Which build do I have?** The map's Status header, installer and
+`lobbyfence version` show the installed build, such as **1.5.1 Test 2**.
+The test number identifies a LobbyFence build on any of the five platforms.
+Use `lobbyfence version --numeric` for the release number alone.
+The browser checks GitHub at most twice a day. The updater compares only
+release numbers, so switching between tests of 1.5.1 uses a manual install.
+
+For a new test build, increment `LF_TEST_BUILD` in `files/usr/sbin/lobbyfence`
+before packaging all five platforms. Set it to an empty string for a regular
+release. Keep `LF_VERSION` numeric.
+
+**Updating LobbyFence from the map page**
+
+**Do not update if you suspect GitHub, the publisher account or the LobbyFence
+repository has been compromised.** The package and its SHA-256 digest both
+come from GitHub. A match checks the download but cannot establish independent
+trust in its publisher. The installer runs as root. Back up your settings
+and keep a known-good copy of your current package before proceeding.
+
+1. On a trusted network, sign in to LobbyFence and save and apply any pending
+   changes. Open **Map → Status → Check for updates**. The router contacts the
+   [GitHub releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
+   only on request. The browser's version link alone never installs anything.
+2. Only a strictly newer, stable `vMAJOR.MINOR.PATCH` release with a matching
+   platform package and digest enables an offer. Review the version, platform
+   and digest. If you choose to proceed, acknowledge the warning and click
+   **Install LobbyFence**. Cancel leaves your installation alone. A new check
+   or five minutes of inactivity invalidates the offer.
+3. The router rechecks the release, downloads the exact package over HTTPS,
+   checks its length, digest, contents and version, then runs that platform's
+   normal installer. This updates LobbyFence only. Keep the router powered on.
+   Service restarts may interrupt filtering and disconnect the page. Reopen
+   LobbyFence and check its version. If installation fails after it starts,
+   check `/tmp/lobbyfence-update/install.log` over SSH and use the manual
+   installation steps above to recover. There is no automatic rollback.
+
+The updater needs curl with certificate-verified HTTPS, working CA certificates,
+an accurate clock, sha256sum, gzip, tar, at least 20 MiB free in /tmp and room
+on the installation filesystem. UniFi OS with systemd also needs systemd-run.
+If these are unavailable, use the manual installer. An older installation needs
+a manual installation of this build once. A future official release replaces
+local customizations, including this updater if the release does not include it.
 
 **Building the packages yourself:** `sh tools/build-packages.sh` writes the
 five packages and their checksums to `dist/`. The `Makefile`s build proper
@@ -949,10 +1001,23 @@ keys are read) and no sign-in token, and MAC addresses are partly hidden
 regions and the game servers' addresses: look through it before posting it in
 public. The report is at most 240 KB.
 
-**Crashes:** if LobbyFence's background service (the learning loop) stops
-without a clean stop - killed for lack of memory, a fatal error, or stopped by
-force - it is started again (watchdog / procd), and the stop is recorded with
-what it was doing, its last error output and the kernel's memory messages.
+**Learning loop stops.** Look under **Learning loop** in the debug report for
+the last stop since boot. LobbyFence records service requests and the loop's
+exit separately in RAM. It matches them by process ID and start time.
+
+* A completed restart, reload or stop is recorded without a crash alert.
+  A clean shutdown without a recorded service request shows the signal received.
+* When the LobbyFence service script sends SIGKILL after a timeout, the next
+  start records a forced shutdown as a warning. If a requested shutdown began
+  but cleanup never finished and there is no confirmed kill, it reports a
+  cleanup error. A request alone cannot hide a crash.
+* Unexpected stops remain reportable. The report includes the exit status
+  when available. A timestamped kernel message that matches the loop can
+  identify a forced shutdown due to low memory. A hard kill can leave no
+  evidence of its cause. In that case the report says *cause unknown*.
+
+When the watchdog or procd restarts the loop after an unexpected stop, the
+crash record includes the last step, error output and kernel memory messages.
 The newest 8 records are kept on flash (`<data_dir>/crash.log`), so they
 survive a reboot. Status then shows *The background service stopped
 unexpectedly …* and the last error; **Clear crash records** in the Debug
@@ -972,6 +1037,12 @@ the router sends LobbyFence's maintainer a report by itself:
   report goes every 6 hours;
 * and once a week.
 
+If the router loses the reply after an upload, the Debug window shows
+**Delivery unconfirmed**. LobbyFence skips automatic resends of that report
+to avoid duplicates. The next weekly report and new problems are still
+scheduled. A clear connection failure or rejected request still gets a
+retry. You can also use **Send one now** to send a fresh report.
+
 It is the debug report with the personal data taken out **on the router,
 before anything is sent**:
 
@@ -979,6 +1050,8 @@ before anything is sent**:
   *Always allow / Always block* lists - only how many there are;
 * no zone names (a zone named after its game keeps that name, the others are
   `zone1`, `zone2` ...), no device names, not the router's name;
+* numeric file owners and groups, process IDs and program names only in
+  place of listings that could show the router login or command arguments;
 * no IP or MAC addresses: each one is a number - `<ip1>` a server,
   `<lan1>` a device at home, `<mac1>` - the same address always the same
   number, so the report can still be followed;
@@ -1264,6 +1337,13 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
 * **Polygons** are checked on the same flat (Web-Mercator) map you draw them
   on, so a server inside the drawn shape is inside for the router too - the
   test suite checks that the map and the router agree point for point.
+* **Distance units** — choose **km** or **mi** beside **Region**. This browser
+  remembers your choice for circle radii, Home and server distances. Switching
+  units leaves your regions intact. The router stores radii in whole kilometres.
+  The raw circle list on the OpenWrt Zones page uses that same format.
+* **Live editing** — edit the latitude, longitude or radius in the Region panel.
+  The map follows each valid value while you type, paste or use the arrow keys.
+  **Save & Apply** puts the changes into effect on the router.
 * **Circles** are round on that map too, at any size, and the router decides
   inside the same way. Their radius is the distance east-west at the middle,
   so a circle reaches a little less far north than south in real kilometres

@@ -104,6 +104,15 @@ case "$cmd" in
 				# the Servers file window: whether the found servers go to LobbyFence once a day
 				case "$1 $2" in 'status '|'auto on'|'auto off') [ $# -le 2 ] || fail "bad argument"; run "$LF" share-servers "$@";;
 				*) fail "not allowed";; esac;;
+			update)
+				case "$#:$1" in
+					1:check|1:status) ;;
+					2:install)
+						[ "${#2}" = 32 ] || fail "not allowed"
+						case "$2" in *[!0-9a-f]*) fail "not allowed";; esac;;
+					*) fail "not allowed";;
+				esac
+				run "$LF" update "$@";;
 			reports)
 				# the Debug window: the automatic reports - whether they go, what they hold, one now
 				case "$#:$1 $2" in '1:status '|'1:preview '|'1:now '|'2:auto on'|'2:auto off') run "$LF" reports "$@";;

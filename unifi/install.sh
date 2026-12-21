@@ -39,6 +39,8 @@ die() { echo "lobbyfence: ERROR: $*" >&2; exit 1; }
 # file in the package : place under $DEST : mode
 FILES="
 files/usr/sbin/lobbyfence:bin/lobbyfence-main:755
+files/usr/share/lobbyfence/update.sh:share/update.sh:644
+files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
@@ -325,7 +327,7 @@ if [ -z "${LF_NOSTART:-}" ]; then
 	fi || say "warning: start reported a problem - see: $DEST/lobbyfence debug"
 fi
 
-say "installed in $DEST"
+say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 if [ -f "${LF_UNIFI_HTTP:-/data/unifi-core/config/http}/shared-runnable-lobbyfence.conf" ]; then
 	say "open LobbyFence from UniFi's sidebar (any device signed in to UniFi), or https://<gateway>/proxy/network/lobbyfence/"
 	say "without UniFi's sign-in, from a device on the gateway's LAN: $(LF_HOME="$DEST" "$DEST/lobbyfence" url 2>/dev/null)"

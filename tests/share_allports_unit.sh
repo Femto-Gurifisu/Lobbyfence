@@ -58,7 +58,8 @@ for z in bf_all bf_own cod cod_ps_all; do
 done
 touch "$W/run/state/.restored"
 
-lf() { env PATH="$PATH" LF_FW=unifi LF_SHARE="$W/share" LF_FUNCTIONS="$W/share/functions.sh" LF_CONF_FILE="$W/lobbyfence.conf" \
+backend=unifi
+lf() { env PATH="$PATH" LF_FW="$backend" LF_SHARE="$W/share" LF_FUNCTIONS="$W/share/functions.sh" LF_CONF_FILE="$W/lobbyfence.conf" \
 	LF_RUN="$W/run" LF_DATA_DEFAULT="$W/data" LF_HOME="$W" LF_LAGD=/nonexistent $SH "$REPO/files/usr/sbin/lobbyfence" "$@"; }
 
 lf export > "$W/export.txt" 2>"$W/err"
@@ -74,6 +75,48 @@ lf share-servers preview > "$W/preview.txt" 2>>"$W/err"
 grep -q "45.76.10.2" "$W/preview.txt" && grep -q "45.76.10.3" "$W/preview.txt" \
 	&& ! grep -q "45.76.10.1" "$W/preview.txt" && ! grep -q "45.76.10.4" "$W/preview.txt" && ! grep -q "_allports" "$W/preview.txt" \
 	&& pass "share-servers: the narrowed zones' servers go, the every-port zones' never" || fail "preview: $(cat "$W/preview.txt" "$W/err")"
+
+# Use a stand-in firewall for commands that refresh the router's sets.
+backend=stub
+cat > "$W/share/fw-stub.sh" <<EOF
+LF_ZONE_MAXLEN=16
+FW_SETS="$W/run/sets.txt"
+fw_exists() { return 0; }
+fw_build() { :; }; fw_commit() { :; }; fw_post_apply() { :; }
+fw_zone_servers() { :; }; fw_zone_mip() { :; }; fw_load_sets() { :; }
+fw_now() { :; }; fw_open_left() { echo 0; }; counters_load() { COUNTERS=""; }
+fw_status_json() { printf '"platform":"stub",'; }
+EOF
+lf apply > "$W/apply.out" 2>&1 || fail "apply: $(cat "$W/apply.out")"
+lf remove-servers battlefield > "$W/remove.out" 2>&1 && lf export > "$W/export.txt" 2>>"$W/err"
+[ -z "$(sec battlefield)" ] && [ "$(sec battlefield_allports)" = 45.76.10.1 ] \
+	&& pass "removing a game's list leaves its every-port list alone" || fail "removed the wrong list: $(cat "$W/export.txt")"
+lf remove-servers cod_allports 45.76.10.4 >> "$W/remove.out" 2>&1 && lf export > "$W/export.txt" 2>>"$W/err"
+[ -z "$(sec cod_allports)" ] && [ "$(sec cod)" = 45.76.10.3 ] \
+	&& pass "a selection in the every-port list is removed from that list" || fail "every-port selection: $(cat "$W/export.txt")"
+
+# A deleted zone or a change of game moves the old list to the kept servers.
+# Its finds still belong to the same list and still must not be shared.
+echo "45.76.10.5 $now" > "$W/run/state/cod_ps_all.ips"
+echo "45.76.10.5 40.71 -74.01 US $now" >> "$W/run/state/geo.cache"
+awk '$1 == "config" { skip = ($3 == "\047bf_all\047"); change = ($3 == "\047cod_ps_all\047") }
+     change && $2 == "game" { sub(/cod/, "apex") } !skip' "$W/lobbyfence.conf" > "$W/next.conf"
+mv "$W/next.conf" "$W/lobbyfence.conf"
+lf apply >> "$W/apply.out" 2>&1 && lf export > "$W/export.txt" 2>>"$W/err"
+[ "$(sec battlefield_allports)" = 45.76.10.1 ] && [ "$(sec cod_allports)" = 45.76.10.5 ] \
+	&& pass "delete or change game: the kept finds stay under their every-port ids" || fail "kept lists: $(cat "$W/export.txt")"
+lf share-servers preview > "$W/preview.txt" 2>>"$W/err"
+grep -q '45.76.10.3' "$W/preview.txt" && ! grep -Eq '45[.]76[.]10[.][15] ' "$W/preview.txt" \
+	&& pass "a kept every-port list stays out of sharing" || fail "kept preview: $(cat "$W/preview.txt")"
+
+# Narrowing ports leaves the game and its learned servers in place.
+echo "45.76.10.6 $now" > "$W/run/state/cod_ps_all.ips"
+echo "45.76.10.6 40.71 -74.01 US $now" >> "$W/run/state/geo.cache"
+sed '/remote_port_ps/d' "$W/lobbyfence.conf" > "$W/next.conf"
+mv "$W/next.conf" "$W/lobbyfence.conf"
+lf apply >> "$W/apply.out" 2>&1 && lf export > "$W/export.txt" 2>>"$W/err"
+[ "$(sec apex)" = 45.76.10.6 ] && [ ! -f "$W/data/zones/cod_ps_all.allports" ] && [ ! -f "$W/data/zones/bf_all.allports" ] \
+	&& pass "narrowing ports keeps the zone's servers and clears the every-port note" || fail "narrowed: $(cat "$W/export.txt")"
 
 # the ports check on its own (as the router script has it)
 sed -n '/^ports_cover_all()/,/^}/p' "$REPO/files/usr/sbin/lobbyfence" > "$W/pca.sh"

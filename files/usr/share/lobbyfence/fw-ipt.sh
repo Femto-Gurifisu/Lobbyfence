@@ -1386,13 +1386,19 @@ fw_new_reset() {
 }
 
 fw_now() {
-	local z="$1"
-	ipt_ct "$z" "" > "$LF_RUN/$z.ctp"
+	local z="$1" ls="$LF_RUN/$1.now.$$" pk="$LF_RUN/$1.ctp.$$"
+	# An idle zone needs no packet counts. Check the same ipset snapshot
+	# we will parse before scanning the router's entire connection table.
 	{
 		$IPSET list "lf_${z}_now4" 2>/dev/null
 		fw_v6 && $IPSET list "lf_${z}_now6" 2>/dev/null
-	} | lfawk ipset_ages -v window="$LF_NOW_TIMEOUT" -v pk="$LF_RUN/$z.ctp"
-	rm -f "$LF_RUN/$z.ctp"
+	} > "$ls" || :
+	if grep -q '^[[:space:]]*[[:xdigit:]]*[.:]' "$ls"; then
+		ipt_ct "$z" "" > "$pk"
+		lfawk ipset_ages -v window="$LF_NOW_TIMEOUT" -v pk="$pk" < "$ls"
+	fi
+	rm -f "$ls" "$pk"
+	# Without an IPv6 SET target, IPv6 activity comes only from conntrack.
 	v6_from_conntrack && ipt_v6_active "$z"
 	return 0
 }

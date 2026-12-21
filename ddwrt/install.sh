@@ -32,6 +32,8 @@ die() { echo "lobbyfence: ERROR: $*" >&2; exit 1; }
 # file in the package : place under $DEST : mode
 FILES="
 files/usr/sbin/lobbyfence:bin/lobbyfence-main:755
+files/usr/share/lobbyfence/update.sh:share/update.sh:644
+files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
@@ -248,5 +250,5 @@ mypage_add || say "warning: could not add LobbyFence to Status > My Page"
 
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" start >/dev/null 2>&1 || say "warning: start reported a problem - see Status > Syslog"
 
-say "installed in $DEST"
+say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 say "open the router's page, then Status > My Page ($(mypage_url)) - it takes you to LobbyFence"

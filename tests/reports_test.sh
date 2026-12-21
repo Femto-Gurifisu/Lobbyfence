@@ -10,6 +10,7 @@ W="$1"; BB="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$HERE/.."
 PORT=8097
+EXTRA=
 rm -rf "$W"; mkdir -p "$W/share" "$W/run" "$W/data" "$W/bin" "$W/bb"
 for a in $("$BB" --list); do ln -s "$BB" "$W/bb/$a"; done
 rm -f "$W/bb/logger" "$W/bb/logread"
@@ -84,7 +85,7 @@ pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; FAIL=1; }
 lf() { env -i PATH="$W/bin:$W/bb" LF_SHARE="$W/share" LF_FW=stub LF_FUNCTIONS="$W/share/functions.sh" LF_CONF_FILE="$W/lobbyfence.conf" \
 	LF_RUN="$W/run" LF_DATA_DEFAULT="$W/data" LF_LEASES="$W/leases" LF_HOSTNAME_FILE="$W/hostname" \
-	LF_REPORT_URL="http://127.0.0.1:$PORT/forms/d/e/r/formResponse" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@"; }
+	LF_DEBUG_EXTRA="$EXTRA" LF_REPORT_URL="http://127.0.0.1:$PORT/forms/d/e/r/formResponse" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@"; }
 posts() { [ -f "$W/form.log" ] && wc -l < "$W/form.log" | tr -d ' ' || echo 0; }
 # the learning loop for a moment: until the form got answer number $1 (or a few seconds)
 run_loop() {
@@ -147,7 +148,13 @@ grep -q 'ip daddr != 192.168.0.0/16' "$W/preview.txt" && grep -q 'ip6 saddr fe80
 	&& pass "a private network with its prefix stays (the firewall rules still read)" || fail "rules: $(grep -E 'daddr|ip6 saddr' "$W/preview.txt")"
 [ "$(wc -c < "$W/preview.txt")" -le 40000 ] && grep -q '^==== End of report' "$W/preview.txt" \
 	&& pass "whole and at most 40 KB ($(wc -c < "$W/preview.txt") bytes)" || fail "size $(wc -c < "$W/preview.txt"), end missing?"
-grep -q 'jamie' "$W/lobbyfence.conf" && [ ! -f "$W/run/report.names" ] && [ ! -f "$W/run/report.raw" ] \
+no_scratch() {
+	for f in "$W/run"/report.*; do
+		case "$f" in *.raw|*.names|*.generic|*.alias|*.sig|*.preview|*.body|*.txt) [ ! -f "$f" ] || return 1;; esac
+	done
+	return 0
+}
+grep -q 'jamie' "$W/lobbyfence.conf" && no_scratch \
 	&& pass "nothing of it left behind on the router" || fail "temporary files left: $(ls "$W/run" | grep report)"
 
 st="$(lf reports status)"
@@ -158,7 +165,18 @@ id="$(python3 -c "import json,sys; print(json.loads(sys.argv[1])['id'])" "$st")"
 grep -q '"reports":1' "$W/run/status.json" && pass "the status file says they are on (for the page's notice)" || fail "status.json: $(head -c 200 "$W/run/status.json")"
 
 # --- sending one now
-lf reports now > "$W/now.out" 2>&1; rc=$?
+# Open a preview while the sender is gathering its last lines, before it
+# removes names. Both reports must retain their own reason and name list.
+cat > "$W/bin/preview" <<EOF
+#!/bin/sh
+LF_DEBUG_EXTRA= "$BB" sh "$REPO/files/usr/sbin/lobbyfence" reports preview > "$W/overlap.txt"
+EOF
+chmod +x "$W/bin/preview"
+lf reports auto off >/dev/null
+EXTRA="$W/bin/preview" lf reports now > "$W/now.out" 2>&1; rc=$?
+lf reports auto on >/dev/null
+no_scratch && grep -q '^reason: preview' "$W/overlap.txt" && [ -z "$(leaks "$W/overlap.txt")" ] \
+	&& pass "preview during a send: a separate, clean preview" || fail "overlapping preview"
 python3 - "$W/form.log" "$W/sent.txt" <<'PY' && pass "sent: one answer, in the report form's field" || fail "send now: rc=$rc $(cat "$W/now.out") $(cat "$W/form.log" 2>/dev/null | head -c 300)"
 import json, sys
 rows = [json.loads(l) for l in open(sys.argv[1])]
@@ -233,6 +251,17 @@ run_loop 5 6
 [ "$out" = off ] && [ -f "$W/data/reports.off" ] && [ "$(posts)" = 4 ] && grep -q '"reports":0' "$W/run/status.json" \
 	&& lf reports status | grep -q '"auto":0' && pass "switched off: nothing is sent (crash and weekly due)" || fail "off: '$out', posts $(posts)"
 lf reports auto maybe >/dev/null 2>&1 && fail "reports accepted a bad argument" || pass "reports refuses bad arguments"
+
+# An automatic worker can start after the switch was turned off, or the
+# switch can be turned off while it is still collecting the report.
+before="$(cat "$W/data/reports.last")"
+lf reports _auto crash > "$W/queued.out" 2>&1
+[ "$(posts)" = 4 ] && [ "$(cat "$W/data/reports.last")" = "$before" ] \
+	&& pass "a queued worker respects auto off" || fail "queued worker sent after auto off"
+lf reports auto on >/dev/null
+EXTRA="touch $W/data/reports.off" lf reports _auto weekly > "$W/building.out" 2>&1
+[ -f "$W/data/reports.off" ] && [ "$(posts)" = 4 ] && [ "$(cat "$W/data/reports.last")" = "$before" ] && no_scratch && [ ! -d "$W/run/report.lock" ] \
+	&& pass "switched off during collection: no send, no retry, lock released" || fail "switched off during collection"
 
 # --- a failed send: tried again only after the wait
 [ "$(lf reports auto on)" = on ] && [ ! -f "$W/data/reports.off" ] || fail "switching on again"

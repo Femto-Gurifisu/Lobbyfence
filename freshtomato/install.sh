@@ -31,6 +31,8 @@ die() { echo "lobbyfence: ERROR: $*" >&2; exit 1; }
 # file in the package : place under $DEST : mode
 FILES="
 files/usr/sbin/lobbyfence:bin/lobbyfence-main:755
+files/usr/share/lobbyfence/update.sh:share/update.sh:644
+files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
@@ -241,5 +243,5 @@ chmod 755 "$HOOKS/lobbyfence.init" "$HOOKS/lobbyfence.fire" "$HOOKS/lobbyfence.s
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" start >/dev/null 2>&1 || say "warning: start reported a problem - see Status > Logs"
 
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" menu 2>&1 | sed 's/^/lobbyfence: menu: /'
-say "installed in $DEST"
+say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 say "open http://$(nvram get lan_ipaddr 2>/dev/null || echo '<router>')/ext/lobbyfence.asp (also in the menu as LobbyFence)"

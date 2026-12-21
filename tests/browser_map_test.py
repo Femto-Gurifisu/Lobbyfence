@@ -133,13 +133,20 @@ window.fs = {
       if (args[1] === 'auto') { s.auto = args[2] === 'on' ? 1 : 0; s.next = s.auto ? s.now + 1800 : 0; return Promise.resolve({ code: 0, stdout: args[2] + '\n' }); }
       return Promise.resolve({ code: 0, stdout: JSON.stringify(s) });
     }
+    if (args && args[0] === 'update') {
+      (window.__updates = window.__updates || []).push(args.join(' '));
+      return Promise.resolve({ code: 0, stdout: args[1] === 'check' ? window.__offer : args[1] === 'install' ? 'working' : 'done 1.10.0' });
+    }
     if (args && args[0] === 'reports') {
       (window.__repCalls = window.__repCalls || []).push(args.join(' '));
       const s = window.__rep;
       if (!s) return Promise.resolve({ code: 1, stdout: '', stderr: 'unknown command' });
       if (args[1] === 'auto') { s.auto = args[2] === 'on' ? 1 : 0; return Promise.resolve({ code: 0, stdout: args[2] + '\n' }); }
       if (args[1] === 'preview') return Promise.resolve({ code: 0, stdout: 'lobbyfence-report 1\nreason: preview\nrouter: ' + s.id + '\n' });
-      if (args[1] === 'now') { s.last = s.now; s.last_ok = 1; s.last_why = 'manual'; return Promise.resolve({ code: 0, stdout: 'sent\n' }); }
+      if (args[1] === 'now') {
+        s.last = s.now; s.last_why = 'manual'; s.last_ok = window.__lostReceipt ? 0 : 1; s.last_unconfirmed = 1 - s.last_ok;
+        return Promise.resolve(window.__lostReceipt ? { code: 2, stdout: 'unconfirmed\n' } : { code: 0, stdout: 'sent\n' });
+      }
       return Promise.resolve({ code: 0, stdout: JSON.stringify(s) });
     }
     if (args && args[0] === 'builtin-servers') return Promise.resolve(window.__builtin != null ? { code: 0, stdout: window.__builtin } : { code: 1, stdout: '', stderr: 'unknown command' });
@@ -252,17 +259,55 @@ def main():
         check("Status section: LobbyFence's version next to the heading, up to date", wv.is_visible() and wv.inner_text() == "LobbyFence 1.1.0 · up to date"
               and latest["asked"] == 1, [wv.inner_text(), latest["asked"]])
         check("...not on the welcome screen any more", page.locator(".lf-welcome .lf-version").count() == 0 and page.locator(".lf-welcome").count() == 1)
+        check("regular releases have no test label", wv.locator(".lf-build").count() == 0)
+        vst["test_build"] = 2
         latest["tag"] = "v1.2.0"
         boot(page, fresh, {"/tmp/lobbyfence/status.json": json.dumps(vst)}, clear_storage=False)
         page.wait_for_timeout(500)
         check("...GitHub is asked at most twice a day", latest["asked"] == 1 and "up to date" in wv.inner_text(), [latest["asked"], wv.inner_text()])
+        check("the installed test number comes from the router even with a cached release",
+              wv.locator(".lf-build").is_visible() and wv.inner_text() == "LobbyFence 1.1.0 Test 2 · up to date", wv.inner_text())
         boot(page, fresh, {"/tmp/lobbyfence/status.json": json.dumps(vst)})     # (another browser asks again)
         page.wait_for_function("document.querySelector('.lf-panel-version a.lf-newer')", timeout=5000)
         nl = wv.locator("a.lf-newer")
+        check("a newer release does not replace the installed build label",
+              wv.inner_text().startswith("LobbyFence 1.1.0 Test 2 · "), wv.inner_text())
         check("a newer version on GitHub: the Status section says so, with a link to it", "version 1.2.0 is out" in nl.inner_text()
               and nl.get_attribute("href") == "https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest" and latest["asked"] == 2,
               [wv.inner_text(), latest["asked"]])
         latest["tag"] = "v1.1.0"
+
+        # A release link or a cached version alone can never install anything.
+        offered = "offer 1.1.0 1.10.0 lobbyfence-openwrt.tar.gz " + "a" * 64 + " 1234 " + "f" * 32
+        ask = page.locator(".lf-update-check")
+        go = page.locator("#modal .lf-update-install")
+        close = page.locator("#modal .lf-update-close")
+        check("no automatic install or router check", page.evaluate("!window.__updates") and go.count() == 0)
+        for response in ("current", "failed", "requirements", "space", "busy", offered.replace("1.10.0", "1.1.0"),
+                         offered.replace("openwrt", "ddwrt"), offered.replace("1.10.0", "1.10.0-beta")):
+            page.evaluate("s => window.__offer = s", response)
+            ask.click()
+            check("no install option for " + response[:35], go.count() == 0 and page.locator("#modal .lf-update-status").inner_text() != "Asking the router…")
+            close.click()
+        page.evaluate("s => { window.__offer = s; window.view.pendingApply = true; }", offered)
+        ask.click()
+        check("unsaved settings block the update", "Save & Apply" in page.locator("#modal").inner_text() and go.count() == 0)
+        close.click()
+        page.evaluate("window.view.pendingApply = false")
+        ask.click()
+        check("explicit GitHub compromise warning and version, install disabled", go.is_disabled()
+              and "1.1.0 Test 2 → 1.10.0" in page.locator("#modal").inner_text()
+              and "Do not update if you suspect GitHub" in page.locator("#modal").inner_text())
+        close.click()
+        check("cancel without installation", page.evaluate("window.__updates.every(s => s === 'update check')"))
+        ask.click()
+        page.locator(".lf-update-ack").check()
+        check("only acknowledging the warning enables installation", go.is_enabled())
+        go.click()
+        page.wait_for_function("document.querySelector('.lf-update-status').textContent.includes('1.10.0 installed')", timeout=8000)
+        check("one confirmed install, then poll status", page.evaluate("window.__updates.filter(s => s !== 'update check')") ==
+              ["update install " + "f" * 32, "update status"])
+        close.click()
 
         # ---- 1. fresh install
         hints = [{"mac": "aa:bb:cc:dd:ee:01", "name": "Sams-iPhone", "ip": "192.168.1.23"},
@@ -277,6 +322,8 @@ def main():
               page.evaluate("getComputedStyle(document.querySelector('.lf-app')).backgroundColor") == "rgb(14, 15, 17)")
         bg = page.evaluate("window.__map.style.layers[0].paint['background-color']")
         check("basemap recoloured for Midnight", bg == "#1b1c1f", bg)
+        check("lower-detail tiles can finish while zooming in",
+              page.evaluate("window.__map.o.cancelPendingTileRequestsWhileZooming") is False)
         check("style camera ignored", "center" not in page.evaluate("window.__map.style"))
         check("starts fitted to the whole world", calls(page, "fitBounds") == [world])
         check("Fit button shows it is active", "lf-on" in page.locator("button", has_text="Fit").get_attribute("class"))
@@ -309,6 +356,11 @@ def main():
               and modal.get_by_text("Pick the console, PC or phone the game runs on", exact=False).is_visible())
         if SHOTS:
             page.screenshot(path=str(SHOTS / "new-zone-no-device.png"))
+        # The stand-in puts the dialog below the page. Let the dialog focus
+        # the game and finish scrolling before clicking the device field.
+        page.wait_for_function("document.activeElement === document.querySelector('#modal select')")
+        picker.scroll_into_view_if_needed()
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         picker.click()
         listed = page.evaluate("[...document.querySelectorAll('.lf-pagelist .lf-pl-opt')].map(e => e.textContent)")
         page.keyboard.press("Escape")
@@ -967,10 +1019,10 @@ def main():
         # ---- 5a++++. home by ZIP code or place name
         page.get_by_role("button", name="Home").click()
         hm = page.locator("#modal")
-        hm.locator("input").press_sequentially("10", delay=30)
+        hm.locator("input.cbi-input-text").press_sequentially("10", delay=30)
         page.wait_for_timeout(500)
         check("needs 3 characters before suggesting", hm.get_by_text("Keep typing").is_visible() and not geo_urls)
-        hm.locator("input").press_sequentially("001", delay=30)
+        hm.locator("input.cbi-input-text").press_sequentially("001", delay=30)
         page.wait_for_function("document.querySelector('#modal').innerText.includes('Manhattan')")
         check("suggestions appear while typing, one request after the pause", len(geo_urls) == 1 and "q=10001" in geo_urls[-1], geo_urls)
         hm.get_by_role("button", name="10001, Manhattan, New York, New York, United States").click()
@@ -986,12 +1038,12 @@ def main():
         page.locator(".lf-tab", has_text="Blocked").click()
         check("servers show their distance from home", panel.get_by_text("km from home", exact=False).count() >= 1)
         page.get_by_role("button", name="Home").click()
-        hm.locator("input").fill("Madrid")
+        hm.locator("input.cbi-input-text").fill("Madrid")
         page.wait_for_function("document.querySelector('#modal').innerText.includes('Pick your location')")
         check("place names are suggested too", "q=Madrid" in geo_urls[-1], geo_urls[-1])
         check("typing never uses the full address service", not full_urls, full_urls)
-        hm.locator("input").fill("252 Revere Beach Parkway")
-        hm.locator("input").press("Enter")
+        hm.locator("input.cbi-input-text").fill("252 Revere Beach Parkway")
+        hm.locator("input.cbi-input-text").press("Enter")
         page.wait_for_function("document.querySelector('#modal').innerText.includes('Revere Beach Parkway, Revere')")
         check("Enter looks up the exact street address", len(full_urls) == 1 and "q=252%20Revere%20Beach%20Parkway" in full_urls[-1], full_urls)
         first = hm.locator(".lf-suggest").first.inner_text()
@@ -1072,6 +1124,133 @@ def main():
         check("blacklist tab", lm.get_by_text("Always blocked, even inside your region.").is_visible())
         lm.get_by_role("button", name="Close").click()
         check("panel summary updated", panel.get_by_text("Whitelist: 2 · Blacklist: 0").is_visible())
+        # A home search optionally adds a circle only in the active zone.
+        original = "50.1109,8.6821,800"
+        centered = "40.7506,-73.9971,500"
+        def pick_zip():
+            hm.locator("input.cbi-input-text").fill("10001")
+            hm.locator(".lf-suggest").first.click()
+            page.wait_for_function("window.__saved && window.__saved.globals.home === '40.75060,-73.99710' && !window.view.saving")
+        def open_home():
+            page.locator(".lf-bar").get_by_role("button", name="Home", exact=True).click()
+        include = hm.locator(".lf-home-circle")
+        second = {".name": "other", ".type": "zone", "label": "Other", "circle": ["10,20,123"]}
+        boot(page, dict(cfg, other=second), files, services)
+        open_home()
+        check("add a circle defaults off and shows the active zone", not include.is_checked()
+              and "Game" in include.locator("..").inner_text() and "500 km" in include.locator("..").inner_text())
+        include.check()
+        check("checking a preference does not edit a region", page.evaluate("view.circles.game.length === 1 && !view.saving"))
+        pick_zip()
+        check("ZIP result selects a 500 km circle and keeps both existing zones intact",
+              page.evaluate("[__saved.game.circle, __saved.other.circle, view.selected, view.drawMode]") ==
+              [[original, centered], ["10,20,123"], {"kind": "circle", "idx": 1}, None])
+        check("the map fits the circle and the change is staged", page.evaluate("view.pendingApply && __map.calls.slice(-1)[0][0] === 'fitBounds'"))
+        saved_home = page.evaluate("window.__saved")
+        saved_home["game"]["circle"][1] = "40.7506,-73.9971,240"
+        boot(page, saved_home, files, services, clear_storage=False)
+        open_home()
+        check("home circle preference remembered after reload", include.is_checked())
+        pick_zip()
+        check("repeating a ZIP keeps a resized circle without duplication",
+              page.evaluate("view.circles.game.length === 2 && view.circles.game[1].r === 240 && view.selected.idx === 1"))
+        open_home()
+        include.uncheck()
+        hm.locator("input.cbi-input-text").fill("Revere")
+        hm.locator("input.cbi-input-text").press("Enter")
+        hm.get_by_role("button", name="252, Revere Beach Parkway", exact=False).click()
+        page.wait_for_function("window.__saved.globals.home === '42.40890,-71.00350'")
+        check("turning it off keeps address lookup pin-only", page.evaluate("view.circles.game.length === 2"))
+        open_home()
+        check("off is remembered too", not include.is_checked())
+        hm.locator(".lf-home-add").click()
+        page.wait_for_function("window.__saved.game.circle.length === 3")
+        check("one-off add uses the saved pin without another search",
+              page.evaluate("__saved.game.circle[2]") == "42.4089,-71.0035,500")
+        open_home()
+        hm.get_by_role("button", name="Remove home").click()
+        page.wait_for_function("!window.__saved.globals.home")
+        check("removing a home pin leaves the zone circles alone", page.evaluate("__saved.game.circle.length") == 3)
+        boot(page, fresh)
+        open_home()
+        include.check()
+        pick_zip()
+        check("before the first zone, the ZIP only saves a pin", page.evaluate("!view.zone && Object.keys(__saved).length === 1"))
+        page.get_by_role("button", name="Create your first zone").click()
+        check("first zone shows the saved circle choice", include.is_checked())
+        hm.locator("input").first.fill("192.168.1.50")
+        hm.get_by_role("button", name="Create zone").click()
+        page.wait_for_function("view.zone && window.__saved[view.zone]", timeout=5000)
+        check("first zone starts at the saved pin with no second placement needed",
+              page.evaluate("[__saved[view.zone].circle, view.drawMode]") == [[centered], None])
+
+        # Display preferences never rewrite a radius. Number boxes edit the
+        # existing shape in place while the field is still focused.
+        dist_cfg = dict(cfg, **{"globals": dict(cfg["globals"], home="40.75060,-73.99710")})
+        boot(page, dist_cfg, files, services)
+        km = page.locator(".lf-units [data-unit=km]")
+        mi = page.locator(".lf-units [data-unit=mi]")
+        rad = page.locator(".lf-crow .lf-rad")
+        lat = page.locator(".lf-crow .lf-lat")
+        lon = page.locator(".lf-crow .lf-lon")
+        check("Region defaults to km", km.get_attribute("aria-pressed") == "true" and rad.input_value() == "800")
+        page.locator(".lf-tab", has_text="Blocked").click()
+        page.locator(".lf-row").first.click()
+        check("popup starts in km", "km from home" in page.locator("#fake-popup").inner_text())
+        mi.click()
+        check("switching to miles updates radius, outside distance, home and open popup",
+              rad.input_value() == "497" and page.locator(".lf-radius-unit").inner_text() == "mi"
+              and "mi outside" in page.locator(".lf-row").first.inner_text()
+              and "mi from home" in page.locator(".lf-row").first.inner_text()
+              and "mi from home" in page.locator("#fake-popup").inner_text())
+        km.click()
+        mi.click()
+        check("unit changes preserve the exact region without staging anything",
+              page.evaluate("view.circles.game[0].r === 800 && !window.__saves && !view.saving"))
+        open_home()
+        check("Home radius follows preference", "311 mi" in include.locator("..").inner_text())
+        hm.get_by_role("button", name="Close", exact=True).click()
+        boot(page, dist_cfg, files, services, clear_storage=False)
+        check("miles remembered after reload", mi.get_attribute("aria-pressed") == "true" and rad.input_value() == "497")
+        page.locator(".lf-crow .lf-num").click()
+        page.evaluate("""() => {
+            window.__box = document.querySelector('.lf-rad');
+            window.__shape = JSON.stringify(__map.getSource('lf-circles').data);
+            window.__edge = view.markers[1].p.lng;
+        }""")
+        rad.fill("")
+        check("incomplete radius preserves the map", page.evaluate("view.circles.game[0].r === 800 && !view.saving"))
+        rad.press_sequentially("10", delay=15)
+        check("live radius, edge handle and geometry while typing", page.evaluate("""view.circles.game[0].r === 16 &&
+              __box === document.activeElement && __box.value === '10' && __box.selectionStart === 2 &&
+              view.markers[1].p.lng !== __edge && JSON.stringify(__map.getSource('lf-circles').data) !== __shape"""))
+        rad.press("0")
+        page.wait_for_function("window.__saved && window.__saved.game.circle[0] === '50.1109,8.6821,161'", timeout=3500)
+        check("100 miles stages 161 km with no Enter and preserves focus",
+              page.evaluate("document.activeElement === __box && __box.value === '100' && window.__saves === 1"))
+        rad.press("ArrowUp")
+        check("arrow key changes the map immediately", rad.input_value() == "101" and page.evaluate("view.circles.game[0].r") == 163)
+        rad.press("ArrowDown")
+        lat.fill("-")
+        check("an unfinished minus sign keeps the previous latitude", page.evaluate("view.circles.game[0].lat") == 50.1109)
+        lat.press_sequentially("33.85")
+        check("live negative latitude keeps text and focus", page.evaluate("""view.circles.game[0].lat === -33.85 &&
+              view.markers[0].p.lat === -33.85 && document.activeElement.value === '-33.85'"""))
+        lon.fill("-122,42")
+        check("live longitude accepts pasted decimal comma", page.evaluate("Math.abs(view.markers[0].p.lng + 122.42) < 1e-6"))
+        lon.fill("999")
+        check("out-of-range longitude ignored", page.evaluate("view.circles.game[0].lon") == -122.42)
+        km.click()
+        check("clicking km directly after typing works and restores accepted values",
+              rad.input_value() == "161" and lat.input_value() == "-33.8500" and lon.input_value() == "-122.4200")
+        rad.fill("500")
+        check("live radius in km", page.evaluate("view.circles.game[0].r === 500 && document.activeElement.value === '500'"))
+        mi.click()
+        drag = page.evaluate("""() => { const m = view.markers[1], c = view.circles.game[0];
+            m.p = { lng: c.lon + 5, lat: c.lat }; m.fire('drag');
+            return [document.querySelector('.lf-rad').value, String(Math.round(c.r/1.609344))]; }""")
+        check("dragged edge displays miles", drag[0] == drag[1], drag)
+
         # back to the state step 5b expects: fresh page, popup of the JP server open
         boot(page, cfg, files, services)
         page.wait_for_function("document.querySelector('.lf-tabs') && document.querySelector('.lf-tabs').innerText.includes('Blocked')")
@@ -1708,7 +1887,7 @@ def main():
         check("Copy gives feedback", "Copied 3 server(s)" in sm.locator(".lf-servers-state").inner_text() or "Could not copy" in sm.locator(".lf-servers-state").inner_text(),
               sm.locator(".lf-servers-state").inner_text())
         upf = os.path.join(tempfile.mkdtemp(), "friends-servers.txt")
-        open(upf, "w").write(sfile)
+        pathlib.Path(upf).write_bytes(sfile.encode("utf-8"))
         page.evaluate("window.__execResult = { code: 0, stdout: 'imported 2 new server location(s) of 3 in the file.\\n3 imported location(s) kept' }")
         sm.locator(".lf-servers-input").set_input_files(upf)
         page.wait_for_function("document.querySelector('.lf-servers-state').innerText.includes('imported 2 new')")
@@ -1976,6 +2155,13 @@ def main():
         page.locator("#modal .lf-reports-send").click()
         page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Sent - thank you')")
         check("Send one now sends one (also while they are off)", "reports now" in page.evaluate("window.__repCalls"))
+        page.evaluate("window.__lostReceipt = true")
+        page.locator("#modal .lf-reports-send").click()
+        page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Delivery unconfirmed')")
+        check("a lost receipt does not claim success or promise a retry",
+              "will not be resent automatically" in rb.inner_text() and "Last sent" not in rb.inner_text()
+              and "Sent - thank you" not in rb.inner_text() and "tried again later" not in rb.inner_text())
+        page.evaluate("window.__lostReceipt = false")
         page.locator("#modal .lf-reports-auto").check()
         page.wait_for_function("document.querySelector('#modal .lf-reports-state').innerText.includes('Switched on')")
         check("ticking switches them on again", "reports auto on" in page.evaluate("window.__repCalls")
@@ -2209,6 +2395,11 @@ def main():
             page.set_viewport_size({"width": vw, "height": 900})
             page.wait_for_timeout(200)
             rf = region_fit()
+            check("coordinate labels appear only on phones at %d px" % vw,
+                  page.locator(".lf-coord > span:visible").count() == (4 if vw <= 700 else 0))
+            if vw == 390:
+                check("phones have larger touch targets for circle editing",
+                      page.locator(".lf-crow input").evaluate_all("inputs => inputs.every(i => i.getBoundingClientRect().height >= 40)"))
             check("Region rows at %d px: each latitude, longitude and radius shown whole (no spin arrows over them)" % vw,
                   len(rf) == 6 and all(x["need"] <= x["box"] and not x["arrows"] and x["inside"] for x in rf)
                   and [x["v"] for x in rf] == ["41.8781", "-87.6298", "1250", "-33.8688", "-122.4194", "20000"], rf)

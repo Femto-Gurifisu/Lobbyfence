@@ -4,7 +4,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=lobbyfence
-PKG_VERSION:=1.5.0
+PKG_VERSION:=1.5.1
 PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-3.0-or-later
@@ -41,6 +41,8 @@ define Package/lobbyfence/install
 	$(INSTALL_BIN) ./files/etc/init.d/lobbyfence $(1)/etc/init.d/lobbyfence
 	$(INSTALL_BIN) ./files/usr/sbin/lobbyfence $(1)/usr/sbin/lobbyfence
 	$(INSTALL_DATA) ./files/usr/share/lobbyfence/lobbyfence.awk $(1)/usr/share/lobbyfence/lobbyfence.awk
+	$(INSTALL_DATA) ./files/usr/share/lobbyfence/update.sh $(1)/usr/share/lobbyfence/update.sh
+	$(INSTALL_DATA) ./files/usr/share/lobbyfence/release.awk $(1)/usr/share/lobbyfence/release.awk
 	$(INSTALL_DATA) ./files/usr/share/lobbyfence/fw-nft.sh $(1)/usr/share/lobbyfence/fw-nft.sh
 	$(INSTALL_DATA) ./files/usr/share/lobbyfence/servers.txt $(1)/usr/share/lobbyfence/servers.txt
 	$(INSTALL_DATA) ./files/usr/share/lobbyfence/server-networks.txt $(1)/usr/share/lobbyfence/server-networks.txt

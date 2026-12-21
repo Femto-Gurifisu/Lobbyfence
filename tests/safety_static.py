@@ -22,6 +22,7 @@ from pathlib import Path
 REPO = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().parent.parent)
 
 SCRIPTS = [
+    "files/usr/share/lobbyfence/update.sh",
     "install.sh", "files/etc/init.d/lobbyfence", "files/usr/sbin/lobbyfence",
     "files/usr/share/lobbyfence/fw-nft.sh", "files/usr/share/lobbyfence/fw-ipt.sh",
     "files/usr/share/lobbyfence/fw-ddwrt.sh", "files/usr/share/lobbyfence/fw-merlin.sh",
@@ -44,7 +45,7 @@ NVRAM_KEYS = {"mypage_scripts", "jffs2_scripts", "script_init"}
 
 # rm -rf: the variables that hold LobbyFence's own folders (each checked
 # below to have a fixed, non-empty value) and literal paths it may remove
-RM_VARS = {"LF_RUN", "LF_STATE", "RUN", "DEST", "OLD", "STAGE", "WWWEXT", "G_DATA", "HOOKS", "WEB",
+RM_VARS = {"job", "LF_RUN", "LF_STATE", "RUN", "DEST", "OLD", "STAGE", "WWWEXT", "G_DATA", "HOOKS", "WEB",
            "W", "WORK", "SP", "in", "d", "k", "key", "dir", "tmp", "f"}
 RM_VAR_PREFIX_ONLY = {"d", "k", "key", "dir", "tmp", "f", "in"}   # only as "$x/..." or a file inside a LobbyFence folder
 RM_LITERAL = re.compile(r"^/(tmp|var/run|jffs|etc/lobbyfence|etc/config/lobbyfence|"
@@ -135,6 +136,7 @@ for rel in SCRIPTS:
 
 # the folder variables rm -rf may use always have a fixed, non-empty value
 FIXED = {
+    "files/usr/share/lobbyfence/update.sh": [r'^state="\$run-update"$', r'^job="\$state/job"$'],
     "files/usr/sbin/lobbyfence": [r'^LF_RUN="\$\{LF_RUN:-/tmp/lobbyfence\}"', r'^LF_STATE="\$LF_RUN/state"'],
     "freshtomato/install.sh": [r'^JFFS="\$\{LF_JFFS:-/jffs\}"', r'^DEST="\$JFFS/lobbyfence"', r'^RUN=/tmp/lobbyfence'],
     "ddwrt/install.sh": [r'^JFFS="\$\{LF_JFFS:-/jffs\}"', r'^DEST="\$JFFS/lobbyfence"', r'^RUN=/tmp/lobbyfence'],

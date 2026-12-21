@@ -63,6 +63,15 @@
 				"/usr/sbin/lobbyfence share-servers auto off": [
 					"exec"
 				],
+				"/usr/sbin/lobbyfence update check": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence update status": [
+					"exec"
+				],
+				"/usr/sbin/lobbyfence update install ????????????????????????????????": [
+					"exec"
+				],
 				"/usr/sbin/lobbyfence reports status": [
 					"exec"
 				],

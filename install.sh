@@ -21,6 +21,8 @@ set -e
 FILES="
 files/etc/init.d/lobbyfence:/etc/init.d/lobbyfence:755
 files/usr/sbin/lobbyfence:/usr/sbin/lobbyfence:755
+files/usr/share/lobbyfence/update.sh:/usr/share/lobbyfence/update.sh:644
+files/usr/share/lobbyfence/release.awk:/usr/share/lobbyfence/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:/usr/share/lobbyfence/lobbyfence.awk:644
 files/usr/share/lobbyfence/fw-nft.sh:/usr/share/lobbyfence/fw-nft.sh:644
 files/usr/share/lobbyfence/servers.txt:/usr/share/lobbyfence/servers.txt:644
@@ -205,5 +207,5 @@ rm -f /www/luci-static/resources/view/lobbyfence/status.js
 /etc/init.d/lobbyfence restart >/dev/null 2>&1 || say "warning: the service did not start - see: logread -e lobbyfence"
 refresh_luci
 
-say "installed. Open LuCI -> Services -> LobbyFence and create your first zone."
+say "installed $(sh /usr/sbin/lobbyfence version). Open LuCI -> Services -> LobbyFence and create your first zone."
 say "Command line: lobbyfence help"

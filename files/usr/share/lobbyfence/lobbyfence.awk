@@ -5,6 +5,7 @@
 #   addrs     tokens -> "4 <addr>" / "6 <addr>" / "mac <mac>" / "bad <token>"
 #             (CIDR allowed; MACs normalised to lower case with colons)
 #   neigh     "mac ip" lines -> addresses of the MACs in -v macs
+#   neigh_rows  LAN records -> usable "mac ip" rows for one learning pass
 #   public    tokens -> public unicast host addresses only
 #   harvest   `nft list set` output -> public addresses found in it
 #   merge     <zone list> <harvested>   -> updated zone list   (-v now, expire, zmax, statf)
@@ -348,17 +349,80 @@ BEGIN {
 }
 
 # ---------------------------------------------------------------- addrs
+# Older nft can reject even an auto-merge set when a batch contains both
+# a subnet and a host inside it. Two CIDRs overlap only when one is a
+# prefix of the other. Keep the keys as strings, including for IPv6.
+function nft_prefix(ip,   p, bits, width, g, tail, dot, i, j, n, m, v, step, key, net) {
+	n = split(ip, p, "/")
+	ip = p[1]
+	bits = n == 2 ? dec(p[2]) : (nft_family == 4 ? 32 : 128)
+	if (nft_family == 4) {
+		width = 8
+		n = split(ip, g, ".")
+	} else {
+		width = 16
+		if (match(ip, /[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/)) {
+			split(substr(ip, RSTART), dot, ".")
+			ip = substr(ip, 1, RSTART - 1) sprintf("%x:%x", dot[1]*256 + dot[2], dot[3]*256 + dot[4])
+		}
+		i = index(ip, "::")
+		if (i) {
+			n = split(substr(ip, 1, i - 1), g, ":")
+			m = split(substr(ip, i + 2), tail, ":")
+			while (n < 8 - m) g[++n] = "0"
+			for (j = 1; j <= m; j++) g[++n] = tail[j]
+		} else n = split(ip, g, ":")
+	}
+	key = "p"
+	for (i = 1; i <= n; i++) {
+		v = width == 8 ? g[i] + 0 : hex2num(g[i])
+		# Zero the host part even for a typed address such as .17/24.
+		step = i * width - bits
+		if (step >= width) v = 0
+		else if (step > 0) { step = 2 ^ step; v = int(v / step) * step }
+		if (i > 1) net = (width == 8 ? net "." : net ":")
+		if (width == 8) net = net v
+		else net = net sprintf("%x", v)
+		for (j = (width == 8 ? 128 : 32768); j >= 1 && length(key) <= bits; j /= 2)
+			key = key int(v / j) % 2
+	}
+	if (width == 16) net = v6_norm(net)
+	if (bits < n * width) { net = net "/" bits; nft_lengths[bits] = 1 }
+	nft_entries[key] = net
+}
+function nft_emit(   key, b, covered) {
+	for (key in nft_entries) {
+		covered = 0
+		for (b in nft_lengths)
+			if (b + 1 < length(key) && (substr(key, 1, b + 1) in nft_entries)) { covered = 1; break }
+		if (!covered) print nft_family, nft_entries[key]
+	}
+}
 op == "addrs" {
 	for (i = 1; i <= NF; i++) {
 		if (is_mac($i)) { print "mac", norm_mac($i); continue }
 		x = norm_addr($i)
 		f = fam(x)
+		if (nft_family && f == nft_family) { nft_prefix(x); continue }
 		print (f == "" ? "bad" : f), (f == "" ? $i : x)
 	}
 	next
 }
 
 # ---------------------------------------------------------------- neigh
+op == "neigh_rows" {
+	if ($1 == "error") {
+		if (!nr_live || $2 >= 128) exit $2
+		next
+	}
+	if (!is_mac($2) || index($3, "/") || !fam($3) || tolower(substr($3, 1, 4)) == "fe80") next
+	m = norm_mac($2)
+	if (m == "00:00:00:00:00:00" || m == "ff:ff:ff:ff:ff:ff" || $3 == "0.0.0.0" || $3 == "::") next
+	print m, $3
+	nr_live++
+	next
+}
+
 op == "neigh" {
 	if (!nmac) {
 		nmac = split(tolower(macs), mm, /[ ,]+/)
@@ -459,6 +523,13 @@ function hide_secrets(s,   low, o, p, q, v) {
 	return o s
 }
 
+# A LuCI login message can contain a custom username, including a failed
+# attempt with a name that is not a local account.
+function hide_login(s) {
+	if (s ~ /luci: .*login /) sub(/ for .* from /, " for <user> from ", s)
+	return s
+}
+
 # -------------------------------------------------------------- maskmac
 # the debug report: MAC addresses partly hidden - "70:9e:29:**:**:01" keeps
 # the maker part, and the number says which lines are the same device
@@ -473,7 +544,7 @@ op == "maskmac" {
 		if (!(k in alias)) alias[k] = sprintf("%02d", ++nalias)
 		out = out pre substr(k, 1, 8) ":**:**:" alias[k]
 	}
-	out = hide_secrets(out s)
+	out = hide_login(hide_secrets(out s))
 	# (a size limit: the page gets at most so much of a command's output)
 	if (max > 0 && (bytes += length(out) + 1) > max - 200) {
 		if (!cut++) print "... (the report was cut here: longer than " max " bytes)"
@@ -597,7 +668,7 @@ op == "scrub" {
 	gsub(/-?[0-9]+\.[0-9][0-9][0-9]+ *, *-?[0-9]+\.[0-9][0-9][0-9]+/, "<coords>", s)
 	gsub(/-?[0-9]+\.[0-9][0-9][0-9][0-9]+ +-?[0-9]+\.[0-9][0-9][0-9][0-9]+/, "<coords>", s)
 	gsub(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9.-]+/, "<email>", s)
-	s = hide_secrets(s)
+	s = hide_login(hide_secrets(s))
 	if (kind == "T ") {
 		# "Dec  6 03:32:01 <host> daemon.notice ...": BusyBox's syslog names the router
 		if (match(s, /^[A-Z][a-z][a-z] +[0-9]+ [0-9][0-9]:[0-9][0-9]:[0-9][0-9] [^ ]+ [a-z]+\.[a-z]+ /)) {
@@ -1197,6 +1268,7 @@ op == "share_enc" {
 }
 
 END {
+	if (op == "addrs" && nft_family) nft_emit()
 	if (op == "classify" && countf != "")
 		printf "%d %d %d %d %d\n", ccount["all"], ccount["in"], ccount["out"], ccount["pending"], ccount["unloc"] > countf
 	if (op == "merge") {

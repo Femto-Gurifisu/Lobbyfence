@@ -46,7 +46,7 @@ config zone 'fn'
 	option mode 'enforce'
 	list device '192.168.1.30'
 """
-STATUS = {"version": "1.5.0", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
+STATUS = {"version": "1.5.1", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
           "geo": {"last_ok": 1, "pending": 0, "error": ""},
           "zones": [{"id": "z1", "label": "Z1", "enabled": True, "mode": "enforce", "strict": False, "region": True, "servers": 1,
                      "inside": 1, "outside": 0, "pending": 0, "unlocatable": 0, "packets": 10, "blocked": 0, "devices": ["192.168.1.23"], "macs": 0}]}
@@ -129,7 +129,7 @@ def main():
                           body="", headers={"Access-Control-Allow-Origin": "*"}))
                 ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                           body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.0"}',
+                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.1"}',
                           headers={"Access-Control-Allow-Origin": "*"}))
 
                 url = "http://router.test" + path

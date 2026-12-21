@@ -112,15 +112,23 @@ loop_is() {
 }
 
 daemon_stop() {
-	local p n i=0
+	local p n i=0 owner since request
 	# (waits for the loop it told to stop, not for whatever the pid file names
 	# by then; a loop that was started meanwhile is stopped as well)
 	while p="$(daemon_pid)" && [ -n "$p" ] && [ "$i" -lt 3 ]; do
+		# Record intent separately from a confirmed timeout escalation.
+		request=""
+		if read -r owner since 2>/dev/null < "$LF_RUN/daemon.alive" && [ "$owner" = "$p" ]; then
+			request="$p $since ${1:-stop}"
+			echo "$request" > "$LF_RUN/daemon.request"
+		fi
 		kill "$p" 2>/dev/null
 		# it saves the learned servers on the way out
 		n=0
 		while loop_is "$p" && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
-		loop_is "$p" && kill -9 "$p" 2>/dev/null
+		if loop_is "$p" && kill -9 "$p" 2>/dev/null && [ -n "$request" ]; then
+			echo "$request KILL" > "$LF_RUN/daemon.request"
+		fi
 		i=$((i + 1))
 	done
 	rm -f "$LF_RUN/daemon.pid"
@@ -382,6 +390,15 @@ web_run() { # id file
 			case "$1 $2" in 'status '|'auto on'|'auto off') [ $# -le 2 ] || { answer_err "$id" "bad argument"; return; };;
 			*) answer_err "$id" "not allowed"; return;; esac
 			"$MAIN" share-servers "$@" > "$out" 2> "$err" < /dev/null 8>&-; rc=$?;;
+		update)
+			case "$#:$1" in
+				1:check|1:status) ;;
+				2:install)
+					[ "${#2}" = 32 ] || { answer_err "$id" "not allowed"; return; }
+					case "$2" in *[!0-9a-f]*) { answer_err "$id" "not allowed"; return; };; esac;;
+				*) { answer_err "$id" "not allowed"; return; };;
+			esac
+			"$MAIN" update "$@" > "$out" 2> "$err" < /dev/null 8>&-; rc=$?;;
 		reports)
 			# the Debug window: the automatic reports - whether they go, what they hold, one now
 			case "$#:$1 $2" in '1:status '|'1:preview '|'1:now '|'2:auto on'|'2:auto off') ;;
@@ -493,19 +510,19 @@ do_start() {
 
 do_stop() {
 	cron_off
-	daemon_stop
+	daemon_stop "$1"
 	"$MAIN" teardown
 }
 
 case "$1" in
 	start) svc_lock; do_start; svc_unlock;;
 	stop) svc_lock 5; do_stop; svc_unlock;;
-	restart) svc_lock; do_stop; do_start; svc_unlock;;
+	restart) svc_lock; do_stop restart; do_start; svc_unlock;;
 	reload)
 		svc_lock
 		# the result of applying is the answer (the web page shows a failure)
 		"$MAIN" apply; rc=$?
-		daemon_stop
+		daemon_stop reload
 		enabled && daemon_start
 		cron_on
 		svc_unlock

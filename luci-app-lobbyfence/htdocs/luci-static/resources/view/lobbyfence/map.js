@@ -616,9 +616,16 @@ var LABEL_FADE = 300;                                    /* ms: map labels fadin
 
 var WORLD_BOUNDS = [ [ -180, -78 ], [ 180, 84 ] ];      /* the whole world - Greenland's north and Antarctica too */
 
-/* Antarctica has no country label in OpenStreetMap, so the basemap shows none */
+/* These administrative areas have no state point in the place tiles. Hawaii
+ * and Puerto Rico have island names from zoom 8. Stop the extra labels there.
+ * Label points from US Census TIGERweb (2020) and Geoscience Australia. */
 var EXTRA_LABELS = { type: 'FeatureCollection', features: [
-	{ type: 'Feature', properties: { name: 'Antarctica' }, geometry: { type: 'Point', coordinates: [ 100, -73 ] } }
+	{ type: 'Feature', properties: { name: 'Antarctica' }, geometry: { type: 'Point', coordinates: [ 100, -73 ] } },
+	{ type: 'Feature', properties: { name: 'Hawaii', abbr: 'HI' }, geometry: { type: 'Point', coordinates: [ -155.495, 19.828 ] } },
+	{ type: 'Feature', properties: { name: 'Puerto Rico', abbr: 'PR' }, geometry: { type: 'Point', coordinates: [ -66.411, 18.218 ] } },
+	{ type: 'Feature', properties: { name: 'District of Columbia', abbr: 'DC' }, geometry: { type: 'Point', coordinates: [ -77.017, 38.904 ] } },
+	{ type: 'Feature', properties: { name: 'Northern Territory', abbr: 'NT' }, geometry: { type: 'Point', coordinates: [ 133.358, -19.383 ] } },
+	{ type: 'Feature', properties: { name: 'Australian Capital Territory', abbr: 'ACT' }, geometry: { type: 'Point', coordinates: [ 149.001, -35.49 ] } }
 ] };
 
 /* The map's names in the page's language. The basemap (OpenMapTiles) has
@@ -730,20 +737,45 @@ function inkOn(hex) {
 	return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.179 ? '#05070a' : '#ffffff';   /* (whichever stands out more) */
 }
 
-/* add our own continent label, styled like the theme's country labels */
+/* Use the provider's place points and fonts. At world scale, leave country
+ * names priority over continents and avoid repeating multi-line names. */
 function addExtraLabels(s) {
-	var like = null, data = JSON.parse(JSON.stringify(EXTRA_LABELS)), aq = regionNames(mapLocale());
+	var like = null, data = JSON.parse(JSON.stringify(EXTRA_LABELS)), regions = regionNames(mapLocale());
+	var hasContinents = false;
 	(s.layers || []).forEach(function(l) {
-		if (!like && l.type === 'symbol' && /country/.test(String(l.id).toLowerCase()) && l.layout && l.layout['text-font'])
-			like = l;
+		if (l.type !== 'symbol' || !l.layout) return;
+		if (/continent/i.test(l.id)) hasContinents = true;
+		if (/country/i.test(l.id) && l.layout['text-font']) {
+			if (!like) like = l;
+			var field = l.layout['text-field'];
+			if (!mapLang() && l['source-layer'] === 'place' && Array.isArray(field) && field[0] === 'case' &&
+			    JSON.stringify(field).indexOf('["zoom"]') < 0)
+				l.layout['text-field'] = [ 'step', [ 'zoom' ], [ 'coalesce', [ 'get', 'name_en' ], field ], 3, field ];
+		}
 	});
 	if (!like || !s.glyphs)
 		return s;
-	if (aq && aq.AQ)
-		data.features[0].properties.name = aq.AQ;
+	if (regions) data.features.forEach(function(f) {
+		var code = f.properties.abbr || 'AQ';
+		if ((code === 'AQ' || code === 'PR') && regions[code]) f.properties.name = regions[code];
+	});
+	if (!hasContinents && like.source && like['source-layer'] === 'place') {
+		var names = [ 'North America', 'South America', 'Europe', 'Africa', 'Asia', 'Oceania' ];
+		var lang = mapLang(), keys = lang ? MAP_NAME_KEYS[lang] || [ 'name:' + lang ] : [];
+		var major = {
+			id: 'lf-label-continents', type: 'symbol', source: like.source, 'source-layer': 'place', maxzoom: 2.5,
+			filter: [ 'all', [ '==', [ 'get', 'class' ], 'continent' ], [ 'in', [ 'get', 'name_en' ], [ 'literal', names ] ] ],
+			layout: { 'text-field': [ 'coalesce' ].concat(keys.concat([ 'name_en', 'name' ]).map(function(k) { return [ 'get', k ]; })),
+			          'text-font': like.layout['text-font'], 'text-size': 12, 'text-letter-spacing': 0.12, 'text-transform': 'uppercase' },
+			paint: { 'text-color': (like.paint || {})['text-color'] || '#555', 'text-halo-color': (like.paint || {})['text-halo-color'] || '#fff',
+			         'text-halo-width': 1.2 }
+		};
+		s.layers.splice(s.layers.indexOf(like), 0, major);
+	}
 	s.sources['lf-labels'] = { type: 'geojson', data: data };
 	s.layers.push({
 		id: 'lf-label-continent', type: 'symbol', source: 'lf-labels', maxzoom: 6,
+		filter: [ '!', [ 'has', 'abbr' ] ],
 		layout: { 'text-field': [ 'get', 'name' ], 'text-font': like.layout['text-font'], 'text-size': 14,
 		          'text-letter-spacing': 0.15, 'text-transform': 'uppercase', 'text-allow-overlap': true },
 		paint: {
@@ -813,7 +845,7 @@ function stateAbbrExpr() {
    short forms on top (hidden until View → States is on; the short forms are
    names, so they also follow View → Place names) */
 function addStateLayers(s, theme, on, names) {
-	var src = null, like = null, firstSymbol = -1, m, ex;
+	var src = null, like = null, firstSymbol = -1, m, ex, state;
 	Object.keys(s.sources || {}).forEach(function(k) {
 		if (!src && s.sources[k].type === 'vector')
 			src = k;
@@ -821,6 +853,8 @@ function addStateLayers(s, theme, on, names) {
 	(s.layers || []).forEach(function(l, i) {
 		if (l.type === 'symbol' && firstSymbol < 0)
 			firstSymbol = i;
+		if (l.type === 'symbol' && l['source-layer'] === 'place' && /state/i.test(l.id) && l.layout && l.layout['text-field'])
+			state = l;
 		if (!like && l.type === 'symbol' && /country/.test(String(l.id).toLowerCase()) && l.layout && l.layout['text-font'])
 			like = l;
 	});
@@ -843,6 +877,30 @@ function addStateLayers(s, theme, on, names) {
 	if (!like || !s.glyphs)
 		return s;
 	ex = stateAbbrExpr();
+	/* OpenFreeMap's state layer omits features classed as provinces until
+	 * label_other takes over at zoom 8. When abbreviations are on, keep the
+	 * original, localized names for every point without a short form. */
+	if (state) {
+		if (JSON.stringify(state.filter) === '["==",["get","class"],"state"]' && state.maxzoom === 8)
+			state.filter = [ 'in', [ 'get', 'class' ], [ 'literal', [ 'state', 'province' ] ] ];
+		var full = JSON.parse(JSON.stringify(state));
+		full.id = 'lf-state-full';
+		full.layout.visibility = on && names !== false ? 'visible' : 'none';
+		full.filter = [ 'all', state.filter || true, [ '!', ex.filter ] ];
+		state.layout.visibility = !on && names !== false ? 'visible' : 'none';
+		s.layers.splice(s.layers.indexOf(state), 0, full);
+	}
+	if (s.sources['lf-labels']) {
+		s.layers.splice(firstSymbol + 1, 0, {
+			id: 'lf-state-extra', type: 'symbol', source: 'lf-labels', minzoom: 3, maxzoom: 8,
+			filter: [ 'has', 'abbr' ],
+			layout: { 'visibility': names !== false ? 'visible' : 'none', 'text-field': [ 'get', on ? 'abbr' : 'name' ],
+			          'text-font': like.layout['text-font'], 'text-size': 12, 'text-padding': 1,
+			          'text-variable-anchor': [ 'center', 'top', 'bottom', 'left', 'right', 'bottom-left', 'bottom-right' ],
+			          'text-radial-offset': 1.9 },
+			paint: { 'text-color': m.label, 'text-halo-color': m.halo, 'text-halo-width': 1.4 }
+		});
+	}
 	s.layers.push({
 		id: 'lf-state-labels', type: 'symbol', source: src, 'source-layer': 'place', minzoom: 2,
 		filter: ex.filter,
@@ -855,6 +913,7 @@ function addStateLayers(s, theme, on, names) {
 }
 
 var DEFAULT_RADIUS_KM = 500;
+var KM_PER_MILE = 1.609344;
 var EARTH_KM = 6371.0088;
 var BIG_CIRCLE_KM = 3000;   /* a circle this wide looks squeezed on the globe: the panel says why */
 var MAX_ROWS = 300;
@@ -1086,6 +1145,69 @@ function fixGlobeTiles(map) {
 	return true;
 }
 
+/* MapLibre reduces camera zoom by log2(cos(latitude)) when turning towards
+ * a pole. The globe stays the same size, but the overview can drop from
+ * eight photos across the world to one. Select tiles for the displayed
+ * globe size. Cap the correction at 16 photos (or 8 vector tiles) across
+ * and leave closer, variable-detail views to the renderer. */
+function globeOverview(map, source, ids, zoom) {
+	var photo = source.type === 'raster', limit = photo ? 4 : 3;
+	if (!Array.isArray(ids) || !ids.length || !(zoom <= limit) ||
+	    typeof map.getProjection !== 'function' || typeof map.coveringTiles !== 'function' ||
+	    (map.getProjection() || {}).type !== 'globe')
+		return false;
+	var lat = Math.min(85.051129, Math.abs(map.getCenter().lat)), z = map.getZoom();
+	/* Avoid switching levels on floating-point noise at a zoom boundary. */
+	var level = z - Math.log2(Math.cos(lat * Math.PI / 180)) + 1e-6;
+	var target = Math.min(limit, source.maxzoom, photo ? Math.round(level + 1) : Math.floor(level));
+	if (target > zoom) {
+		/* Ask the renderer for visible tiles at this level, keeping its horizon
+		 * and wrap checks. Its raster fade pass uses the same array afterwards. */
+		var tiles = map.coveringTiles({ tileSize: 512 * Math.pow(2, z - target), roundZoom: true, maxzoom: target });
+		if (typeof source.hasTile === 'function')
+			tiles = tiles.filter(function(tile) { return source.hasTile(tile); });
+		if (tiles.length) {
+			ids.length = 0;
+			for (var i = 0; i < tiles.length; i++) ids.push(tiles[i]);
+		}
+	}
+	return true;
+}
+
+/* MapLibre 6.15.0 searches for parent tiles in the current view, even when
+ * a pan has just moved one to its cache. Reuse cached parents during that
+ * synchronous search. A quick turn can bring a whole unseen hemisphere into
+ * view. Only on the globe, allow a world tile to cover gaps as detail loads. */
+function useCachedMapTiles(map) {
+	var managers = map.style && map.style.tileManagers;
+	Object.keys(managers || {}).forEach(function(id) {
+		var tm = managers[id], get = tm.getTile, retain = tm._updateRetainedTiles, source = tm._source;
+		var raster = source && source.type === 'raster' && (id === 'satellite' || id === 'osm');
+		if (!source || (source.type !== 'vector' && !raster) || tm.lfCachedParents ||
+		    typeof get !== 'function' || typeof retain !== 'function' ||
+		    typeof tm._addTile !== 'function' || !tm._outOfViewCache ||
+		    typeof tm._outOfViewCache.has !== 'function')
+			return;
+
+		tm._updateRetainedTiles = function(ids, zoom) {
+			var globe = globeOverview(map, source, ids, zoom);
+			if (raster && !globe) return retain.apply(this, arguments);
+			var previous = this.getTile;
+			this.getTile = function(tileId) {
+				var tile = get.call(this, tileId);
+				if (tile) return tile;
+				if (this._outOfViewCache.has(tileId) ||
+				    (globe && tileId.overscaledZ === 0 && source.minzoom === 0 &&
+				     (typeof source.hasTile !== 'function' || source.hasTile(tileId))))
+					return this._addTile(tileId);
+			};
+			try { return retain.apply(this, arguments); }
+			finally { this.getTile = previous; }
+		};
+		tm.lfCachedParents = true;
+	});
+}
+
 function loadBaseStyle() {
 	if (!baseStylePromise)
 		baseStylePromise = fetch(MAP_STYLE).then(function(res) {
@@ -1291,7 +1413,8 @@ function satelliteStyle(base) {
 	(base.layers || []).forEach(function(l) {
 		var id = String(l.id).toLowerCase(), c;
 		var isBorder = l.type === 'line' && /boundary|admin|border/.test(id);
-		var isLabel = l.type === 'symbol' && /place|country|state|city|town|capital|continent|water_name|marine|ocean/.test(id) && !/road|highway|street|poi|transport/.test(id);
+		var isLabel = l.type === 'symbol' && (l['source-layer'] === 'place' || l['source-layer'] === 'waterway' ||
+			(/place|country|state|city|town|capital|continent|water_name|marine|ocean/.test(id) && !/road|highway|street|poi|transport/.test(id)));
 		if (!isBorder && !isLabel)
 			return;
 		c = JSON.parse(JSON.stringify(l));
@@ -1402,6 +1525,8 @@ var STYLE_CSS = [
 	'.lf-status-text{flex:1;min-width:0}',
 	'.lf-muted{color:var(--lf-muted)}',
 	'.lf-sm{font-size:12px}',
+	'.lf-app .lf-units .lf-btn{min-width:38px;padding:4px 9px;font-size:12px;line-height:1.3}',
+	'.lf-app .lf-units .lf-btn:focus-visible{outline:2px solid currentColor;outline-offset:-3px}',
 	'.lf-circles{max-height:132px;overflow:auto}',
 	'.lf-crow{display:flex;align-items:center;gap:4px;margin:4px 0}',
 	/* (each box as wide as its longest value - "-122.4194" - no spin arrows eating into it;
@@ -1589,6 +1714,8 @@ var STYLE_CSS = [
 	'.lf-sechead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;margin:0 0 6px}',
 	'.lf-sechead h4{margin:0!important}',
 	'.lf-version{font-size:11.5px;color:var(--lf-muted)}',
+	'.lf-version .lf-build{color:var(--lf-accent);font-weight:700;white-space:nowrap}',
+	'.lf-app .lf-sechead .lf-update-check{font-size:12px;padding:3px 8px;line-height:1.5;white-space:normal}',
 	'.lf-version a{color:inherit;text-decoration:underline}',
 	'.lf-version .lf-newer{color:var(--lf-accent);font-weight:600}',
 	'.lf-laghead{display:flex;align-items:center;gap:6px;margin-bottom:4px}',
@@ -1659,6 +1786,60 @@ var STYLE_CSS = [
 	'.lf-prompt{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:6;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 24px);background:var(--lf-panel);color:var(--lf-text);border:1px solid var(--lf-border);border-radius:8px;padding:8px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px}',
 	'.lf-crow.lf-sel{background:var(--lf-hover);box-shadow:inset 3px 0 0 #3b82f6;border-radius:4px}',
 	'.lf-crow{cursor:pointer;padding:1px 2px}',
+	'.lf-coord{display:contents}.lf-coord>span,.lf-radius-label{display:none}',
+	/* Keep the desktop controls compact. On phones allow touch targets and
+	 * long translations to wrap, including when a narrow panel is stacked. */
+	'@media (max-width:700px){' +
+		'.lf-app{padding:8px;font-size:15px;line-height:1.5}' +
+		'.lf-app .lf-panel{scrollbar-gutter:auto}' +
+		'.lf-app .lf-panel .lf-muted,.lf-app .lf-panel .lf-version,.lf-app .lf-panel h4,.lf-app .lf-notice{color:color-mix(in srgb,var(--lf-muted) 68%,var(--lf-text))}' +
+		'.lf-app .lf-panel .lf-sm,.lf-app .lf-switch,.lf-app .lf-lagrow,.lf-app .lf-laghelp,.lf-app .lf-version{font-size:13.5px;line-height:1.45}' +
+		'.lf-app .lf-sec{padding:13px 12px}.lf-app .lf-sec h4{font-size:12px}' +
+		'.lf-app .lf-status{margin:7px 0;gap:8px}.lf-app .lf-line{gap:8px}' +
+		'.lf-app .lf-sechead{align-items:center;gap:8px;margin-bottom:9px}' +
+		'.lf-app .lf-panel-version{min-width:0;overflow-wrap:anywhere}' +
+		'.lf-app .lf-panel .lf-btn,.lf-app .lf-panel .lf-update-check{min-height:38px;font-size:14px;padding:7px 10px;overflow-wrap:anywhere}' +
+		'.lf-app .lf-panel .lf-input{font-size:16px;min-height:40px}' +
+		'.lf-app .lf-panel .lf-laghead .lf-btn{min-width:36px;min-height:36px;padding:4px}' +
+		'.lf-app .lf-panel .lf-seg{max-width:100%}.lf-app .lf-panel .lf-seg .lf-btn{flex:1 1 auto;padding:7px 9px}' +
+		'.lf-app .lf-panel .lf-units .lf-btn{min-width:48px}' +
+		'.lf-app .lf-zonegame{display:grid;grid-template-columns:auto minmax(0,1fr) auto;row-gap:6px}' +
+		'.lf-app .lf-zonegame>span:nth-child(2){grid-column:2/-1;overflow-wrap:anywhere}' +
+		'.lf-app .lf-zonegame .lf-portsseen{grid-column:1/3}.lf-app .lf-zonegame .lf-changegame{min-width:108px}' +
+		'.lf-app .lf-mode .lf-seg{flex:1 1 215px}.lf-app .lf-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}' +
+		'.lf-app .lf-burst>span{max-width:100%;flex-wrap:wrap;white-space:normal!important}' +
+		'.lf-app .lf-burst>span:last-child{font-size:13px!important;line-height:1.5!important}' +
+		'.lf-app .lf-burst input.lf-input{font-size:16px!important;min-width:64px}' +
+		'.lf-app .lf-tab{flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;gap:3px 5px;padding:10px 3px;min-height:46px;font-size:14px}' +
+		'.lf-app .lf-search{padding:12px;gap:8px}.lf-app .lf-search-opts{flex:1 1 100%;gap:6px}' +
+		'.lf-app .lf-search .lf-select{flex:1 1 auto;max-width:100%;font-size:14px;min-height:40px;padding:5px}' +
+		'.lf-app .lf-search .lf-btn{flex:1 0 auto}.lf-app .lf-row{padding:12px;gap:9px;align-items:flex-start}' +
+		'.lf-app .lf-ip{font-size:14px}.lf-app .lf-row-main>.lf-muted{margin-top:4px}' +
+		'.lf-app .lf-pop-ip{row-gap:5px}' +
+		'.lf-app .lf-circles{max-height:275px}.lf-app .lf-crow{gap:7px;flex-wrap:wrap;padding:6px 3px;margin:6px 0}' +
+		'.lf-app .lf-crow+.lf-crow{border-top:1px solid var(--lf-border)}' +
+		'.lf-app .lf-coord{display:block;min-width:0;flex:1 1 45%;order:-1;margin:0;color:var(--lf-muted);font-size:13px;overflow-wrap:anywhere}' +
+		'.lf-app .lf-coord>span{display:block;margin-bottom:4px}.lf-app .lf-coord .lf-input{display:block;width:100%;padding:6px}' +
+		'.lf-app .lf-crow .lf-num{padding:6px 3px;min-width:32px}.lf-app .lf-crow .lf-btn{min-width:38px}' +
+		'.lf-app .lf-crow .lf-rad{width:7ch;min-width:70px;text-align:center}' +
+		'.lf-app .lf-radius-label{display:inline;color:var(--lf-muted);font-size:13px;flex:1;min-width:0;overflow-wrap:anywhere}' +
+		'.lf-app .lf-radius-unit{margin-right:auto}.lf-app .lf-poly .lf-sm{min-width:0;overflow-wrap:anywhere}' +
+		'.lf-app:not(.lf-full) .lf-bar{gap:7px}.lf-app:not(.lf-full) .lf-bar>.lf-spacer{display:none}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-btn,.lf-app:not(.lf-full) .lf-bar>.lf-menuwrap,.lf-app:not(.lf-full) .lf-bar>.lf-select{flex:1 1 auto;max-width:100%}' +
+		'.lf-app:not(.lf-full) .lf-bar .lf-btn,.lf-app:not(.lf-full) .lf-bar .lf-select{min-height:40px;padding:7px 10px;font-size:14px}' +
+		'.lf-app .lf-menuwrap>.lf-btn{width:100%}.lf-app .lf-mitem{min-height:40px}' +
+		/* A list of servers can be taller than the space above or below a
+		 * marker. Keep its actions reachable inside a single scrolling card. */
+		'.lf-app .lf-server-popup{top:auto;bottom:28px;left:8px;right:8px;margin:auto;transform:none!important;max-width:400px!important;max-height:calc(50% - 24px);flex-direction:column;align-items:stretch}' +
+		'.lf-app .lf-server-popup[class*="popup-anchor-bottom"]{top:8px;bottom:auto;left:46px}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-tip{display:none}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-content{border-radius:10px;display:flex;min-height:0;padding:0;font-size:14px;line-height:1.45}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-close-button{width:36px;height:36px;font-size:22px;line-height:1}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-content>div{width:100%;overflow-y:auto;overscroll-behavior:contain;padding:12px 36px 12px 12px}' +
+		'.lf-app .lf-server-popup .lf-pop-list{max-height:none;overflow:visible}' +
+		'.lf-app .lf-pop-row{grid-template-columns:auto minmax(0,1fr);padding:9px 0}.lf-app .lf-pop-rowbtns{grid-column:2;flex-wrap:wrap}' +
+		'.lf-app .lf-pop-rowbtns .lf-btn,.lf-app .lf-pop-actions .lf-btn{min-height:36px;font-size:13px;padding:6px 9px}' +
+	'}',
 	/* shape handles: the dot you see, inside a target big enough for a finger on touch screens */
 	/* a server appearing: its dot pulses three times, a second apart - a ring
 	   rippling out of it each time (pulseNew); the rings only grow and fade, on the
@@ -1922,11 +2103,21 @@ function numRead(s, whole) {
 	return parseFloat(t.replace(',', '.'));
 }
 /* o: { value, min, max, step, minD, maxD (decimals), cls, title, style, change(v) }:
-   change() gets a number from min to max; anything else puts the box back */
+   change() gets a number from min to max. For live map edits, live(v)
+   returns the accepted value. Keep the user's text and caret until commit. */
 function numBox(o) {
 	var shown = +o.value || 0, pending = false, input, a;
 	function show(v) { return numShow(v, o.minD, o.maxD); }
+	function edit(done) {
+		var v = numRead(input.value, !o.maxD);
+		pending = !done;
+		if (isFinite(v) && v >= o.min && v <= o.max && v !== shown)
+			shown = o.live(v);
+		if (done)
+			input.value = show(shown);
+	}
 	function commit() {
+		if (o.live) return edit(true);
 		var v = numRead(input.value, !o.maxD);
 		pending = false;
 		if (!isFinite(v) || v < o.min || v > o.max) {
@@ -1944,6 +2135,7 @@ function numBox(o) {
 		'keydown': function(ev) {
 			var v;
 			if (ev.key === 'Enter' && pending) {
+				if (o.live) { ev.preventDefault(); ev.stopPropagation(); }
 				commit();
 				return;
 			}
@@ -1954,8 +2146,13 @@ function numBox(o) {
 			v = Math.min(o.max, Math.max(o.min, (isFinite(v) ? v : shown) + (ev.key === 'ArrowUp' ? 1 : -1) * (o.step || 1)));
 			input.value = show(v);
 			pending = true;
+			if (o.live) edit(false);
 		}
 	};
+	if (o.live) {
+		a.input = function(ev) { if (!ev.isComposing) edit(false); };
+		a.compositionend = function() { edit(false); };
+	}
 	/* the phone's keypad for numbers - not where a number can be negative (it has no minus) */
 	if (o.min >= 0)
 		a.inputmode = o.maxD ? 'decimal' : 'numeric';
@@ -2739,6 +2936,9 @@ function sectionName(label, existing) {
    entries stay. (A zone made before this: the router adds them once - game_allow
    in its main script, which has its own copy of the list) */
 function setGameAllow(uciApi, zone, oldId, p) {
+	/* Editing the current game's ports must not restore an entry the player removed. */
+	if (p && p.id === oldId)
+		return;
 	var now = optList(uciApi.get('lobbyfence', zone, 'allow_ip')), add = (p && p.allow) || [];
 	var drop = ((presetById(oldId) || {}).allow || []).filter(function(a) { return add.indexOf(a) < 0; });
 	var next = now.filter(function(a) { return drop.indexOf(a) < 0; });
@@ -3117,6 +3317,12 @@ function store(key, value) {
 	return null;
 }
 
+/* The installed test number belongs to the label only. Update offers use
+ * the numeric release version, also on routers without a test number. */
+function testBuild(status) {
+	return status && /^[1-9]\d*$/.test(status.test_build) ? 'Test ' + status.test_build : '';
+}
+
 /* is version a newer than b? ("1.10.0" is newer than "1.9.2") */
 function newerVersion(a, b) {
 	var x = String(a).split('.'), y = String(b).split('.');
@@ -3418,6 +3624,7 @@ return view.extend({
 		this.apiResult = null;
 		this.full = false;
 		this.globe = !!store('globe');
+		this.distanceUnit = store('distanceUnit') === 'mi' ? 'mi' : 'km';
 		var vo = store('viewopts') || {};
 		this.endless = vo.endless === true;           /* the world repeats left and right (off by default) */
 		this.borders = vo.borders !== false;          /* country borders drawn */
@@ -3679,10 +3886,16 @@ return view.extend({
 	},
 
 	styleFor: function() {
-		var t = this.theme();
-		if (t.satellite)
-			return addStateLayers(addExtraLabels(localizeLabels(satelliteStyle(this.baseStyle))), t, this.states, this.labels);
-		return this.baseStyle ? addStateLayers(addExtraLabels(localizeLabels(themedStyle(this.baseStyle, t))), t, this.states, this.labels) : rasterStyle(t);
+		var t = this.theme(), style;
+		if (t.satellite || this.baseStyle) {
+			style = t.satellite ? satelliteStyle(this.baseStyle) : themedStyle(this.baseStyle, t);
+			style = addStateLayers(addExtraLabels(localizeLabels(style)), t, this.states, this.labels);
+		}
+		else style = rasterStyle(t);
+		/* Loading a flat style even briefly can clamp a polar view back to
+		 * the equator before style.load gets to restore the globe. */
+		if (this.globe) style.projection = { type: 'globe' };
+		return style;
 	},
 
 	applyTheme: function(name, initial) {
@@ -3958,6 +4171,8 @@ return view.extend({
 				zoom: 1.2,
 				minZoom: 0,
 				renderWorldCopies: this.endless,
+				/* Let coarser tiles finish while zooming in so they can cover slow detail. */
+				cancelPendingTileRequestsWhileZooming: false,
 				attributionControl: { compact: true },
 				fadeDuration: this.globe ? 0 : LABEL_FADE,
 				dragRotate: false,
@@ -3989,7 +4204,7 @@ return view.extend({
 			if (!triedFallback) {
 				triedFallback = true;
 				self.baseStyle = null;
-				self.map.setStyle(self.theme().satellite ? satelliteStyle(null) : rasterStyle(self.theme()), { diff: false });
+				self.map.setStyle(self.styleFor(), { diff: false });
 			}
 			else {
 				self.showMapError(new Error(_('map tiles unreachable')));
@@ -3998,6 +4213,7 @@ return view.extend({
 
 		this.map.on('style.load', function() {
 			var first = !self.styleReady;
+			useCachedMapTiles(self.map);
 			self.styleReady = true;
 			self.message.style.display = 'none';
 			self.addLayers();
@@ -4390,8 +4606,12 @@ return view.extend({
 		st.layers.forEach(function(l) {
 			if (l.id === 'lf-state-lines')
 				self.map.setLayoutProperty(l.id, 'visibility', self.states ? 'visible' : 'none');
-			else if (l.id === 'lf-state-labels')
+			else if (l.id === 'lf-state-labels' || l.id === 'lf-state-full')
 				self.map.setLayoutProperty(l.id, 'visibility', self.states && self.labels ? 'visible' : 'none');
+			else if (l.id === 'lf-state-extra') {
+				self.map.setLayoutProperty(l.id, 'visibility', self.labels ? 'visible' : 'none');
+				self.map.setLayoutProperty(l.id, 'text-field', [ 'get', self.states ? 'abbr' : 'name' ]);
+			}
 			else if (l.type === 'symbol' && !/^lf-/.test(l.id) && /state/.test(String(l.id).toLowerCase()))
 				self.map.setLayoutProperty(l.id, 'visibility', self.labels && !self.states ? 'visible' : 'none');
 		});
@@ -4411,7 +4631,7 @@ return view.extend({
 		if (!st || !st.layers)
 			return;
 		st.layers.forEach(function(l) {
-			if (l.type === 'symbol' && (!/^lf-/.test(l.id) || l.id === 'lf-label-continent'))
+			if (l.type === 'symbol' && (!/^lf-/.test(l.id) || /^lf-label-/.test(l.id)))
 				self.map.setLayoutProperty(l.id, 'visibility', self.labels ? 'visible' : 'none');
 		});
 	},
@@ -4737,9 +4957,11 @@ return view.extend({
 			/* nothing the map or the list shows has changed (same server list, same
 			 * live traffic, same rules and filters): skip the redraw - at least once a
 			 * minute it still happens, for "last seen" texts and the time filters */
-			var sig = [ r[2] != null ? Math.random() : self.serversRev, self.servers.length, JSON.stringify(lz ? [ lz.active, lz.rate ] : null),
+			var sig = [ self.serversRev, self.servers.length, JSON.stringify(lz ? [ lz.active, lz.rate, lz.active_window ] : null),
 				JSON.stringify(self.rules || null), self.range, self.ccFilter || '', self.filter || '', Math.floor(self.routerNow() / 60) ].join('|');
-			var same = sig === self.drawnSig && zone === self.drawnZone, ok = true;
+			/* A fresh list always needs a draw. Remember its actual revision so
+			 * the next unchanged poll doesn't redraw it a second time. */
+			var same = r[2] == null && sig === self.drawnSig && zone === self.drawnZone, ok = true;
 			/* each part on its own: one that fails (it shouldn't) must not keep the others
 			   - the server list above all - from updating; it is tried again next time */
 			function part(name, fn) {
@@ -4757,8 +4979,8 @@ return view.extend({
 			});
 			if (!same)
 				part('server list', function() { self.renderServers(); });
-			if (!same && ok) {
-				self.drawnSig = sig;
+			if (!same) {
+				self.drawnSig = ok ? sig : null;
 				self.drawnZone = zone;
 			}
 		}).finally(function() {
@@ -4825,12 +5047,16 @@ return view.extend({
 	/* "LobbyFence 1.1.0 - up to date", or the newer version on GitHub (when this
 	   browser could ask), or just a link to the latest release */
 	fillVersion: function(el) {
-		var v = this.status && this.status.version, latest = this.latestVersion;
+		var v = this.status && this.status.version, latest = this.latestVersion, build = testBuild(this.status);
 		if (!el)
 			return el;
 		this.askLatest();
 		el.innerHTML = '';
 		el.appendChild(document.createTextNode(v ? _('LobbyFence %s').format(v) : 'LobbyFence'));
+		if (v && build) {
+			el.appendChild(document.createTextNode(' '));
+			el.appendChild(E('strong', { 'class': 'lf-build' }, build));
+		}
 		el.appendChild(document.createTextNode(' · '));
 		if (v && latest && newerVersion(latest, v))
 			el.appendChild(E('a', { 'class': 'lf-newer', 'href': RELEASES_URL, 'target': '_blank', 'rel': 'noopener noreferrer' },
@@ -4840,6 +5066,97 @@ return view.extend({
 		else
 			el.appendChild(E('a', { 'href': RELEASES_URL, 'target': '_blank', 'rel': 'noopener noreferrer' }, _('latest version')));
 		return el;
+	},
+
+	openUpdate: function() {
+		var self = this, closed = false, started = false;
+		var platform = TOMATO ? 'freshtomato' : MERLIN ? 'asuswrt-merlin' : DDWRT ? 'ddwrt' : UNIFI ? 'unifi' : 'openwrt';
+		var message = E('p', { 'class': 'lf-update-status', 'role': 'status' }, _('Asking the router…'));
+		var offer = E('div', { 'class': 'lf-update-offer' });
+		var close = E('button', { 'type': 'button', 'class': 'cbi-button lf-update-close', 'click': function() {
+			closed = true;
+			ui.hideModal();
+		} }, _('Cancel'));
+		var actions = E('div', { 'class': 'right' }, [ close ]);
+		var failed = _('Could not verify a newer package. Check the connection, router clock and certificates, then check again.');
+		var unknown = _('Update status unknown. Reopen LobbyFence and check the installed version before trying again.');
+		var waiting = _('Updating LobbyFence… Keep the router powered on. The page may disconnect briefly.');
+		var warning = _('Do not update if you suspect GitHub or the LobbyFence repository has been compromised.');
+		var acknowledge = E('input', { 'type': 'checkbox', 'class': 'lf-update-ack' });
+		var stamp = 0;
+		function blocked() {
+			return self.pendingApply || self.saving || uci.staged || Object.keys(self.dirty || {}).length;
+		}
+		function finish(text) {
+			offer.innerHTML = '';
+			message.textContent = text;
+			actions.innerHTML = '';
+			close.textContent = _('Close');
+			actions.appendChild(close);
+		}
+		function run(args) {
+			return fs.exec('/usr/sbin/lobbyfence', args).then(function(r) {
+				if (!r || r.code !== 0) throw new Error();
+				return (r.stdout || '').trim();
+			});
+		}
+		function poll() {
+			if (closed || !message.parentNode) return;
+			if (Date.now() - stamp > 180000) return finish(unknown);
+			window.setTimeout(function() {
+				if (closed) return;
+				run([ 'update', 'status' ]).then(function(s) {
+					if (s === 'failed') return finish(failed);
+					if (s === 'install-error') return finish(_('Installation failed. Check the router before trying again.'));
+					if (s === 'done ' + target) {
+						store('latest', { v: target, t: Date.now() });
+						return finish(_('LobbyFence %s installed. Reload the page.').format(target));
+					}
+					poll();
+				}, poll);
+			}, 2500);
+		}
+		function install() {
+			if (closed || started || !acknowledge.checked) return;
+			if (blocked()) return finish(_('Save & Apply your changes before updating.'));
+			started = true;
+			stamp = Date.now();
+			finish(waiting);
+			run([ 'update', 'install', token ]).then(function(s) {
+				if (s === 'working') poll();
+				else finish(s === 'failed' ? failed : _('This offer is no longer available. Check again.'));
+			}, function() { finish(unknown); });
+		}
+		var target, token;
+		ui.showModal(_('Update LobbyFence'), [ message, offer, actions ]);
+		if (blocked()) return finish(_('Save & Apply your changes before updating.'));
+		run([ 'update', 'check' ]).then(function(s) {
+			if (closed) return;
+			if (s === 'current') return finish(_('up to date'));
+			if (s === 'requirements') return finish(_('The router needs curl with HTTPS, sha256sum, gzip and tar. Use the manual installer if any are missing.'));
+			if (s === 'space') return finish(_('At least 20 MiB free in /tmp is needed to update.'));
+			if (s === 'busy') return finish(_('An update or check is already in progress.'));
+			var a = s.split(' '), version = /^\d+\.\d+\.\d+$/;
+			if (a.length !== 7 || a[0] !== 'offer' || !version.test(a[1]) || !version.test(a[2]) ||
+			    !self.status || self.status.version !== a[1] || !newerVersion(a[2], a[1]) ||
+			    a[3] !== 'lobbyfence-' + platform + '.tar.gz' || !/^[a-f0-9]{64}$/.test(a[4]) ||
+			    !/^[1-9]\d*$/.test(a[5]) || !/^[a-f0-9]{32}$/.test(a[6]))
+				return finish(failed);
+			target = a[2];
+			token = a[6];
+			var build = testBuild(self.status);
+			message.textContent = 'LobbyFence ' + a[1] + (build ? ' ' + build : '') + ' → ' + target + ' · ' + platform;
+			offer.appendChild(E('p', { 'role': 'alert' }, E('strong', {}, warning)));
+			offer.appendChild(E('p', {}, _('The installer runs as root. GitHub provides both the package and its checksum. Back up your settings first.')));
+			offer.appendChild(E('p', { 'style': 'overflow-wrap:anywhere;font-size:0.9em' }, 'SHA-256 · ' + a[4]));
+			offer.appendChild(E('p', {}, E('label', {}, [ acknowledge, ' ', _('I understand the risk.') ])));
+			var button = E('button', { 'type': 'button', 'class': 'cbi-button cbi-button-action lf-update-install',
+				'click': install }, _('Install LobbyFence %s').format(target));
+			button.disabled = true;
+			acknowledge.addEventListener('change', function() { button.disabled = !acknowledge.checked; });
+			actions.appendChild(document.createTextNode(' '));
+			actions.appendChild(button);
+		}).catch(function() { finish(failed); });
 	},
 
 	/* the newest LobbyFence on GitHub, asked by this browser (not the router) at most
@@ -4992,18 +5309,23 @@ return view.extend({
 		return !secs || (s.ts > 0 && s.ts >= this.routerNow() - secs);
 	},
 
-	visibleServers: function() {
+	visibleServers: function(act, rates, counts) {
 		var self = this, cc = this.ccFilter;
-		/* the live lists are built once here, not once per server */
-		var act = (this.range || 'active') === 'active' ? this.activeSet() : undefined, rates = this.rateSet();
-		return this.servers.filter(function(s) { return self.inRange(s, act, rates) && (!cc || s.cc === cc); });
+		if (act === undefined && (this.range || 'active') === 'active') act = this.activeSet();
+		if (rates === undefined) rates = this.rateSet();
+		/* Count countries before applying the country filter. Share the same
+		 * snapshot with the rows so we only build the active IP set once. */
+		return this.servers.filter(function(s) {
+			if (!self.inRange(s, act, rates)) return false;
+			if (counts && s.cc) counts[s.cc] = (counts[s.cc] || 0) + 1;
+			return !cc || s.cc === cc;
+		});
 	},
 
 	/* country dropdown: the countries of the servers in the chosen time range */
-	renderCountries: function() {
-		var self = this, counts = {}, sel = this.countrySelect, cur = this.ccFilter || '';
+	renderCountries: function(counts) {
+		var sel = this.countrySelect, cur = this.ccFilter || '';
 		if (!sel) return;
-		this.servers.forEach(function(s) { if (s.cc && self.inRange(s)) counts[s.cc] = (counts[s.cc] || 0) + 1; });
 		if (cur && !counts[cur]) counts[cur] = 0;
 		var key = JSON.stringify(counts);
 		if (key === this.ccKey) return;
@@ -5093,6 +5415,16 @@ return view.extend({
 		return rule === 'allow' ? 'in' : rule === 'block' ? 'out' : (this.clsOn ? this.classifyFast(s) : this.classify(s));
 	},
 
+	/* Map geometry and the router configuration always use kilometres.
+	   Switching display units never rewrites a saved radius. */
+	distanceValue: function(km) {
+		return Math.round(this.distanceUnit === 'mi' ? km / KM_PER_MILE : km);
+	},
+
+	homeDistanceText: function(km) {
+		return (this.distanceUnit === 'mi' ? _('%s mi from home') : _('%s km from home')).format(fmtNum(this.distanceValue(km)));
+	},
+
 	/* km between a server and the nearest circle edge, at the circle's scale (null without circles) */
 	kmOutside: function(s) {
 		var list = this.circles[this.zone] || [], best = null;
@@ -5104,9 +5436,9 @@ return view.extend({
 	},
 
 	serverFeatures: function() {
-		var self = this, groups = {}, act = this.range === 'active' ? this.activeSet() : null, win = this.activeWindow();
+		var self = this, groups = {}, act = (this.range || 'active') === 'active' ? this.activeSet() : null, win = this.activeWindow();
 		this.beginClassify();
-		this.visibleServers().forEach(function(s) {
+		this.visibleServers(act).forEach(function(s) {
 			if (s.lat == null)
 				return;
 			var state = self.effective(s), manual = self.ruleFor(s.ip), spot = spotKey(s.lat, s.lon);
@@ -5136,10 +5468,18 @@ return view.extend({
 	},
 
 	drawServers: function() {
-		if (!this.map || !this.styleReady || !this.map.getSource('lf-servers'))
-			return;
+		var source = this.map && this.styleReady && this.map.getSource('lf-servers');
+		if (!source) return;
 		var feats = this.serverFeatures();
-		this.map.getSource('lf-servers').setData({ type: 'FeatureCollection', features: feats });
+		/* Rates and list ages can change without moving or recolouring a dot.
+		 * Avoid re-tiling the usual small live layer. Leave large history views
+		 * out of this cache and always populate a newly loaded style. */
+		var key = feats.length <= 128 ? JSON.stringify(feats) : null;
+		if (source !== this.lastServerSource || key === null || key !== this.lastServerKey) {
+			source.setData({ type: 'FeatureCollection', features: feats });
+			this.lastServerSource = source;
+			this.lastServerKey = key;
+		}
 		this.pulseNew(feats);
 	},
 
@@ -5217,7 +5557,7 @@ return view.extend({
 		}
 		var home = (function() {
 			var hk = self.home() && at ? distanceKm(self.home().lat, self.home().lon, at[1], at[0]) : null;
-			return hk !== null ? E('div', { 'class': 'lf-muted lf-sm' }, _('%s km from home').format(fmtNum(Math.round(hk)))) : '';
+			return hk !== null ? E('div', { 'class': 'lf-muted lf-sm' }, self.homeDistanceText(hk)) : '';
 		})();
 		var forget = E('button', {
 			'class': 'lf-btn lf-sm', 'title': _('Remove from the learned servers (it is learned again when used)'),
@@ -5288,7 +5628,7 @@ return view.extend({
 		this.popupAt = coords;
 		this.popupIps = ips;
 		this.popupCc = cc;
-		this.popup = new this.ml.Popup({ closeButton: true, maxWidth: ips.length > 1 ? '340px' : '280px' })
+		this.popup = new this.ml.Popup({ className: 'lf-server-popup', closeButton: true, maxWidth: ips.length > 1 ? '340px' : '280px' })
 			.setLngLat(coords)
 			.setDOMContent(this.popupNode(ips, cc))
 			.addTo(this.map);
@@ -5299,9 +5639,12 @@ return view.extend({
 		if (!this.popup || !this.popupIps)
 			return;
 		var top = this.popupList ? this.popupList.scrollTop : 0;
+		var cardTop = this.popupList && this.popupList.parentNode ? this.popupList.parentNode.scrollTop : 0;
 		this.popup.setDOMContent(this.popupNode(this.popupIps, this.popupCc));
-		if (this.popupList)
+		if (this.popupList) {
 			this.popupList.scrollTop = top;
+			if (this.popupList.parentNode) this.popupList.parentNode.scrollTop = cardTop;
+		}
 	},
 
 	/* allow / block / unlist via the router - takes effect immediately. One after the
@@ -5354,11 +5697,12 @@ return view.extend({
 	renderServers: function() {
 		var self = this, t = this.theme().overlay, groups = { 'in': [], out: [], unknown: [] }, list, rows, q = this.filter;
 		var mode = this.zoneMode(), now = this.routerNow(), scroll = this.listNode.scrollTop;
-		var act = this.range === 'active' ? this.activeSet() : null;
+		var act = (this.range || 'active') === 'active' ? this.activeSet() : null, rt = this.rateSet();
+		var counts = {}, visible = this.visibleServers(act, rt, counts);
 
-		this.renderCountries();
+		this.renderCountries(counts);
 		this.beginClassify();
-		this.visibleServers().forEach(function(s) { groups[self.effective(s)].push(s); });
+		visible.forEach(function(s) { groups[self.effective(s)].push(s); });
 		this.endClassify();
 
 		var tabs = [
@@ -5395,7 +5739,7 @@ return view.extend({
 		if (!list.length) {
 			this.listNode.appendChild(E('div', { 'class': 'lf-empty' }, q
 				? _('No server matches your search.')
-				: this.servers.length && this.range !== 'all' && !this.visibleServers().length
+				: this.servers.length && this.range !== 'all' && !visible.length
 					? (this.range === 'active' ? _('No server is in use right now. Choose "Last hour" or "All learned" to see earlier ones.')
 						: _('No server was used in this period. Choose "All learned" to see older ones.'))
 				: (this.tab === 'in' ? _('No allowed servers learned yet. Play a match and they will appear here.')
@@ -5411,11 +5755,10 @@ return view.extend({
 			if (s.lat == null)
 				parts.push(s.state === 'unloc' ? _('could not be located') : _('waiting for location'));
 			else if (self.tab === 'out' && !rule && (km = self.kmOutside(s)) !== null && km > 0)
-				parts.push(_('%s km outside').format(fmtNum(Math.round(km))));
+				parts.push((self.distanceUnit === 'mi' ? _('%s mi outside') : _('%s km outside')).format(fmtNum(self.distanceValue(km))));
 			var hk = self.homeKm(s);
 			if (hk !== null)
-				parts.push(_('%s km from home').format(fmtNum(Math.round(hk))));
-			var rt = self.rateSet();
+				parts.push(self.homeDistanceText(hk));
 			if (act && s.ip in act)
 				parts.push(rt && rt[s.ip] >= 1 ? _('%s packets/s').format(fmtNum(Math.round(rt[s.ip])))
 					: act[s.ip] <= 1 ? _('traffic now') : nfmt(_('last traffic %d s ago'), act[s.ip]));
@@ -5485,7 +5828,9 @@ return view.extend({
 		sec.innerHTML = '';
 		sec.appendChild(E('div', { 'class': 'lf-sechead' }, [
 			E('h4', {}, _('Status')),
-			this.fillVersion(E('div', { 'class': 'lf-version lf-panel-version' }))
+			this.fillVersion(E('div', { 'class': 'lf-version lf-panel-version' })),
+			E('button', { 'class': 'lf-btn lf-update-check', 'type': 'button',
+				'click': this.openUpdate.bind(this) }, _('Check for updates'))
 		]));
 		this.renderLag();
 
@@ -5534,7 +5879,7 @@ return view.extend({
 		/* filtering mode of the shown zone */
 		if (this.zone && uci.get('lobbyfence', this.zone)) {
 			var cur = this.zoneMode();
-			sec.appendChild(E('div', { 'class': 'lf-line', 'style': 'margin:6px 0' }, [
+			sec.appendChild(E('div', { 'class': 'lf-line lf-mode', 'style': 'margin:6px 0' }, [
 				E('span', { 'class': 'lf-muted lf-sm' }, _('Filtering') + ':'),
 				E('span', { 'class': 'lf-seg' }, [
 					[ 'strict', _('Strict') ], [ 'enforce', _('Enforce') ], [ 'monitor', _('Monitor') ]
@@ -5637,7 +5982,7 @@ return view.extend({
 				? line(t.allowed, nfmt(_('Test passed: %s → %s %s in %d ms'), res.ip, flag(res.country), res.country, res.ms), 'lf-sm')
 				: line(t.blocked, E('span', { 'class': 'lf-bad' }, _('Test failed: %s').format(routerText(res.error))), 'lf-sm'));
 
-		sec.appendChild(E('div', { 'class': 'lf-line', 'style': 'margin-top:8px' }, [
+		sec.appendChild(E('div', { 'class': 'lf-line lf-tools', 'style': 'margin-top:8px' }, [
 			E('button', {
 				'class': 'lf-btn lf-sm',
 				'title': _('Ask the geolocation service where 8.8.8.8 is, from the router'),
@@ -5872,7 +6217,7 @@ return view.extend({
 			});
 		}
 
-		sec.appendChild(E('div', { 'class': 'lf-line lf-sm', 'style': 'margin:4px 0',
+		sec.appendChild(E('div', { 'class': 'lf-line lf-sm lf-burst', 'style': 'margin:4px 0',
 			'title': _('When this zone sees more than this many servers at once (a game testing data centres while you log in), all servers are let through for a short while. Your region applies again as soon as it is over.') + ' ' + _('0 = off (the default, and recommended). Keep it at 0 for games with strict server checks such as Apex Legends. Whether a game needs it varies: only raise it if logging in or matchmaking fails while filtering. Games such as Call of Duty do not need it.') }, [
 			E('span', { 'class': 'lf-muted', 'style': 'flex-basis:100%' }, _('Open for server tests') + (n > 0 ? '' : ' (' + _('off') + ')') + ':'),
 			E('span', { 'style': 'white-space:nowrap;display:inline-flex;gap:4px;align-items:center' }, [
@@ -6050,7 +6395,9 @@ return view.extend({
 		function showRep(note) {
 			var s = rep, parts = [];
 			repBox.checked = !!s.auto;
-			if (s.last && s.last_ok)
+			if (s.last && s.last_unconfirmed)
+				parts.push(_('Delivery unconfirmed on %s. This report will not be resent automatically.').format(when(s.last)));
+			else if (s.last && s.last_ok)
 				parts.push(_('Last sent %s.').format(when(s.last)));
 			else if (s.last)
 				parts.push(_('Could not send it on %s - it is tried again later.').format(when(s.last)));
@@ -6101,6 +6448,7 @@ return view.extend({
 			repSend.disabled = true;
 			repState.textContent = _('Sending…');
 			fs.exec('/usr/sbin/lobbyfence', [ 'reports', 'now' ]).then(function(r) {
+				if (r && r.code === 2 && (r.stdout || '').trim() === 'unconfirmed') return loadRep();
 				if (!r || r.code !== 0) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
 				return loadRep(_('Sent - thank you!'));
 			}).catch(function(err) {
@@ -6705,7 +7053,7 @@ return view.extend({
 		pop = this.homePopup = new this.ml.Popup({ closeButton: true, maxWidth: '260px', offset: [ 0, -32 ], className: 'lf-homepop' })
 			.setLngLat([ h.lon, h.lat ])
 			.setDOMContent(E('div', {}, [
-				E('strong', {}, _('Home')), E('div', { 'class': 'lf-sm' }, h.label),
+				E('strong', {}, _('Home')), E('div', { 'class': 'lf-sm' }, [ h.label ]),
 				E('button', { 'class': 'lf-btn lf-sm lf-homedel', 'title': _('Remove the home pin (Delete key)'),
 					'click': function(ev) { ev.preventDefault(); self.removeHome(); } }, _('Remove home'))
 			]))
@@ -6724,7 +7072,42 @@ return view.extend({
 		this.setHome(null);
 	},
 
-	setHome: function(lat, lon, label) {
+	/* Like the other map preferences, only the choice lives in this browser.
+	   The home pin belongs to the router and the circle to one zone. */
+	homeCircleChoice: function() {
+		var box = E('input', { 'type': 'checkbox', 'class': 'lf-home-circle',
+			'change': function() { store('homeCircle', this.checked); } });
+		box.checked = store('homeCircle') === true;
+		var zone = this.zone && zoneShown(uci.get('lobbyfence', this.zone), this.zone);
+		return E('label', { 'style': 'display:block;margin:.7em 0;cursor:pointer' }, [
+			box, ' ', zone ? _('Add a circle at this location') : _('Start my first zone with a circle at home'),
+			E('span', { 'style': 'font-size:90%;opacity:.8' }, [
+				' · ', zone ? zone + ' · ' : '', fmtNum(this.distanceValue(DEFAULT_RADIUS_KM)) + ' ' + this.distanceUnit
+			])
+		]);
+	},
+
+	/* Match at the precision saved in the zone. Picking the same place twice
+	   selects its existing circle, even if the user has resized it. The caller
+	   stages the circle together with the home pin or the new zone. */
+	placeHomeCircle: function() {
+		var h = this.home(), list = this.zone && this.circles[this.zone];
+		if (!h || !list) return false;
+		var i = list.findIndex(function(c) {
+			return +c.lat.toFixed(4) === +h.lat.toFixed(4) &&
+				+wrapLon(c.lon).toFixed(4) === +wrapLon(h.lon).toFixed(4);
+		});
+		if (i < 0) {
+			i = list.push({ lat: h.lat, lon: h.lon, r: DEFAULT_RADIUS_KM }) - 1;
+			this.dirty[this.zone] = true;
+		}
+		if (this.drawMode === 'circle') this.setDrawMode(null);
+		this.select('circle', i);
+		this.fitTo(circleBounds(list[i]));
+		return true;
+	},
+
+	setHome: function(lat, lon, label, withCircle) {
 		if (!uci.get('lobbyfence', 'globals'))
 			uci.add('lobbyfence', 'globals', 'globals');
 		if (lat == null) {
@@ -6735,10 +7118,11 @@ return view.extend({
 			uci.set('lobbyfence', 'globals', 'home', (+lat).toFixed(5) + ',' + (+lon).toFixed(5));
 			uci.set('lobbyfence', 'globals', 'home_label', String(label || '').slice(0, 120));
 		}
+		var centered = lat != null && withCircle && this.placeHomeCircle();
 		this.stage();
 		this.drawHome();
 		this.renderServers();
-		if (lat != null)
+		if (lat != null && !centered)
 			this.flyTo([ +lon, +lat ], 6);
 	},
 
@@ -6780,6 +7164,7 @@ return view.extend({
 
 	openHome: function() {
 		var self = this, h = this.home(), timer = null, seq = 0;
+		var choice = this.homeCircleChoice(), zone = this.zone;
 		var input = E('input', { 'class': 'cbi-input-text', 'style': 'width:100%', 'placeholder': _('Start typing a ZIP / postal code or place name') });
 		var results = E('div', { 'style': 'margin:.6em 0;max-height:240px;overflow:auto' });
 		var msg = E('p', { 'style': 'min-height:1.2em;margin:.3em 0' });
@@ -6793,8 +7178,11 @@ return view.extend({
 			list.forEach(function(r) {
 				results.appendChild(E('button', {
 					'class': 'cbi-button lf-suggest', 'style': 'display:block;width:100%;text-align:left;margin:.2em 0;white-space:normal',
-					'click': function() { ui.hideModal(); self.setHome(r.lat, r.lon, r.label); }
-				}, r.label));
+					'type': 'button', 'click': function() {
+						ui.hideModal();
+						self.setHome(r.lat, r.lon, r.label, zone === self.zone && choice.querySelector('input').checked);
+					}
+				}, [ r.label ]));
 			});
 		}
 
@@ -6842,19 +7230,25 @@ return view.extend({
 			var first = results.querySelector('button');
 			if (ev.key === 'Enter') {
 				ev.preventDefault();
+				ev.stopPropagation();
 				fullSearch();
 			}
 			else if (ev.key === 'ArrowDown' && first) { ev.preventDefault(); first.focus(); }
 		});
 
 		ui.showModal(_('Home location'), [
-			E('p', {}, h ? [ _('Current home: '), E('strong', {}, h.label) ] : _('Set where you are, so you can see it on the map and how far away each server is.')),
+			E('p', {}, h ? [ _('Current home: '), E('strong', {}, [ h.label ]) ] : _('Set where you are, so you can see it on the map and how far away each server is.')),
 			E('div', { 'style': 'display:flex;gap:.5em' }, [
 				input, E('button', { 'class': 'cbi-button cbi-button-action', 'click': fullSearch }, _('Search'))
 			]),
+			choice,
 			msg, results,
 			E('p', { 'style': 'font-size:85%;opacity:.7' }, _('Suggestions while typing by Photon (komoot); Enter / Search looks up the exact address with OpenStreetMap Nominatim. Data © OpenStreetMap contributors. Only what you type is sent.')),
 			E('div', { 'class': 'right' }, [
+				h && zone ? E('button', { 'class': 'cbi-button lf-home-add', 'type': 'button', 'click': function() {
+					ui.hideModal();
+					if (zone === self.zone && self.placeHomeCircle() && self.dirty[zone]) self.stage();
+				} }, _('Add circle at home')) : '', ' ',
 				h ? E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); self.flyTo([ h.lon, h.lat ], 6); } }, _('Show home')) : '', ' ',
 				h ? E('button', { 'class': 'cbi-button cbi-button-remove', 'click': function() { ui.hideModal(); self.setHome(null); } }, _('Remove home')) : '', ' ',
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close'))
@@ -6971,7 +7365,7 @@ return view.extend({
 		var c = (this.circles[this.zone] || [])[ci], row = c && this.regionSec && this.regionSec.querySelector('.lf-crow[data-ci="' + ci + '"]');
 		if (!row)
 			return;
-		[ [ '.lf-lat', numShow(c.lat, 4, 4) ], [ '.lf-lon', numShow(wrapLon(c.lon), 4, 4) ], [ '.lf-rad', numShow(Math.round(c.r)) ] ].forEach(function(f) {
+		[ [ '.lf-lat', numShow(c.lat, 4, 4) ], [ '.lf-lon', numShow(wrapLon(c.lon), 4, 4) ], [ '.lf-rad', numShow(this.distanceValue(c.r)) ] ].forEach(function(f) {
 			var el = row.querySelector(f[0]);
 			if (el && el !== document.activeElement)
 				el.value = f[1];
@@ -7076,6 +7470,7 @@ return view.extend({
 
 		this.markers.forEach(function(m) { m.remove(); });
 		this.markers = [];
+		this.syncCircleHandles = null;
 		this.renderRegions();
 
 		if (!this.map || !this.styleReady) {
@@ -7098,6 +7493,11 @@ return view.extend({
 			var edge = new ml.Marker({ element: self.handleElement('edge'), draggable: true })
 				.setLngLat(circleHandle(c, hb)).addTo(self.map);
 
+			self.syncCircleHandles = function(edited) {
+				if (edited !== c) return;
+				centre.setLngLat([ c.lon, c.lat ]);
+				edge.setLngLat(circleHandle(c, hb));
+			};
 			centre.on('drag', function() {
 				var p = centre.getLngLat();
 				c.lat = Math.max(-85, Math.min(85, p.lat));
@@ -7239,18 +7639,42 @@ return view.extend({
 		this.renderServers();
 	},
 
+	/* Keep the Region inputs mounted while typing. The outline and handles
+	   follow each valid edit immediately. Batch the heavier server list work. */
+	circleEdited: function(c) {
+		var self = this;
+		this.dirty[this.zone] = true;
+		this.updateRegionSource();
+		if (this.syncCircleHandles) this.syncCircleHandles(c);
+		this.updateCircleNote();
+		this.stage();
+		window.clearTimeout(this.circleServerTimer);
+		this.circleServerTimer = window.setTimeout(function() {
+			self.drawServers();
+			self.renderServers();
+			self.refreshPopup();
+		}, 100);
+	},
+
 	renderRegions: function() {
 		var self = this, list = this.circles[this.zone] || [], polys = this.polygons[this.zone] || [], sec = this.regionSec;
 		var total = list.length + polys.length;
 
+		var miles = this.distanceUnit === 'mi';
 		function num(c, key, step, min, max, title) {
 			var r = key === 'r';
+			function value() { return r ? self.distanceValue(c.r) : key === 'lon' ? wrapLon(c.lon) : c.lat; }
 			return numBox({
-				value: r ? Math.round(c[key]) : key === 'lon' ? wrapLon(c[key]) : c[key], min: min, max: max, step: step,
+				value: value(), min: min, max: max, step: step,
 				minD: r ? 0 : 4, maxD: r ? 0 : 4, cls: 'lf-input lf-' + (r ? 'rad' : key), title: title,
-				change: function(v) {
-					c[key] = r ? Math.min(v, circleCoverKm(c)) : v;   /* (more than the whole map is the whole map) */
-					self.regionsChanged();
+				live: function(v) {
+					/* Match formatCircle's whole-kilometre storage before previewing. */
+					var next = r ? Math.min(Math.round(miles ? v * KM_PER_MILE : v), circleCoverKm(c)) : v;
+					if (next !== c[key]) {
+						c[key] = next;
+						self.circleEdited(c);
+					}
+					return value();
 				}
 			});
 		}
@@ -7267,7 +7691,7 @@ return view.extend({
 			var a = {
 				'class': 'lf-crow' + (extra || '') + (sel.kind === kind && sel.idx === idx ? ' lf-sel' : ''),
 				'click': function(ev) {
-					if (/^(INPUT|BUTTON)$/.test(ev.target.tagName)) return;
+					if (/^(INPUT|BUTTON)$/.test(ev.target.tagName) || ev.target.closest('.lf-coord')) return;
 					self.select(kind, idx);
 				}
 			};
@@ -7277,7 +7701,26 @@ return view.extend({
 		}
 
 		sec.innerHTML = '';
-		sec.appendChild(E('h4', {}, [ _('Region'), total ? E('span', {}, '(' + fmtNum(total) + ')') : '' ]));
+		sec.appendChild(E('div', { 'class': 'lf-sechead' }, [
+			E('h4', {}, [ _('Region'), total ? E('span', {}, '(' + fmtNum(total) + ')') : '' ]),
+			E('span', { 'class': 'lf-seg lf-units', 'role': 'group', 'aria-label': _('Distance units') },
+				[ 'km', 'mi' ].map(function(unit) {
+					var active = self.distanceUnit === unit, label = unit === 'mi' ? _('Miles') : _('Kilometres');
+					return E('button', {
+						'type': 'button', 'class': 'lf-btn' + (active ? ' lf-on' : ''), 'data-unit': unit,
+						'title': label, 'aria-label': label, 'aria-pressed': String(active),
+						'click': function() {
+							if (self.distanceUnit === unit) return;
+							self.distanceUnit = unit;
+							store('distanceUnit', unit);
+							self.renderRegions();
+							self.renderServers();
+							self.refreshPopup();
+							sec.querySelector('[data-unit="' + unit + '"]').focus({ preventScroll: true });
+						}
+					}, unit);
+				}))
+		]));
 
 		if (!this.zone) {
 			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm' }, _('Create a zone first.')));
@@ -7297,10 +7740,11 @@ return view.extend({
 					'class': 'lf-num', 'title': _('Show on map'),
 					'click': function() { self.select('circle', idx); self.fitTo(circleBounds(c)); }
 				}, '○' + (idx + 1)),
-				num(c, 'lat', 1, -90, 90, _('Latitude')),
-				num(c, 'lon', 1, -180, 180, _('Longitude')),
-				num(c, 'r', 1, 1, 40075, _('Radius (km) - east-west, at its middle')),
-				E('span', { 'class': 'lf-muted lf-sm' }, 'km'),
+				E('label', { 'class': 'lf-coord' }, [ E('span', {}, _('Latitude')), num(c, 'lat', 1, -90, 90, _('Latitude')) ]),
+				E('label', { 'class': 'lf-coord' }, [ E('span', {}, _('Longitude')), num(c, 'lon', 1, -180, 180, _('Longitude')) ]),
+				E('span', { 'class': 'lf-radius-label' }, _('Radius')),
+				num(c, 'r', 1, 1, self.distanceValue(40075), miles ? _('Radius (mi) - east-west, at its middle') : _('Radius (km) - east-west, at its middle')),
+				E('span', { 'class': 'lf-muted lf-sm lf-radius-unit' }, self.distanceUnit),
 				remove(list, idx)
 			]);
 		}).concat(polys.map(function(pts, idx) {
@@ -7327,12 +7771,20 @@ return view.extend({
 				: _('Selected - drag its handles to reshape, drag it to move it, Delete removes it, Esc deselects.'))
 				: this.touchScroll() ? _('Tap a shape to edit it (handles appear). One finger moves the map, two fingers zoom; swipe beside the map to scroll the page.')
 				: _('Click a shape to edit it (handles appear); drag a shape to move it.')));
-		/* circles are round on the flat map; on the globe a big one is not */
-		var big = sel.kind === 'circle' && list[sel.idx];
-		if (big && big.r >= BIG_CIRCLE_KM && this.globe)
+		this.updateCircleNote();
+		this.renderListsSummary(sec);
+	},
+
+	/* circles are round on the flat map; on the globe a big one is not */
+	updateCircleNote: function() {
+		var sec = this.regionSec, sel = this.selected, note = sec.querySelector('.lf-stretch');
+		var big = sel && sel.kind === 'circle' && (this.circles[this.zone] || [])[sel.idx];
+		if (!big || big.r < BIG_CIRCLE_KM || !this.globe) {
+			if (note) note.remove();
+		}
+		else if (!note)
 			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm lf-stretch', 'style': 'margin-top:4px' },
 				_('Circles are round on the flat map, which the router goes by. On the globe a big one looks squeezed on its side toward the pole.')));
-		this.renderListsSummary(sec);
 	},
 
 	/* ----------------------------------------------- whitelist / blacklist */
@@ -8295,6 +8747,7 @@ return view.extend({
 			applyDevice();
 		});
 
+		var firstHome = !this.zone && this.home() ? this.homeCircleChoice() : null;
 		ui.showModal(_('New zone'), [
 			E('p', {}, _('A zone is one game on one of your devices. Pick the game to fill in its ports - or "Any game" if it is not listed.')),
 			row(_('Game'), [ game, gameInfo ]),
@@ -8316,6 +8769,7 @@ return view.extend({
 			]),
 			E('p', { 'style': 'font-size:90%;opacity:.8' },
 				_('After creating the zone, draw your region on the map and press Save & Apply. Until a region is drawn, every server is blocked (except your whitelist).')),
+			firstHome || '',
 			error,
 			E('div', { 'class': 'right' }, [
 				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
@@ -8350,10 +8804,11 @@ return view.extend({
 						self.circles[sid] = [];
 						self.polygons[sid] = [];
 						ui.hideModal();
-						self.stage(true);
 						self.refreshZoneSelect();
 						self.showZone(sid);
-						self.setDrawMode('circle');
+						if (!firstHome || !firstHome.querySelector('input').checked || !self.placeHomeCircle())
+							self.setDrawMode('circle');
+						self.stage(true);
 					}
 				}, _('Create zone'))
 			])

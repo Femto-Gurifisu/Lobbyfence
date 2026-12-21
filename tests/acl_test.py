@@ -38,7 +38,7 @@ for f in ("map.js", "zones.js"):
 check("found the commands the pages run", len(calls) >= 7, calls)
 samples = {"forget": ["game", "80.20.0.1"], "allow": ["game", "80.20.0.1", "2a00::/32"], "block": ["game", "1.2.3.4"],
            "unlist": ["game", "1.2.3.4"], "ports": ["game"], "remove-servers": ["apex", "1.2.3.4"],
-           "import-servers": ["/tmp/lobbyfence/servers-import.txt"], "share-servers": ["status"], "reports": ["status"]}
+           "import-servers": ["/tmp/lobbyfence/servers-import.txt"], "share-servers": ["status"], "reports": ["status"], "update": ["check"]}
 for f, path, first in calls:
     argv = [path] + ([first] if first else [])
     argv_full = argv + samples.get(first, [])
@@ -53,7 +53,11 @@ check("map page may show, switch, preview and send the automatic reports",
 check("map page may make the debug report and clear the crash records",
       allowed(["/usr/sbin/lobbyfence", "debug"]) and allowed(["/usr/sbin/lobbyfence", "debug", "clear"]))
 
-for bad in (["/usr/sbin/lobbyfence", "import", "game", "/etc/shadow"], ["/usr/sbin/lobbyfence", "teardown"],
+check("map page may check for updates, poll and confirm a one-use offer",
+      all(allowed(["/usr/sbin/lobbyfence", "update"] + x) for x in (["check"], ["status"], ["install", "01ab" * 8])))
+for bad in (["/usr/sbin/lobbyfence", "update", "worker"], ["/usr/sbin/lobbyfence", "update", "install"],
+            ["/usr/sbin/lobbyfence", "update", "install", "0" * 32, "extra"], ["/usr/sbin/lobbyfence", "update", "install", "https://other.test/"],
+            ["/usr/sbin/lobbyfence", "import", "game", "/etc/shadow"], ["/usr/sbin/lobbyfence", "teardown"],
             ["/usr/sbin/lobbyfence"], ["/etc/init.d/lobbyfence", "stop"], ["/etc/init.d/lobbyfence", "disable"],
             ["/bin/sh", "-c", "id"], ["/usr/sbin/lobbyfence", "persist"],
             ["/usr/sbin/lobbyfence", "debug", "/etc/shadow"], ["/usr/sbin/lobbyfence", "debug", "clear", "x"],

@@ -31,7 +31,7 @@ cat > "$W/t.sh" <<EOT
 PATH="$W/bin:\$PATH"; LF_RUN="$W/run"; LF_ARP="$W/arp"; LF_LEASES="$W/none"; LF_IF_INET6="$W/if_inet6"
 log() { echo "\$*" >> "$W/log"; }
 lf_phase() { echo "\$1" >> "$W/phases"; }
-$(sed -n '/^v6_kernel() {/p; /^CRASH_WORDS=/p; /^wan_devs() {/,/^}/p; /^lan_neigh() {/,/^}/p; /^neigh_table_file() {/,/^}/p; /^zone_devices_safe() {/,/^}/p' "$HERE/../files/usr/sbin/lobbyfence")
+$(sed -n '/^v6_kernel() {/p; /^CRASH_WORDS=/p; /^wan_devs() {/,/^}/p; /^ip_neigh() {/,/^}/p; /^lan_neigh() {/,/^}/p; /^neigh_table_file() {/,/^}/p; /^zone_devices_safe() {/,/^}/p' "$HERE/../files/usr/sbin/lobbyfence")
 # (a zone's devices found: a stand-in that crashes on the tries flagged)
 zone_devices() {
 	n=\$(cat "$W/tries" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n > "$W/tries"
@@ -58,8 +58,14 @@ printf 'aa:bb:cc:dd:ee:01 192.168.1.77\n' > "$W/table"; touch "$W/crash.1" "$W/c
 [ "$(cat "$W/out")" = "aa:bb:cc:dd:ee:01 192.168.1.50" ] && grep -q "crashed twice - the last good one stands in" "$W/log" \
 	&& pass "two crashes: the last good table stands in (the device keeps its address)" || fail "two crashes: out=$(cat "$W/out") log=$(cat "$W/log")"
 : > "$W/table"; run
-[ "$(cat "$W/out")" = "aa:bb:cc:dd:ee:01 192.168.1.50" ] && [ "$(cat "$W/tries")" = 2 ] \
-	&& pass "an empty table where there were devices: read again, then the last good one" || fail "empty: out=$(cat "$W/out") tries=$(cat "$W/tries")"
+[ "$(cat "$W/out")" = "aa:bb:cc:dd:ee:01 192.168.1.50" ] && [ "$(cat "$W/tries")" = 2 ] && [ ! -s "$W/err" ] && [ ! -s "$W/log" ] \
+	&& pass "first clean empty pass: read again and keep the previous table quietly" || fail "empty: out=$(cat "$W/out") tries=$(cat "$W/tries")"
+run
+[ ! -s "$W/out" ] && [ ! -s "$W/run/neigh.good" ] && [ ! -f "$W/run/neigh.empty" ] && [ ! -s "$W/err" ] && [ ! -s "$W/log" ] \
+	&& pass "second clean empty pass: stale addresses retired without a crash report" || fail "old addresses remained after disconnect"
+printf 'aa:bb:cc:dd:ee:01 192.168.1.81\n' > "$W/table"; run
+cmp -s "$W/table" "$W/out" && cmp -s "$W/table" "$W/run/neigh.good" && [ "$(cat "$W/tries")" = 1 ] \
+	&& pass "the returning device takes its new address immediately" || fail "new address after disconnect"
 grep -q "reading the router's neighbour table (try 2)" "$W/phases" \
 	&& pass "the steps are named (a crash is pinned to them in the debug report)" || fail "phases: $(cat "$W/phases")"
 

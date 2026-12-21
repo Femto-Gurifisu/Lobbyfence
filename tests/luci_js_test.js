@@ -50,7 +50,7 @@ const HELPERS = [ 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circle
 	'themedStyle', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
 	'mercY', 'normalizePolygon', 'inPolygon', 'parsePolygons', 'formatPolygon', 'v4num', 'v6groups', 'cidrMatch', 'inList',
-	'edgeKind', 'alignedKind', 'straightenPolygon', 'mercArea', 'satelliteStyle',
+	'edgeKind', 'alignedKind', 'straightenPolygon', 'mercArea', 'satelliteStyle', 'useCachedMapTiles', 'globeOverview',
 	'parseAddressList', 'deviceLabel', 'RANGES', 'addExtraLabels', 'WORLD_BOUNDS', 'spaceColor', 'mixHex',
 	'execList', 'zoneDevices', 'zoneTypes', 'typePorts', 'presetPorts', 'samePorts', 'setZoneDevices', 'zoneTypePorts', 'portsText', 'setGameAllow' ];
 
@@ -525,6 +525,16 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		h.setGameAllow(u, other, 'cod', h.presetById('apex'));
 		assert(!('allow_ip' in u.secs[other]), 'an emptied list is removed');
 	});
+	await check('editing ports for the same game keeps a removed matchmaking exception off', () => {
+		const u = fakeUci({}), cod = h.presetById('cod');
+		const sid = h.createZone(u, { label: 'CoD', device: '10.0.0.5', game: 'cod' });
+		u.unset('lobbyfence', sid, 'allow_ip');
+		h.setGameAllow(u, sid, 'cod', cod);
+		assert(!('allow_ip' in u.secs[sid]), 'an empty list stays empty');
+		u.secs[sid].allow_ip = [ '9.9.9.9' ];
+		h.setGameAllow(u, sid, 'cod', h.presetOn(cod, 'ps'));
+		assert.deepStrictEqual(u.secs[sid].allow_ip, [ '9.9.9.9' ]);
+	});
 	await check('createZone honours an explicit monitor mode', () => {
 		const u = fakeUci({});
 		const sid = h.createZone(u, { label: 'x', device: '10.0.0.9', mode: 'monitor', strict: false });
@@ -577,6 +587,100 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			{ id: 'water_name', type: 'symbol', layout: { 'text-field': '{name}' } }
 		]
 	};
+	await check('a pan can reuse cached vector parents without fetching tiles or changing normal lookups', () => {
+		const added = [];
+		const vector = {
+			_source: { type: 'vector' },
+			_outOfViewCache: { has: (id) => id !== 'uncached' },
+			getTile(id) { return id === 'in-view' ? 'active' : undefined; },
+			_addTile(id) { added.push(id); return 'cached'; },
+			_updateRetainedTiles(id) {
+				if (id === 'error') throw new Error('interrupted');
+				return this.getTile(id);
+			}
+		};
+		const raster = { ...vector, _source: { type: 'raster' } };
+		const regions = { ...vector, _source: { type: 'geojson' } };
+		const old = { ...vector, _outOfViewCache: null };
+		const map = { style: { tileManagers: { vector, raster, regions, old } } };
+		const get = vector.getTile, retain = vector._updateRetainedTiles;
+		h.useCachedMapTiles({});
+		h.useCachedMapTiles(map);
+		const wrapped = vector._updateRetainedTiles;
+		h.useCachedMapTiles(map);
+		assert.strictEqual(vector._updateRetainedTiles, wrapped);
+		for (const tm of [raster, regions, old]) assert.strictEqual(tm._updateRetainedTiles, retain);
+		assert.strictEqual(vector.getTile('parent'), undefined);
+		assert.strictEqual(vector._updateRetainedTiles('in-view'), 'active');
+		assert.strictEqual(vector._updateRetainedTiles('uncached'), undefined);
+		assert.strictEqual(vector._updateRetainedTiles('parent'), 'cached');
+		assert.strictEqual(vector.getTile, get);
+		assert.deepStrictEqual(added, ['parent']);
+		assert.throws(() => vector._updateRetainedTiles('error'), /interrupted/);
+		assert.strictEqual(vector.getTile, get);
+	});
+	await check('new themes start on the globe without clamping a polar view to flat-map limits', () => {
+		for (const theme of [ 'light', 'winter', 'satellite' ]) {
+			for (const baseStyle of [ sample, null ]) {
+				const ctx = { theme: () => h.THEMES[theme], baseStyle, globe: true };
+				assert.deepStrictEqual(v.styleFor.call(ctx).projection, { type: 'globe' });
+				ctx.globe = false;
+				assert.strictEqual(v.styleFor.call(ctx).projection, undefined);
+			}
+		}
+		assert.strictEqual(sample.projection, undefined);
+	});
+	await check('a constant-size globe keeps satellite and vector detail through polar turns', () => {
+		for (const lat of [ 0, 44, 76, 83, -83 ]) {
+			const zoom = 2 + Math.log2(Math.cos(lat * Math.PI / 180));
+			const map = {
+				getProjection: () => ({ type: 'globe' }), getCenter: () => ({ lat }), getZoom: () => zoom,
+				coveringTiles: (options) => [ Math.round(zoom + Math.log2(512 / options.tileSize)) ]
+			};
+			for (const type of [ 'raster', 'vector' ]) {
+				const nominal = Math.max(0, type === 'raster' ? Math.round(zoom + 1) : Math.floor(zoom));
+				const ids = [ nominal ];
+				h.globeOverview(map, { type, maxzoom: 14 }, ids, nominal);
+				assert.deepStrictEqual(ids, [ type === 'raster' ? 3 : 2 ], type + ' at latitude ' + lat);
+			}
+		}
+	});
+	await check('globe correction is bounded and skips flat, hidden and close-up sources', () => {
+		const map = {
+			getProjection: () => ({ type: 'globe' }), getCenter: () => ({ lat: 85 }), getZoom: () => 2,
+			coveringTiles: (o) => [ o.maxzoom, 'outside' ]
+		};
+		const source = { type: 'raster', maxzoom: 14, hasTile: (id) => id !== 'outside' };
+		const ids = [ 3 ];
+		h.globeOverview(map, source, ids, 3);
+		assert.deepStrictEqual(ids, [ 4 ]);
+		map.coveringTiles = () => { throw new Error('unexpected tile lookup'); };
+		assert.strictEqual(h.globeOverview(map, source, ids, 5), false);
+		assert.strictEqual(h.globeOverview(map, source, [], 0), false);
+		map.getProjection = () => ({ type: 'mercator' });
+		assert.strictEqual(h.globeOverview(map, source, ids, 2), false);
+	});
+	await check('satellite globe borrows cached detail and a world fallback only when needed', () => {
+		const added = [], sat = {
+			_source: { type: 'raster', minzoom: 0, maxzoom: 14 },
+			_outOfViewCache: { has: (id) => id.overscaledZ === 2 },
+			getTile() {}, _addTile(id) { added.push(id.overscaledZ); return id; },
+			_updateRetainedTiles() { for (const z of [ 2, 1, 0 ]) this.getTile({ overscaledZ: z }); }
+		};
+		const hd = { ...sat }, lookup = sat.getTile, original = sat._updateRetainedTiles;
+		const map = { style: { tileManagers: { satellite: sat, 'satellite-hd': hd } },
+			getProjection: () => ({ type: 'globe' }), getCenter: () => ({ lat: 0 }), getZoom: () => 2,
+			coveringTiles() { throw new Error('already at the right level'); }
+		};
+		h.useCachedMapTiles(map);
+		sat._updateRetainedTiles([ 3 ], 3);
+		assert.deepStrictEqual(added, [ 2, 0 ]);
+		assert.strictEqual(sat.getTile, lookup);
+		assert.strictEqual(hd._updateRetainedTiles, original);
+		map.getProjection = () => ({ type: 'mercator' });
+		sat._updateRetainedTiles([ 3 ], 3);
+		assert.deepStrictEqual(added, [ 2, 0 ]);
+	});
 	await check('Midnight recolours the basemap by role and keeps the camera', () => {
 		const m = h.THEMES.midnight.map, out = h.themedStyle(sample, h.THEMES.midnight);
 		const by = (id) => out.layers.find((l) => l.id === id).paint;
@@ -708,6 +812,16 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert(!('icon-image' in city.layout));
 		assert.deepStrictEqual(h.satelliteStyle(null).layers.map((l) => l.id), [ 'satellite', 'satellite-hd', 'lf-polar-fade' ], 'works without the vector style');
 	});
+	await check('Satellite keeps the village, other place and river names supplied by Positron', () => {
+		const layers = [ 'label_village', 'label_other', 'waterway_line_label', 'highway-name-major', 'poi' ].map((id, i) => ({
+			id, type: 'symbol', 'source-layer': [ 'place', 'place', 'waterway', 'transportation_name', 'poi' ][i],
+			minzoom: 9, layout: { 'text-field': '{name}', 'icon-image': 'dot' }
+		}));
+		const st = h.satelliteStyle({ sources: {}, layers });
+		assert.deepStrictEqual(st.layers.slice(3).map((l) => l.id), layers.slice(0, 3).map((l) => l.id));
+		assert(st.layers.slice(3).every((l) => l.minzoom === 9 && !l.layout['icon-image']));
+		assert.strictEqual(layers[0].layout['icon-image'], 'dot');
+	});
 	await check('Antarctica gets a label in the theme\'s country-label style; Fit includes it', () => {
 		const base = { version: 8, glyphs: 'g', sources: {}, layers: [
 			{ id: 'place_country_major', type: 'symbol', layout: { 'text-font': [ 'Noto Sans Bold' ] }, paint: { 'text-color': '#abc' } } ] };
@@ -764,6 +878,43 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(Object.keys(h.STATE_SETS[2].abbr).length, 28, 'Brazil: 26 states and the Federal District (two spellings)');
 		// no vector source (the raster fallback): nothing added
 		assert.strictEqual(h.addStateLayers({ version: 8, sources: { osm: { type: 'raster' } }, layers: [] }, h.THEMES.midnight, true).layers.length, 0);
+	});
+	const placeStyle = (on, names) => {
+		const src = { type: 'symbol', source: 'openmaptiles', 'source-layer': 'place',
+			layout: { 'text-field': [ 'get', 'name' ], 'text-font': [ 'Noto Sans Regular' ] } };
+		const st = { version: 8, glyphs: 'g', sources: { openmaptiles: { type: 'vector' } }, layers: [
+			{ ...src, id: 'label_state', minzoom: 5, maxzoom: 8, filter: [ '==', [ 'get', 'class' ], 'state' ] },
+			{ ...src, id: 'label_country_1', layout: { ...src.layout, 'text-field': [ 'case', [ 'has', 'name:latin' ], [ 'get', 'name:latin' ], [ 'get', 'name' ] ] } }
+		] };
+		return h.addStateLayers(h.addExtraLabels(st), h.THEMES.satellite, on, names);
+	};
+	await check('States retains unmatched names and provinces at the original regional zoom range', () => {
+		const st = placeStyle(true, true), by = (id) => st.layers.find((l) => l.id === id);
+		const normal = by('label_state'), full = by('lf-state-full');
+		assert.strictEqual(normal.layout.visibility, 'none');
+		assert.strictEqual(full.layout.visibility, 'visible');
+		assert.deepStrictEqual([ full.minzoom, full.maxzoom ], [ 5, 8 ]);
+		assert.deepStrictEqual(full.layout['text-field'], normal.layout['text-field']);
+		assert.deepStrictEqual(normal.filter[2], [ 'literal', [ 'state', 'province' ] ]);
+		assert.deepStrictEqual(full.filter, [ 'all', normal.filter, [ '!', by('lf-state-labels').filter ] ]);
+	});
+	await check('supplemental regions respect Place names, abbreviations and island zoom levels', () => {
+		const st = placeStyle(false, true), points = st.sources['lf-labels'].data.features;
+		const extra = (style) => style.layers.find((l) => l.id === 'lf-state-extra');
+		assert.deepStrictEqual(points.filter((p) => p.properties.abbr).map((p) => p.properties.abbr).sort(), [ 'ACT', 'DC', 'HI', 'NT', 'PR' ]);
+		assert.strictEqual(extra(st).maxzoom, 8);
+		assert.deepStrictEqual(extra(st).layout['text-field'], [ 'get', 'name' ]);
+		assert.deepStrictEqual(extra(placeStyle(true, true)).layout['text-field'], [ 'get', 'abbr' ]);
+		assert(placeStyle(true, false).layers.filter((l) => /^lf-state-/.test(l.id) && l.type === 'symbol').every((l) => l.layout.visibility === 'none'));
+	});
+	await check('overview names prioritize countries and exclude duplicate continent labels', () => {
+		const st = placeStyle(false, true), major = st.layers.find((l) => l.id === 'lf-label-continents');
+		const country = st.layers.find((l) => l.id === 'label_country_1');
+		assert(st.layers.indexOf(major) < st.layers.indexOf(country));
+		assert.strictEqual(major.filter[2][2][1].length, 6);
+		assert(!major.filter[2][2][1].includes('Antarctica'));
+		assert.deepStrictEqual(country.layout['text-field'].slice(0, 2), [ 'step', [ 'zoom' ] ]);
+		assert.strictEqual(country.layout['text-field'][4][0], 'case');
 	});
 	await check('Storm and Retro arcade themes', () => {
 		[ 'storm', 'arcade' ].forEach((k) => { assert(h.THEMES[k].dark); assert.strictEqual(h.THEMES[k].fx, k); });
@@ -866,6 +1017,35 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(h.deviceLabel({ mac: 'aa:bb:cc:dd:ee:01', name: 'Phone', ipv4: [ '192.168.1.23' ], ipv6: [ '2601::23', '2601::24' ] }),
 			'Phone - 192.168.1.23, 2601::23 +1 - AA:BB:CC:DD:EE:01');
 		assert.strictEqual(h.deviceLabel({ mac: 'aa:bb:cc:dd:ee:02', name: '', ipv4: [], ipv6: [] }), 'Unnamed device - AA:BB:CC:DD:EE:02');
+	});
+	await check('country counts and filtered rows share one active lookup', () => {
+		let calls = 0;
+		const counts = {}, ctx = {
+			range: 'active', ccFilter: 'DE', inRange: v.inRange, isActive: v.isActive,
+			activeSet() { calls++; return { a: 0, b: 1, c: 8 }; }, rateSet() { return { a: 3, b: 2, c: 0 }; },
+			servers: [ { ip: 'a', cc: 'DE' }, { ip: 'b', cc: 'FR' }, { ip: 'c', cc: 'DE' } ]
+		};
+		const rows = v.visibleServers.call(ctx, undefined, undefined, counts);
+		assert.strictEqual(calls, 1);
+		assert.deepStrictEqual(counts, { DE: 1, FR: 1 });
+		assert.deepStrictEqual(rows, [ ctx.servers[0] ]);
+	});
+	await check('unchanged dots skip map work, but fading, removal and a new style redraw', () => {
+		let uploads = 0, pulses = 0, source = { setData() { uploads++; } };
+		let feats = [ { properties: { ips: '1.1.1.1', fade: 0.8 } } ];
+		const ctx = { map: { getSource: () => source }, styleReady: true,
+			serverFeatures: () => JSON.parse(JSON.stringify(feats)), pulseNew() { pulses++; } };
+		const draw = () => v.drawServers.call(ctx);
+		draw(); draw();
+		assert.strictEqual(uploads, 1);
+		feats[0].properties.fade = 0.6;
+		draw();
+		source = { setData() { uploads++; } };
+		draw();
+		feats = [];
+		draw(); draw();
+		assert.strictEqual(uploads, 4);
+		assert.strictEqual(pulses, 6);
 	});
 	await check('time filter: active / hour / day / all', () => {
 		const now = 1000000, srv = [ 60, 1800, 7200, 90000, 0 ].map((ago, i) => ({ ip: '1.1.1.' + i, ts: ago ? now - ago : 0 }));
