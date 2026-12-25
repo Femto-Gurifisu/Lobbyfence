@@ -289,6 +289,24 @@ grep -q '^server.bind = "192.168.0.1"$' "$W/lighttpd.conf.seen" && grep -q '^\$S
 	&& pass "LobbyFence's web server: the LAN address, and 127.0.0.1 for UniFi's web server" || fail "lighttpd: $(cat "$W/lighttpd.conf.seen")"
 grep -q 'login_leftovers' "$HERE/../unifi/install.sh" && pass "uninstall takes it out of UniFi's web server" || fail "uninstall login"
 
+# stopping it: found among all the gateway's programs with one look, not one "tr" for each of them (a
+# Cloud Gateway has a few hundred: a second every time, ten in an update) - only LobbyFence's own server
+mkdir -p "$W/many" "$W/tools"
+printf '#!/bin/sh\ntrap '\''kill $! 2>/dev/null; exit 0'\'' TERM\nsleep 60 & wait\n' > "$W/many/lighttpd"
+printf '#!/bin/sh\necho x >> "%s/tr.log"\nexec %s "$@"\n' "$W" "$(command -v tr)" > "$W/tools/tr"
+chmod +x "$W/many/lighttpd" "$W/tools/tr"
+"$W/many/lighttpd" -f "$W/svc/run/lighttpd.conf" & S1=$!
+"$W/many/lighttpd" -f "$W/other.conf" & S2=$!
+sh -c 'sleep 60; :' editor "$W/svc/run/lighttpd.conf" & S3=$!
+many=""; n=0; while [ "$n" -lt 60 ]; do sleep 60 & many="$many $!"; n=$((n + 1)); done
+sleep 1; rm -f "$W/svc/run/lighttpd.pid" "$W/tr.log"; : > "$W/tr.log"
+( PATH="$W/tools:$W/bin:$PATH" LF_HOME="$W/svc/home" LF_RUN="$W/svc/run" LF_MAIN=/bin/true sh "$HERE/../unifi/lobbyfence" web-stop ) >/dev/null 2>&1
+up() { [ -n "$(tr '\000' ' ' 2>/dev/null < "/proc/$1/cmdline")" ]; }
+if up "$S1"; then fail "the web server still runs"; elif up "$S2" && up "$S3"; then pass "stopping the web server: LobbyFence's own (its pid file lost), nobody else's"; else fail "stopped another program"; fi
+n="$(grep -c x "$W/tr.log")"; [ "$n" -lt 40 ] && pass "...found with one look through the programs ($n checked)" || fail "asked about every program: $n times"
+# shellcheck disable=SC2086
+kill $S1 $S2 $S3 $many 2>/dev/null; wait 2>/dev/null
+
 # the CGI: the token on LobbyFence's own address; behind UniFi's sign-in, only what
 # UniFi's web server passed on (from 127.0.0.1, with the key) for a signed-in user with matching CSRF tokens
 mkdir -p "$W/svc/home/share" "$W/svc/run"

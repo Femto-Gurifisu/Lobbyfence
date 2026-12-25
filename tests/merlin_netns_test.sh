@@ -60,7 +60,7 @@ cfg() { inr env PATH="$TPATH" LF_SHARE="$LF_HOME/share" LF_CONF_FILE="$LF_HOME/l
 hook() { s="$1"; shift; inr env PATH="$TPATH" /bin/sh "$W/jffs/scripts/$s" "$@" 2>>"$W/stderr.log"; }
 # the web page, through Merlin's web server (add-on settings + service-event)
 page() { inr env PATH="$TPATH" MERLIN_SCRIPTS="$W/jffs/scripts" /usr/bin/python3 "$HERE/merlin_page.py" "$@"; }
-js() { python3 -c "import json,sys; d=json.loads(sys.argv[1]); $1" "$2"; }
+js() { printf '%s' "$2" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); $1"; }
 ipt() { inr "$W/bin/iptables" "$@"; }
 ips() { inr "$W/bin/ipset" "$@"; }
 st() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); $1" "$LF_RUN/status.json"; }
@@ -103,7 +103,15 @@ js "assert d.get('done') and d['code']==0, d" "$out" && pass "page: Save & Apply
 # Save & Apply while the watchdog runs alongside (seen on a real R7000 with FreshTomato:
 # the watchdog started a second loop in the moment the reload had stopped the first - the
 # reload waited 30 s, stopped it by force, and that went on record as a crash)
-loops() { pgrep -f "$LF_HOME/bin/lobbyfence-main daemon" | wc -l | tr -d ' '; }
+# (its own short-lived helpers - subshells - go by its name too: not counted)
+loops() {
+	c=0
+	for p in $(pgrep -f "$LF_HOME/bin/lobbyfence-main daemon"); do
+		pp="$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$p/stat" 2>/dev/null)"
+		[ -n "$pp" ] && ! tr '\0' ' ' 2>/dev/null < "/proc/$pp/cmdline" | grep -q "lobbyfence-main daemon" && c=$((c + 1))
+	done
+	echo "$c"
+}
 rm -f "$LF_HOME/data/crash.log" "$LF_RUN/crash.log"
 ( i=0; while [ $i -lt 400 ] && [ ! -f "$W/wd.stop" ]; do lf watchdog; i=$((i + 1)); done ) & wdp=$!
 t0=$(date +%s); lf reload; rc=$?; took=$(( $(date +%s) - t0 ))
@@ -155,6 +163,16 @@ printf 'other_title Other Addon 1.2\nlobbyfence_cmd ../../x 1/1 cycle\n' > "$LF_
 page event lobbyfence; sleep 1
 ! ls "$LF_RUN" | grep -q '^web.in' && ! grep -q lobbyfence_cmd "$LF_CUSTOM_SETTINGS" && pass "a request with a bad id is dropped" || fail "bad id: $(ls "$LF_RUN")"
 printf 'other_title Other Addon 1.2\nother_mode fast\n' > "$LF_CUSTOM_SETTINGS"
+# JFFS full (a folder in the way of the new file plays it): the page's request stays in the settings file, which is left
+# as it is - and it is done once, not again with every event that follows
+mkdir "$LF_CUSTOM_SETTINGS.tmp"; n0="$(grep -c "zone game: block 9.9.9.8" "$W/run.log")"
+out="$(page send "block game 9.9.9.8")"
+page event lobbyfence; sleep 3; page event lobbyfence; sleep 3
+rmdir "$LF_CUSTOM_SETTINGS.tmp"
+js "assert d['code'] == 0 and '9.9.9.8' in d['stdout'], d" "$out" && [ $(( $(grep -c "zone game: block 9.9.9.8" "$W/run.log") - n0 )) = 1 ] && grep -q "^other_title Other Addon 1.2$" "$LF_CUSTOM_SETTINGS" && grep -q "^other_mode fast$" "$LF_CUSTOM_SETTINGS" \
+	&& pass "JFFS full: the page's request is done once, the other add-on's settings stay" || fail "JFFS full: $out, done $(( $(grep -c "zone game: block 9.9.9.8" "$W/run.log") - n0 )) time(s), $(cat "$LF_CUSTOM_SETTINGS")"
+page send "unlist game 9.9.9.8" >/dev/null
+[ "$(cat "$LF_CUSTOM_SETTINGS")" = "$(printf 'other_title Other Addon 1.2\nother_mode fast')" ] && pass "...with room it is taken out again" || fail "add-on settings: $(cat "$LF_CUSTOM_SETTINGS")"
 
 # --- 6. Merlin rebuilt its firewall: firewall-start puts the rules back
 ipt -D FORWARD -j LF_FWD; ipt -F; for c in $(ipt -S | awk '$1=="-N"{print $2}'); do ipt -X "$c"; done
@@ -301,6 +319,28 @@ hook services-start
 waitfor 'ipt -C FORWARD -j LF_FWD 2>/dev/null && [ -s "$LF_RUN/webui_page" ] && grep -q "LobbyFence" "$W/tmp/menuTree.js" 2>/dev/null' 60 && expect "filtering right after the reboot" "45.10.0.1 ok 99.30.0.1 blocked" "$(probe 45.10.0.1 99.30.0.1)" || fail "boot"
 grep -q "LobbyFence" "$W/tmp/menuTree.js" && pass "page and menu entry back after the reboot" || fail "menu after boot"
 
+# an update on a full flash (the copy that fails is played here): nothing changes, and the filter goes on
+mkdir -p "$W/nocp"
+printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in *servers.txt.new) echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec %s cp "$@"\n' "$MERLIN_SH" > "$W/nocp/cp"
+chmod 755 "$W/nocp/cp"
+p0="$(cat "$LF_RUN/daemon.pid" 2>/dev/null)"
+out="$(inr env PATH="$W/nocp:$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 "$MERLIN_SH" sh "$HERE/../asuswrt-merlin/install.sh" 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "Nothing was changed: the version you have goes on running" && [ -z "$(find "$W/jffs" -name '*.new' -o -name .room)" ] \
+	&& pass "an update on a full flash says so and leaves nothing behind" || fail "full flash: rc $rc $out $(find "$W/jffs" -name '*.new')"
+[ -n "$p0" ] && [ "$(cat "$LF_RUN/daemon.pid" 2>/dev/null)" = "$p0" ] && inr kill -0 "$p0" 2>/dev/null && [ ! -e "$LF_RUN/stopped" ] && ipt -C FORWARD -j LF_FWD 2>/dev/null \
+	&& pass "...the learning loop and the rules go on as if nothing happened" || fail "after the refused update: loop $p0 -> $(cat "$LF_RUN/daemon.pid" 2>&1), $(ls "$LF_RUN" | grep stopped)"
+
+# "Always allow" on a full flash (a folder in the way of the new file plays it): refused, the settings as they were
+mkdir "$LF_HOME/lobbyfence.conf.tmp"; c0="$(md5sum < "$LF_HOME/lobbyfence.conf")"
+out="$(inr env PATH="$TPATH" "$LF_HOME/lobbyfence" allow game 9.9.9.9 2>&1)"; rc=$?
+rmdir "$LF_HOME/lobbyfence.conf.tmp"
+out2="$(inr env PATH="$TPATH" LF_CONF_RESERVE=999999999 "$LF_HOME/lobbyfence" block game 9.9.9.9 2>&1)"; rc2=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "could not be saved" && [ "$rc2" -ne 0 ] && echo "$out2" | grep -q "flash is full" && [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" = "$c0" ] \
+	&& ! ips test lf_game_fa4 9.9.9.9 2>/dev/null && ! ips test lf_game_fb4 9.9.9.9 2>/dev/null \
+	&& pass "Always allow / block on a full flash: refused with the reason, no setting lost" || fail "rule on a full flash: $rc $out / $rc2 $out2"
+lf allow game 9.9.9.9 >/dev/null && ips test lf_game_fa4 9.9.9.9 2>/dev/null && lf unlist game 9.9.9.9 >/dev/null && ! ips test lf_game_fa4 9.9.9.9 2>/dev/null \
+	&& [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" != x ] && pass "...with room it is saved, and taken off again" || fail "rule with room"
+
 # --- 9b. update while running: the page keeps one add-on slot and one tab (the
 # update changes the page's text, so Merlin's helper would not know it again)
 inr env PATH="$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 /bin/sh "$HERE/../asuswrt-merlin/install.sh" > "$W/update.log" 2>&1 \
@@ -312,6 +352,25 @@ page_name="$(cat "$LF_RUN/webui_page")"
 	&& pass "after the update: one page slot, holding the new page" || fail "page slots after the update: $pages ($(ls "$W/www/user"))"
 expect "...and one LobbyFence entry in the menu" 1 "$(grep -c 'tabName: "LobbyFence"' "$W/tmp/menuTree.js")"
 expect "filtering after the update" "45.10.0.1 ok 99.30.0.1 blocked" "$(probe 45.10.0.1 99.30.0.1)"
+
+# --- 9c. this firmware's shell starts a program for every "[", echo and printf, some
+# milliseconds each: Save & Apply once started 1,100 of them (7 seconds on a real
+# router), the learning loop 430 a pass. Counted: each one goes through a script here
+mkdir -p "$W/count"
+cat > "$W/count/.one" <<EOF
+#!$FBB sh
+n="\${0##*/}"; echo "\$n" >> "$W/count.log"
+[ -e "$W/bin/\$n" ] && exec "$W/bin/\$n" "\$@"
+exec "$W/bb/\$n" "\$@"
+EOF
+chmod 755 "$W/count/.one"
+for n in $(ls "$W/bb" "$W/bin" | grep -v '[:/]'); do ln -s .one "$W/count/$n" 2>/dev/null; done
+progs() { : > "$W/count.log"; inr env PATH="$W/count:$TPATH" "$LF_HOME/lobbyfence" "$@" >/dev/null 2>"$W/count.err"; wc -l < "$W/count.log" | tr -d ' '; }
+n1="$(progs apply)"; most="$(sort "$W/count.log" | uniq -c | sort -rn | head -n 5 | awk '{ printf "%s %s ", $1, $2 }')"; n2="$(progs cycle)"
+[ "$n1" -gt 50 ] && [ "$n1" -le 320 ] && [ "$n2" -gt 20 ] && [ "$n2" -le 200 ] && [ ! -s "$W/count.err" ] \
+	&& pass "few programs for the work: Save & Apply starts $n1 of them (it was 1,100), a learning pass $n2 (430)" \
+	|| fail "programs: Save & Apply $n1 ($most), a pass $n2, $(head -n 3 "$W/count.err")"
+expect "...and the filter is as before" "45.10.0.1 ok 99.30.0.1 blocked" "$(probe 45.10.0.1 99.30.0.1)"
 
 # --- 10. uninstall
 inr env PATH="$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 /bin/sh "$HERE/../asuswrt-merlin/install.sh" remove > "$W/remove.log" 2>&1

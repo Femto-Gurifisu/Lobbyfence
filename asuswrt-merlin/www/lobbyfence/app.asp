@@ -24,8 +24,8 @@
 <link rel="apple-touch-icon" href="/user/lobbyfence/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/user/lobbyfence/favicon-32.png">
 <style>
-:root { --lft-bg: #f4f6f9; --lft-card: #ffffff; --lft-text: #1f2933; --lft-muted: #6b7785; --lft-border: #d5dbe3;
-	--lft-accent: #1f6fd1; --lft-accent-text: #ffffff; --lft-danger: #c0392b; --lft-ok: #1e8e3e; --lft-warn: #b7791f; }
+:root { --lft-bg: #f4f6f9; --lft-card: #ffffff; --lft-text: #1f2933; --lft-muted: #626e7c; --lft-border: #d5dbe3;
+	--lft-accent: #1f6fd1; --lft-accent-text: #ffffff; --lft-danger: #c0392b; --lft-ok: #187a34; --lft-warn: #8f5b0e; }
 @media (prefers-color-scheme: dark) {
 	:root { --lft-bg: #15191e; --lft-card: #1d232a; --lft-text: #e6e9ed; --lft-muted: #9aa5b1; --lft-border: #323b45;
 		--lft-accent: #4c9bf0; --lft-accent-text: #0b1520; --lft-danger: #ef6b5b; --lft-ok: #4cc26a; --lft-warn: #e0a84a; }
@@ -51,7 +51,9 @@ html, body { margin: 0; padding: 0; background: var(--lft-bg); color: var(--lft-
 .cbi-button-negative, .cbi-button-remove, .cbi-button-reset { color: var(--lft-danger); }
 .cbi-button-negative.important { background: var(--lft-danger); border-color: var(--lft-danger); color: #fff; }
 .cbi-input-text, .cbi-input-select, .cbi-input-textarea { font: inherit; font-size: 13px; padding: 4px 7px; border-radius: 5px;
-	border: 1px solid var(--lft-border); background: var(--lft-card); color: var(--lft-text); box-sizing: border-box; max-width: 100%; }
+	border: 1px solid var(--lft-border); background: var(--lft-card); color: var(--lft-text); box-sizing: border-box; max-width: 100%; color-scheme: light dark; }
+textarea.lf-debug-text { padding: 6px 8px; border: 1px solid var(--lft-border); border-radius: 5px; background: var(--lft-bg); color: var(--lft-text); color-scheme: light dark; }
+input::placeholder, textarea::placeholder { color: var(--lft-muted); opacity: 1; }
 .cbi-input-invalid { outline: 2px solid var(--lft-danger); }
 .right { text-align: right; }
 .spinning { opacity: .7; }
@@ -60,7 +62,8 @@ html, body { margin: 0; padding: 0; background: var(--lft-bg); color: var(--lft-
 body.modal-overlay-active #modal_overlay { display: flex; }
 body.modal-overlay-active { overflow: hidden; }
 #modal_overlay .modal { background: var(--lft-card); color: var(--lft-text); border-radius: 10px; padding: 16px 18px;
-	width: 100%; max-width: 640px; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
+	width: 100%; max-width: 640px; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); color-scheme: light dark; }
+#modal_overlay a:not(.cbi-button), .alert-message a { color: var(--lft-accent); }
 #modal_overlay .modal h4 { margin: 0 0 10px; font-size: 16px; }
 #lf-notices { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3500; width: min(560px, calc(100% - 24px)); }
 .alert-message { background: var(--lft-card); border: 1px solid var(--lft-border); border-left: 4px solid var(--lft-accent);
@@ -72,6 +75,8 @@ body.modal-overlay-active { overflow: hidden; }
 .cbi-tabmenu { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0 0 8px; border-bottom: 1px solid var(--lft-border); }
 .cbi-tabmenu li { padding: 4px 10px; cursor: pointer; }
 .cbi-tabmenu li.cbi-tab { border-bottom: 2px solid var(--lft-accent); font-weight: 600; }
+.cbi-tabmenu li.cbi-tab-disabled { color: var(--lft-muted); }
+#modal_overlay .cbi-tabmenu li a { color: inherit; text-decoration: none; }
 </style>
 <script src="/user/lobbyfence/lf-merlin.js?v=@LFVER@"></script>
 <script src="/user/lobbyfence/lf-shim.js?v=@LFVER@"></script>

@@ -93,7 +93,7 @@ wget() { echo wget >> calls; return 4; }
 curl() {
     echo curl >> calls
     case "$MODE" in
-        posted) echo "000 $(wc -c < "$LF_RUN/report.body" | tr -d ' ')"; return 28;;
+        posted) echo "000 $(cat "$LF_RUN"/*.body | wc -c | tr -d ' ')"; return 28;;
         failed) echo "000 0"; return 7;;
         rejected) echo "503 1234"; return 0;;
         ok) echo "200 1234"; return 0;;
@@ -158,6 +158,11 @@ fw_override game
     else:
         check(shell("addr_list 4 185.34.107.128 185.34.106.0/23").strip() == "185.34.106.0/23, 185.34.107.128",
               "ipset inputs unchanged")
+    # a router without a zone yet has no data folder: the flash's space is there all the same, and no error text
+    out = shell("""G_DATA="$PWD/etc-like/lobbyfence"; mkdir -p etc-like; ZONES=""
+debug_system 2>&1 | sed -n '/^space/,$p'; echo ----; saved_files 40; echo ----; mkdir -p "$G_DATA/zones"; saved_files 40""").split("----\n")
+    check(out[0].count("%") >= 3 and "No such file" not in "".join(out) and out[1] == "(nothing yet)\n" and "42 Dec" in out[2],
+          "debug report before the first zone: free flash, 'nothing yet' instead of errors")
     preview = shell("do_reports preview")
     check(all(x not in preview for x in ["NotPublic", " xy ", "PrivateGroup", "SecretArg", "Private+", "192.168.1."]),
           "preview strips account names, arguments and LAN addresses")
@@ -200,3 +205,20 @@ echo "manual=$?"
           and len((tmp / "calls").read_text().splitlines()) == 3, "problem cooldown, opt-out and explicit manual send")
     check("PrivateProgress" not in (tmp / "events").read_text() and not (tmp / "run/report.lock").exists()
           and not list((tmp / "run").glob("report.*")), "no client progress, lock or report scratch left behind")
+    # the servers found, sent once a day: the same questions
+    for client, mode, done in (("uclient-fetch", "lost", True), ("uclient-fetch", "refused", False), ("uclient-fetch", "nosend", False),
+                               ("curl", "posted", True), ("curl", "failed", False), ("curl", "rejected", False),
+                               ("wget", "lost", True), ("uclient-fetch", "ok", True), ("curl", "ok", True)):
+        out = shell(f"CLIENT={client}; MODE={mode}\n" + r'''
+rm -f data/share.* calls events; : > events
+share_build() { # one server that is new until it counts as sent
+    grep -q 45.10.0.1 data/share.sent 2>/dev/null && { : > "$1"; : > "$2"; echo "0 0"; return; }
+    echo "fortnite 45.10.0.1" | tee "$2" > "$1"; echo "1 0"
+}
+for i in 1 2; do share_send auto; cat data/share.last; done 2>/dev/null
+cat events
+''')
+        calls, sent = (tmp / "calls").read_text().count("\n"), "45.10.0.1" in ((tmp / "data/share.sent").read_text() if (tmp / "data/share.sent").exists() else "")
+        check(calls == (1 if done else 2) and sent == done and ("sent 1 new game server(s)" in out) == done and ("trying again" in out) == (not done)
+              and ("its answer got lost" in out) == (mode in ("lost", "posted")) and "PrivateProgress" not in out,
+              f"servers: {client} {mode}: " + ("sent once" if done else "tried again later"))

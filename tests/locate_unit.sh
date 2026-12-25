@@ -4,8 +4,10 @@
 # like an import, but only the lines of the addresses being located (checking
 # all 10000 lines of the list on every pass that learned a server took 5-6 s on
 # an Asus router, while those servers waited, blocked in strict mode). Also the
-# pass's own timing, step by step. The real locate step and pass of the router
-# script, run by the given shell with its awk.
+# pass's own timing, step by step. And the export (the Servers file window's
+# list), which leaves out what comes with LobbyFence, reading just as little of it.
+# The real locate step, pass and export of the router script, run by the given
+# shell with its awk.
 #   usage: locate_unit.sh <workdir> [busybox]
 W="$1"; BB="$2"
 HERE="$(cd "$(dirname "$0")" && pwd)"; REPO="$HERE/.."
@@ -15,18 +17,19 @@ fail() { echo "FAIL: $*"; FAILS=$((FAILS + 1)); }
 [ -n "$W" ] || { echo "usage: $0 <workdir> [busybox]"; exit 2; }
 rm -rf "$W"; mkdir -p "$W/bin"
 if [ -n "$BB" ]; then
-	for t in awk sed sort cat mv rm wc tr date; do ln -s "$BB" "$W/bin/$t"; done
+	for t in awk sed sort cat mv rm wc tr date cut; do ln -s "$BB" "$W/bin/$t"; done
 	SH="$BB sh"
 else
 	SH=sh
 fi
 
-# one locate step: <servers list> <kept locations> <addresses waiting> -> geo.cache, pending, lfawk.lines
+# one locate step: <servers list> <kept locations> <addresses waiting> [<data centres' networks>] -> geo.cache, pending, lfawk.lines
 run() {
 	rm -rf "$W/r"; mkdir -p "$W/r/run" "$W/r/state" "$W/r/data" "$W/r/share"
 	cp "$REPO/files/usr/share/lobbyfence/lobbyfence.awk" "$W/r/share/"
 	[ -n "$1" ] && cp "$1" "$W/r/share/servers.txt"
 	[ -n "$2" ] && cp "$2" "$W/r/data/shared.cache"
+	[ -n "$4" ] && cp "$4" "$W/r/share/networks.txt"
 	: > "$W/r/state/geo.cache"
 	awk '{ print $1, 1797278000 }' "$3" > "$W/r/state/zone1.ips"
 	{
@@ -78,6 +81,51 @@ n="$(awk '{ s += $1 } END { print s + 0 }' "$W/r/run/lfawk.lines")"
 [ "$(wc -l < "$W/r/state/geo.cache")" -eq "$want" ] && [ "$n" -lt 400 ] \
 	&& pass "the real list: $want of the 60 addresses found, lobbyfence.awk given $n lines to read (not the list's 10000)$(case "$s$e" in *N*|'') ;; *) echo " - $(( (e - s) / 1000000 )) ms here";; esac)" \
 	|| fail "real list: found $(wc -l < "$W/r/state/geo.cache") of $want, lobbyfence.awk read $n lines"
+
+# --- the data centres' networks (networks.txt): a new server in one of them is placed by it, after the known locations
+printf '# LobbyFence\nlobbyfence-networks 1\n@1 50.11 8.68 DE\n@2 38.9071 -77.0368 US\n8.221 48/21:2\n9.9 0/16:1\n34.11 0/17:2 128/17:1\n34.110 0/16:1\n' > "$W/networks.txt"
+printf '34.11.115.145\n34.11.128.1\n34.11.127.255\n8.221.55.9\n8.221.56.1\n8.221.47.255\n9.9.9.9\n34.1.1.1\n2001:db8::34.11\n' > "$W/pending.net"
+run "$W/servers.txt" "" "$W/pending.net" "$W/networks.txt"
+got="$(sort "$W/r/state/geo.cache" | tr '\n' '|')"
+[ "$got" = "34.11.115.145 38.9071 -77.0368 US 1797278000|34.11.127.255 38.9071 -77.0368 US 1797278000|34.11.128.1 50.11 8.68 DE 1797278000|8.221.55.9 38.9071 -77.0368 US 1797278000|9.9.9.9 47.1 8.5 CH 1797278000|" ] \
+	&& pass "a new server in a data centre's network is placed by it - one that is known itself keeps its own place" || fail "by network: $got"
+[ "$(sort "$W/r/run/pending" | tr '\n' ' ')" = "2001:db8::34.11 34.1.1.1 8.221.47.255 8.221.56.1 " ] && grep -q "located 4 server address(es) by their data centre's network (no lookup)" "$W/r/run/log" \
+	&& [ -z "$(ls "$W/r/run" | grep -v '^pending$\|^pending.at$\|^log$\|^lfawk.lines$')" ] \
+	&& pass "...the ones next to them still wait for a lookup, the log says how many were found, nothing left behind" || fail "pending: $(cat "$W/r/run/pending") / $(cat "$W/r/run/log") / $(ls "$W/r/run")"
+# the real list: servers LobbyFence knows, as if it didn't
+{ grep '^[0-9]' "$REAL" | awk 'NR % 120 == 1 { print $1 }' | head -n 100; } > "$W/pending.real"
+s="$(date +%s%N 2>/dev/null)"
+run "" "" "$W/pending.real" "$REPO/files/usr/share/lobbyfence/networks.txt"
+e="$(date +%s%N 2>/dev/null)"
+awk 'NR == FNR { la[$1] = $2; lo[$1] = $3; next } ($1 in la) { n++; a = la[$1] - $2; o = lo[$1] - $3; if (a * a > 1.2 || o * o > 2.5) far = far " " $1 } END { print n + 0, "x" far }' "$REAL" "$W/r/state/geo.cache" > "$W/real.got"
+read -r n far < "$W/real.got"
+[ "$n" -ge 90 ] && [ "$far" = x ] && pass "the real list: $n of 100 known servers placed by their network alone, each where it was located$(case "$s$e" in *N*|'') ;; *) echo " - $(( (e - s) / 1000000 )) ms here";; esac)" || fail "real networks: $n placed, far off: $far"
+
+# --- the export: the same as with the whole list, but lobbyfence.awk reads only the lines about this router's servers
+rm -rf "$W/x"; mkdir -p "$W/x/run" "$W/x/state" "$W/x/data/zones" "$W/x/share"
+cp "$REPO/files/usr/share/lobbyfence/lobbyfence.awk" "$REAL" "$W/x/share/"
+of() { awk -v g="$1" '$1 == "game" { on = ($2 == g); next } on && NF == 5' "$REAL"; }   # a game's lines of the list
+{ of cod | head -n 40; of apex | head -n 15; } | awk '{ print $1, 1797000000 }' > "$W/x/state/z1.ips"      # (15 are another game's in the list)
+seq 1 25 | sed 's/^/11.1.1./; s/$/ 1797000000/' >> "$W/x/state/z1.ips"
+of fortnite | awk 'NR <= 5 { print $1, 1797000000 }' > "$W/x/state/z2.ips"
+awk '{ print $1, 50.1, 8.6, "DE", 1797000000 }' "$W/x/state/z1.ips" "$W/x/state/z2.ips" > "$W/x/state/geo.cache"
+{ of cod | tail -n 30 | awk '{ print $1, $2, $3, $4, $5, "cod" }'; seq 1 9 | sed 's/^/11.1.2./; s/$/ 1 2 FR 1797000000 cod/'; echo "11.1.2.77 1 2 FR 1797000000 apex own"; } > "$W/x/data/shared.cache"
+{
+	echo "LF_RUN=$W/x/run; LF_STATE=$W/x/state; G_DATA=$W/x/data; LF_SHARE=$W/x/share; LF_AWK=$W/x/share/lobbyfence.awk; LF_VERSION=1; ZONES='z1 z2'"
+	echo 'load_config() { :; }; ensure_dirs() { :; }; config_get() { eval "$1=\"Zone \$2\""; }; zone_server_list() { [ "$1" = z1 ] && Z_LIST=cod || Z_LIST=fortnite; }'
+	echo 'lfawk() { local op="$1"; shift; for f in "$@"; do [ -f "$f" ] && wc -l < "$f" >> "$LF_RUN/lfawk.lines"; done; awk -v op="$op" -f "$LF_AWK" "$@"; }'
+	sed -n '/^do_export() {/,/^}/p' "$REPO/files/usr/sbin/lobbyfence"
+	echo 'do_export'
+} > "$W/x/t.sh"
+PATH="$W/bin:$PATH" $SH "$W/x/t.sh" | grep -v '^# exported ' > "$W/x/got.txt"
+n="$(awk '{ s += $1 } END { print s + 0 }' "$W/x/run/lfawk.lines")"
+printf 'cod Zone z1\nfortnite Zone z2\n' > "$W/x/names"; { sed 's/^/cod /' "$W/x/state/z1.ips"; sed 's/^/fortnite /' "$W/x/state/z2.ips"; } > "$W/x/pairs"
+PATH="$W/bin:$PATH" awk -v op=export -v when=x -f "$W/x/share/lobbyfence.awk" "$W/x/state/geo.cache" "$W/x/names" "$W/x/pairs" "$W/x/data/shared.cache" "$REAL" \
+	| grep -v '^# exported ' > "$W/x/want.txt"
+cmp -s "$W/x/got.txt" "$W/x/want.txt" && grep -qx '# builtin cod 70 Zone z1' "$W/x/got.txt" && [ "$(grep -c '^11[.]1[.]1[.]' "$W/x/got.txt")" -eq 25 ] && [ "$(grep -c ' imported$' "$W/x/got.txt")" -eq 9 ] \
+	&& pass "the export leaves out exactly what comes with LobbyFence, as when it read the whole list" || fail "export: $(diff "$W/x/got.txt" "$W/x/want.txt" | head -5) $(grep '^# builtin' "$W/x/got.txt")"
+[ "$n" -lt 500 ] && [ -z "$(ls "$W/x/run" | grep -v '^lfawk.lines$')" ] \
+	&& pass "lobbyfence.awk was given $n lines for it (not the list's $(grep -c '^[0-9]' "$REAL")), nothing left behind" || fail "export read $n lines, left $(ls "$W/x/run")"
 
 # --- a pass that learned servers: how long it took, step by step (diag and the
 # reports say - in strict mode a new server waits for its pass)

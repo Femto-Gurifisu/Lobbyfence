@@ -66,8 +66,8 @@
 })();
 </script>
 <style>
-:root { --lft-bg: #f4f6f9; --lft-card: #ffffff; --lft-text: #1f2933; --lft-muted: #6b7785; --lft-border: #d5dbe3;
-	--lft-accent: #1f6fd1; --lft-accent-text: #ffffff; --lft-danger: #c0392b; --lft-ok: #1e8e3e; --lft-warn: #b7791f; }
+:root { --lft-bg: #f4f6f9; --lft-card: #ffffff; --lft-text: #1f2933; --lft-muted: #626e7c; --lft-border: #d5dbe3;
+	--lft-accent: #1f6fd1; --lft-accent-text: #ffffff; --lft-danger: #c0392b; --lft-ok: #187a34; --lft-warn: #8f5b0e; }
 @media (prefers-color-scheme: dark) {
 	:root { --lft-bg: #15191e; --lft-card: #1d232a; --lft-text: #e6e9ed; --lft-muted: #9aa5b1; --lft-border: #323b45;
 		--lft-accent: #4c9bf0; --lft-accent-text: #0b1520; --lft-danger: #ef6b5b; --lft-ok: #4cc26a; --lft-warn: #e0a84a; }
@@ -93,7 +93,9 @@ html, body { margin: 0; padding: 0; background: var(--lft-bg); color: var(--lft-
 .cbi-button-negative, .cbi-button-remove, .cbi-button-reset { color: var(--lft-danger); }
 .cbi-button-negative.important { background: var(--lft-danger); border-color: var(--lft-danger); color: #fff; }
 .cbi-input-text, .cbi-input-select, .cbi-input-textarea { font: inherit; font-size: 13px; padding: 4px 7px; border-radius: 5px;
-	border: 1px solid var(--lft-border); background: var(--lft-card); color: var(--lft-text); box-sizing: border-box; max-width: 100%; }
+	border: 1px solid var(--lft-border); background: var(--lft-card); color: var(--lft-text); box-sizing: border-box; max-width: 100%; color-scheme: light dark; }
+textarea.lf-debug-text { padding: 6px 8px; border: 1px solid var(--lft-border); border-radius: 5px; background: var(--lft-bg); color: var(--lft-text); color-scheme: light dark; }
+input::placeholder, textarea::placeholder { color: var(--lft-muted); opacity: 1; }
 .cbi-input-invalid { outline: 2px solid var(--lft-danger); }
 .right { text-align: right; }
 .spinning { opacity: .7; }
@@ -102,7 +104,8 @@ html, body { margin: 0; padding: 0; background: var(--lft-bg); color: var(--lft-
 body.modal-overlay-active #modal_overlay { display: flex; }
 body.modal-overlay-active { overflow: hidden; }
 #modal_overlay .modal { background: var(--lft-card); color: var(--lft-text); border-radius: 10px; padding: 16px 18px;
-	width: 100%; max-width: 640px; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); }
+	width: 100%; max-width: 640px; box-shadow: 0 10px 40px rgba(0, 0, 0, .35); color-scheme: light dark; }
+#modal_overlay a:not(.cbi-button), .alert-message a { color: var(--lft-accent); }
 #modal_overlay .modal h4 { margin: 0 0 10px; font-size: 16px; }
 #lf-notices { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 3500; width: min(560px, calc(100% - 24px)); }
 .alert-message { background: var(--lft-card); border: 1px solid var(--lft-border); border-left: 4px solid var(--lft-accent);
@@ -114,6 +117,8 @@ body.modal-overlay-active { overflow: hidden; }
 .cbi-tabmenu { list-style: none; display: flex; gap: 4px; padding: 0; margin: 0 0 8px; border-bottom: 1px solid var(--lft-border); }
 .cbi-tabmenu li { padding: 4px 10px; cursor: pointer; }
 .cbi-tabmenu li.cbi-tab { border-bottom: 2px solid var(--lft-accent); font-weight: 600; }
+.cbi-tabmenu li.cbi-tab-disabled { color: var(--lft-muted); }
+#modal_overlay .cbi-tabmenu li a { color: inherit; text-decoration: none; }
 </style>
 <script src="lobbyfence/lf-shim.js?v=@LFVER@"></script>
 <script src="lobbyfence/lf-i18n.js?v=@LFVER@"></script>
@@ -186,34 +191,6 @@ body.modal-overlay-active { overflow: hidden; }
 				LF.E('p', {}, [ parts[0], LF.E('code', {}, '/data/lobbyfence/lobbyfence url'), parts.slice(1).join('%s') ]) ]));
 		});
 	}
-	/* the map and its panel down to the buttons at the bottom: this page is
-	   LobbyFence alone, so they take the window's height that is left (the map
-	   page's own 72% would leave a gap under Save & Apply) - wide windows only:
-	   on a narrow one the panel goes under the map and the page scrolls */
-	(function() {
-		var root = document.documentElement, queued = false;
-		function fit() {
-			queued = false;
-			var w = document.querySelector('.lf-mapwrap'), f = document.getElementById('lf-footer'), app = document.querySelector('.lf-app');
-			var fr = f && f.getBoundingClientRect();
-			/* (not in Borderless or Full screen: the map page fills the window itself
-			   there, its buttons in the toolbar - nor while the buttons are hidden) */
-			if (!w || !fr || !app || app.classList.contains('lf-full') || window.innerWidth <= 960 || !fr.height) {
-				root.style.removeProperty('--lf-maph');
-				return;
-			}
-			/* worked out from the window, not from the map's height now: what is
-			   above the map and what is between its bottom and the buttons' */
-			var wr = w.getBoundingClientRect(), top = wr.top + window.pageYOffset, below = fr.bottom - wr.bottom;
-			var want = Math.max(440, Math.floor(window.innerHeight - top - below - 6));
-			if (Math.abs(want - wr.height) > 2)
-				root.style.setProperty('--lf-maph', want + 'px');
-		}
-		function soon() { if (!queued) { queued = true; window.requestAnimationFrame(fit); } }
-		window.addEventListener('resize', soon);
-		/* (the map page's parts appearing, and its mode changing: Borderless / Full screen) */
-		new MutationObserver(soon).observe(document.getElementById('view'), { childList: true, subtree: true, attributes: true, attributeFilter: [ 'class' ] });
-	})();
 	/* behind UniFi's sign-in, and it has ended (or this browser isn't signed in): back to UniFi */
 	function unifiSignin() {
 		var v = document.getElementById('view');

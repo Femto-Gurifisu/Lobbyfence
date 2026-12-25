@@ -11,6 +11,8 @@
 #   normalize  -> the same configuration, cleanly re-written (invalid lines dropped)
 #   edit       -> normalize with one change: -v op=set|add_list|del_list|delete|section
 #                 -v sec=<section> [-v opt=<option>] [-v val=<value / section type>]
+#   batch      -> the same with many: "add_list|del_list lobbyfence.<sec>.<opt>=<val>", one per
+#                 line, come first, then the line "#lf-settings", then the configuration
 #   get        -> value of -v sec / -v opt (list items separated by spaces); exit 1 if unset
 #   ops        -> normalize with the changes in -v opsfile=<file> replayed onto it, one per
 #                 line, fields separated by tabs and %-encoded (%25 % , %09 tab, %0A ...):
@@ -67,6 +69,12 @@ function squote(v,   n, p, i, o) {
 }
 
 # --------------------------------------------------------------- parsing
+
+mode == "batch" && !settings {
+	if ($0 == "#lf-settings") settings = 1
+	else change[++nchange] = $0
+	next
+}
 
 {
 	sub(/\r$/, "")
@@ -133,6 +141,18 @@ function apply_edit(   k, i, j, vc) {
 		cnt[k] = j
 	} else if (op == "delete") {
 		kind[k] = "gone"
+	}
+}
+
+function apply_batch(   n, i, p) {
+	for (n = 1; n <= nchange; n++) {
+		p = change[n]
+		if (p !~ /^(add|del)_list lobbyfence\.[A-Za-z0-9_]+\.[A-Za-z0-9_]+=/) continue
+		i = index(p, " "); op = substr(p, 1, i - 1)
+		i = index(p, "."); p = substr(p, i + 1)
+		i = index(p, "."); sec = substr(p, 1, i - 1); p = substr(p, i + 1)
+		i = index(p, "="); opt = substr(p, 1, i - 1); val = substr(p, i + 1)
+		apply_edit()
 	}
 }
 
@@ -211,6 +231,7 @@ function apply_ops(file,   line, n, f, i) {
 
 END {
 	if (mode == "edit") { apply_edit(); emit_text() }
+	else if (mode == "batch") { apply_batch(); emit_text() }
 	else if (mode == "ops") { apply_ops(opsfile); emit_text() }
 	else if (mode == "normalize") emit_text()
 	else if (mode == "shell") emit_shell()

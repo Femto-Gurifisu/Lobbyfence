@@ -8,6 +8,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
@@ -26,6 +27,7 @@ WWWEXT = pathlib.Path(ENV["LF_WWWEXT"])
 TOKEN = (W / "nvram/http_id").read_text().strip()
 results = []
 cgi_log = []
+refused = []        # requests FreshTomato's web server hung up on
 
 
 def check(name, cond, detail=""):
@@ -39,12 +41,16 @@ def inr(*cmd, data=None):
     return subprocess.run(["nsenter", "-t", RTR, "-n", "-m"] + env + list(cmd), input=data, capture_output=True, timeout=60)
 
 
+def http_id():
+    return (W / "nvram/http_id").read_text().strip()
+
+
 def asp(text):
     """what FreshTomato's web server does with <% ... %>"""
     def rep(m):
         e = m.group(1).strip()
         if e.startswith("nvram("):
-            return "\nnvram = {\n\t'http_id': '%s',\n\t'lan_ipaddr': '192.168.1.1',\n\t'web_mx': '',\n\t'wl_unit': '0'};\n" % TOKEN
+            return "\nnvram = {\n\t'http_id': '%s',\n\t'lan_ipaddr': '192.168.1.1',\n\t'web_mx': '',\n\t'wl_unit': '0'};\n" % http_id()
         if e.startswith("ident("):
             return "router"
         if e.startswith("version("):
@@ -63,6 +69,10 @@ def main():
         path = req.url.split("http://router.test", 1)[1].split("?")[0].split("#")[0]
         if path == "/ext/cgi-bin/lobbyfence.cgi":
             body = req.post_data_buffer or b""
+            # (FreshTomato 2026.6: only with the id its pages have, in the address - it hangs up otherwise)
+            if urllib.parse.parse_qs(urllib.parse.urlsplit(req.url).query).get("_http_id") != [http_id()]:
+                refused.append(req.url)
+                return route.abort("connectionclosed")
             cgi_log.append(body.split(b"\n")[1].decode() if b"\n" in body else "")
             r = inr(str(WWWEXT / "cgi-bin/lobbyfence.cgi"), data=body + b"\n")
             return route.fulfill(status=200, content_type="text/html", body=r.stdout)
@@ -70,6 +80,8 @@ def main():
             return route.fulfill(content_type="text/javascript", body=TOMATO_JS.read_bytes())
         if path == "/tomato.css":
             return route.fulfill(content_type="text/css", body=TOMATO_CSS.read_bytes())
+        if re.fullmatch(r"/[a-z0-9-]+\.css", path) and (TOMATO_CSS.parent / path[1:]).exists():
+            return route.fulfill(content_type="text/css", body=(TOMATO_CSS.parent / path[1:]).read_bytes())
         if path.startswith("/ext/"):
             f = WWWEXT / path[len("/ext/"):]
             if not f.exists():
@@ -105,6 +117,63 @@ def main():
         nav = page.locator("#navi").inner_text()
         check("FreshTomato frame: menu drawn by the firmware's own tomato.js", "Administration" in nav and "Status" in nav, nav[:200])
         check("FreshTomato menu has the LobbyFence entry (added at start)", page.locator("#navi a[href='ext/lobbyfence.asp']").count() == 1, nav[-200:])
+        # the way to the map's own window: a button nobody misses, flashing for a moment, until it is pointed at
+        LOOK = """() => { const a = document.getElementById('lf-open'), r = a.getBoundingClientRect(), c = getComputedStyle(a),
+            f = document.getElementById('lf-frame').getBoundingClientRect(), i = document.getElementById('ident').getBoundingClientRect(),
+            lum = s => { const v = s.match(/[\\d.]+/g).slice(0, 3).map(n => { n /= 255; return n <= .03928 ? n / 12.92 : ((n + .055) / 1.055) ** 2.4; });
+                return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; }, l = [lum(c.color), lum(c.backgroundColor)].sort((x, y) => y - x);
+            return { size: [r.width, r.height], font: parseFloat(c.fontSize), bold: +c.fontWeight >= 700, back: c.backgroundColor, line: c.textDecorationLine,
+                     contrast: (l[0] + .05) / (l[1] + .05), flash: a.getAnimations().map(n => { const t = n.effect.getTiming(); return [t.duration, t.iterations]; }),
+                     clear: document.elementFromPoint(r.left + r.width / 2, r.bottom - 2) === a && f.top - r.bottom >= 4 && i.right <= r.left
+                            && Math.abs((i.top + i.bottom) / 2 - (r.top + r.bottom) / 2) < 4 && r.right <= f.right + 1 }; }"""
+        fine = lambda k, back: k["size"][1] >= 28 and k["size"][0] >= 120 and k["font"] >= 13 and k["bold"] and k["contrast"] > 7 and k["clear"] \
+            and k["back"] == back and k["line"] == "none"
+        try:
+            page.wait_for_function("document.getElementById('lf-open').getAnimations().length > 0", timeout=40000)
+        except Exception:
+            pass
+        look = page.evaluate(LOOK)
+        check("'Open full window': a button that flashes slowly for a moment (not on and on) once the page is there",
+              page.locator("#lf-open").inner_text().startswith("Open full window") and len(look["flash"]) == 1
+              and look["flash"][0][0] >= 1000 and look["flash"][0][0] * look["flash"][0][1] <= 20000, look)
+        page.locator("#lf-open").hover()
+        look = page.evaluate(LOOK)
+        check("... pointed at, it stops flashing", look["flash"] == [] and fine(look, "rgb(255, 217, 104)"), look)
+        page.mouse.move(5, 5)
+        bad, schemes = [], sorted(f.stem for f in TOMATO_CSS.parent.glob("*.css") if f.stem not in ("tomato", "at", "style"))
+        for s in [""] + schemes:
+            page.evaluate("""s => new Promise(done => { const o = document.getElementById('scheme'); if (o) o.remove(); if (!s) return done();
+                const l = document.createElement('link'); l.id = 'scheme'; l.rel = 'stylesheet'; l.href = '/' + s + '.css'; l.onload = l.onerror = done;
+                document.querySelector('link[rel=stylesheet]').after(l); })""", s)
+            page.wait_for_timeout(120)
+            look = page.evaluate(LOOK)
+            page.locator("#lf-open").hover()
+            over = page.evaluate(LOOK)
+            page.mouse.move(5, 5)
+            if not fine(look, "rgb(255, 194, 26)") or not fine(over, "rgb(255, 217, 104)") or look["size"] != over["size"]:
+                bad.append([s or "tomato", look, over])
+        page.evaluate("() => { const o = document.getElementById('scheme'); if (o) o.remove(); }")
+        check("... and it looks the same in each of FreshTomato's color schemes (%d): big enough, readable, not covered by the map" % len(schemes),
+              not bad, bad[:2])
+        calm = ctx.new_page()
+        calm.emulate_media(reduced_motion="reduce")
+        calm.goto("http://router.test/ext/lobbyfence.asp")
+        calm.wait_for_function("document.getElementById('lf-open').className === 'lf-flash'", timeout=40000)
+        check("... no flashing for people who asked their system for less motion", calm.evaluate(LOOK)["flash"] == [], calm.evaluate(LOOK))
+        calm.close()
+        phone = b.new_context(viewport={"width": 390, "height": 844}, screen={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone.route("**/*", lambda r: r.abort())
+        phone.route("http://router.test/**", site)
+        ph = phone.new_page()
+        ph.goto("http://router.test/ext/lobbyfence.asp")
+        try:
+            ph.wait_for_function("getComputedStyle(document.getElementById('lf-phone')).display === 'block'", timeout=40000)
+        except Exception:
+            pass
+        check("on a phone: the big 'phone layout' button instead, nothing flashes beside it",
+              ph.locator("#lf-phone").is_visible() and ph.evaluate(LOOK)["flash"] == [], ph.evaluate(LOOK))
+        phone.close()
+
         fr = page.frame_locator("#lf-frame")
         frame = None
         try:
@@ -138,13 +207,14 @@ def main():
         check("the map frame is clean (tomato.js's Array changes not in it)", frame.evaluate("typeof Array.prototype.remove") == "undefined"
               and page.evaluate("typeof Array.prototype.remove") == "function")
         frame.wait_for_function("document.querySelector('.lf-panel') && document.querySelector('.lf-panel').innerText.includes('Running')", timeout=20000)
+        check("FreshTomato 2026.6: every request to the router's script has the page's id in its address", not refused and len(cgi_log) > 2, refused[:2])
         panel = fr.locator(".lf-panel").inner_text()
         check("router status through the CGI: running, game packets counted", "Running" in panel and re.search(r"Game packets: [1-9]", panel), panel[:300])
         check("lag panel hidden when the router has no netem for its kernel", fr.locator(".lf-lag").count() == 0 or not fr.locator(".lf-lag").first.is_visible())
         fr.locator(".lf-search select").last.select_option("all")
         frame.wait_for_function("document.querySelectorAll('.lf-row').length >= 1", timeout=10000)
         inside = fr.locator(".lf-list").inner_text()
-        fr.locator(".lf-tabs [data-tab=out]").click()
+        fr.locator(".lf-tabs [data-list=out]").click()
         frame.wait_for_function("document.querySelector('.lf-list') && document.querySelector('.lf-list').innerText.includes('80.20.0.1')", timeout=10000)
         outside = fr.locator(".lf-list").inner_text()
         check("servers learned by the router listed (45.10.0.1 inside, 80.20.0.1 outside)", "45.10.0.1" in inside and "80.20.0.1" in outside, [inside[:200], outside[:200]])
@@ -187,6 +257,34 @@ def main():
         frame.wait_for_selector(".lfs", timeout=15000)
         txt = frame.locator(".lfs").inner_text()
         check("Settings tab: general settings and the zone", "Enable LobbyFence" in txt and "Game" in txt, txt[:200])
+        # the browser's Back button goes from Settings to the map (and Forward to Settings again)
+        frame.evaluate("history.back()")
+        page.wait_for_timeout(1500)
+        frame = page.frame(url=re.compile(r".*/ext/lobbyfence/app\.asp.*"))
+        try:
+            frame.wait_for_selector(".lf-app", timeout=20000)
+            back = frame.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            back = str(e)[:200]
+        frame.evaluate("history.forward()")
+        page.wait_for_timeout(1500)
+        frame = page.frame(url=re.compile(r".*/ext/lobbyfence/app\.asp.*"))
+        try:
+            frame.wait_for_selector(".lfs", timeout=20000)
+            fwd = frame.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            fwd = str(e)[:200]
+        check("the browser's Back button goes from Settings to the map, Forward to Settings again", (back, fwd) == ("map", "settings"), (back, fwd))
+        ta = frame.locator("[data-zone=game] textarea[data-opt=remote_port]")
+        rows = [ ta.evaluate("t => t.rows") ]
+        for n in (5, 20):
+            ta.evaluate("(t, n) => { const v = t.value; t.value = Array.from({ length: n }, (x, i) => String(4000 + i)).join('\\n'); t.dispatchEvent(new Event('input')); window.__v = v; }", n)
+            rows.append(ta.evaluate("t => t.rows"))
+        frame.locator("#lf-reset").click()
+        page.wait_for_timeout(2500)
+        frame = page.frame(url=re.compile(r".*/ext/lobbyfence/app\.asp.*"))
+        frame.wait_for_selector(".lfs", timeout=15000)
+        check("Settings: a list's box is as high as the list (2 to 8 lines)", rows == [ 2, 5, 8 ], rows)
         iv = frame.locator("[data-section=globals] input[data-opt=interval]")
         iv.fill("abc")
         page.wait_for_timeout(1200)
@@ -196,6 +294,12 @@ def main():
         staged = (RUN / "staged.conf").read_text() if (RUN / "staged.conf").exists() else ""
         check("a good value is kept on the router", "option interval '30'" in staged, staged[:300])
         frame.locator("[data-zone=game] .lfs-zhead").click() if not frame.locator("[data-zone=game] textarea[data-opt=device]").is_visible() else None
+        frame.locator("[data-zone=game]").get_by_role("button", name="Delete zone").click()
+        asked = frame.locator(".modal").is_visible() and "Delete the zone" in frame.locator(".modal").inner_text()
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(200)
+        check("Settings: Escape closes the window that asks before a zone is deleted, and the zone stays",
+              asked and not frame.locator(".modal").is_visible() and frame.locator("[data-zone=game]").count() == 1, asked)
         sel = frame.locator("[data-zone=game] [data-row=device] select")
         opts = sel.locator("option").all_inner_texts()
         check("device suggestions from the router; a host name with HTML is cleaned, never run", any("Console - 192.168.1.100" in o and "<" not in o for o in opts)
@@ -326,7 +430,21 @@ def main():
               [ok, zones_before, zones_after, r.returncode, opts])
         rp.close()
 
-        real = [e for e in errs if "favicon" not in e and "404" not in e]
+        # (its own tomato.js uses the old "unload" event, which newer browsers say something about)
+        # the router restarted while the page was open, and has another id: the page goes on with the new one
+        ip = ctx.new_page()
+        ip.goto("http://router.test/ext/lobbyfence/app.asp")
+        ip.wait_for_selector(".lf-app", timeout=30000)
+        ip.wait_for_timeout(1500)
+        first = len(refused)
+        (W / "nvram/http_id").write_text("TID0fedcba987654321\n")
+        n = len(cgi_log)
+        ip.wait_for_function("window.LF_TOKEN === 'TID0fedcba987654321'", timeout=30000)
+        ip.wait_for_timeout(2500)
+        check("the router has a new id after a restart: the page takes it over by itself and goes on", first == 0 and len(refused) >= 1 and len(cgi_log) > n
+              and not ip.locator(".alert-message.error").count(), [first, len(refused), cgi_log[n:n + 3], ip.locator(".alert-message").all_inner_texts()[:2]])
+        ip.close()
+        real = [e for e in errs if "favicon" not in e and "404" not in e and "unload is not allowed" not in e and "ERR_CONNECTION_CLOSED" not in e]
         check("no JavaScript errors", not real, real[:6])
         b.close()
 

@@ -131,8 +131,33 @@ function validateCountry(section_id, value) {
 	document.head.appendChild(s);
 })();
 
+/* This page saves every change by itself, and after a save LuCI forgets the settings and
+   reads them again: until they are back, the ones just saved stay ("Edit" pressed at that
+   moment found no zone). The Map page does the same */
+function keepWhileReading() {
+	var st = uci.state, unload = uci.unload, load = uci.load, kept = null;
+	if (!st || typeof unload !== 'function' || typeof load !== 'function')
+		return;
+	uci.unload = function() {
+		kept = null;
+		if (st.values && st.values.lobbyfence) {
+			kept = {};
+			uci.sections('lobbyfence').forEach(function(s) { kept[s['.name']] = Object.assign({}, uci.get('lobbyfence', s['.name'])); });
+		}
+		return unload.apply(uci, arguments);
+	};
+	uci.load = function() {
+		var asked = load.apply(uci, arguments);   /* (first: LuCI only asks for what it does not have) */
+		if (kept && !st.values.lobbyfence)
+			st.values.lobbyfence = kept;          /* the answer takes their place */
+		kept = null;
+		return asked;
+	};
+}
+
 return view.extend({
 	load: function() {
+		keepWhileReading();
 		return Promise.all([
 			uci.load('lobbyfence'),
 			L.resolveDefault(fs.exec('/usr/sbin/lobbyfence', [ 'devices' ]), null),
@@ -160,7 +185,7 @@ return view.extend({
 		o = s.option(form.Value, 'interval', _('Learning interval'),
 			_('Seconds between passes that collect newly seen servers, locate them and update the filter.'));
 		o.datatype = 'and(uinteger,range(15,3600))';
-		o.placeholder = '60';
+		o.placeholder = '20';
 
 		o = s.option(form.Flag, 'log_blocked', _('Log blocked connections'),
 			_('Writes a rate-limited line to the system log for every dropped connection attempt.'));
@@ -260,6 +285,7 @@ return view.extend({
 			add('remote_port', _('server %s'));
 			add('local_port', _('device %s'));
 			add('port', _('either side %s'));
+			add('tcp_port', _('server over TCP too %s'));
 			return parts.length ? E('span', {}, [ parts.join('; ') ]) : E('em', {}, [ _('none - all of its traffic') ]);
 		};
 
@@ -276,6 +302,16 @@ return view.extend({
 		o = s.option(form.DynamicList, 'local_port', _('Device ports'),
 			_('Ports the game uses on your device.'));
 		o.datatype = 'portrange';
+		o.modalonly = true;
+
+		o = s.option(form.DynamicList, 'tcp_port', _('Server ports over TCP too'),
+			_('For a zone that filters UDP: server ports to filter over TCP as well. Some games go on over TCP when their server is blocked over UDP (Marvel Rivals: 7700-7799).'));
+		o.datatype = 'portrange';
+		o.modalonly = true;
+
+		o = s.option(form.Flag, 'block_relays', _('Block relays'),
+			_('Some games reach a blocked server through a relay, on another high port each time. This closes that way: the zone also checks every server on UDP ports from 10000 on by its location - also those of voice chats on its devices -, and always blocks relays that answer from all over the world. For Marvel Rivals this is on from the start.'));
+		o.default = '0';
 		o.modalonly = true;
 
 		o = s.option(form.DynamicList, 'country', _('Allowed countries'),

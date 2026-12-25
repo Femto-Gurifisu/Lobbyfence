@@ -110,7 +110,7 @@ function themeTable() {
 			      'btn': '#1f2024', 'hover': '#1d1e22', 'accent': '#d4d4d8', 'accent-text': '#111214' },
 			overlay: { circle: '#d4d4d8', circleSel: '#ffffff', circleFill: 0.12, allowed: '#22c55e', blocked: '#ef4444', unknown: '#6b7280' },
 			map: { land: '#1b1c1f', water: '#0b0b0c', landuse: '#1f2023', road: '#2c2d32', building: '#242529',
-			       border: '#4b4d53', label: '#8b8f97', waterLabel: '#45474d', halo: '#0b0b0c' },
+			       border: '#4b4d53', label: '#dcdfe5', waterLabel: '#a9b0bc', halo: '#0b0b0c' },
 			raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.04 }
 		},
 		satellite: {
@@ -135,10 +135,12 @@ function themeTable() {
 		light: {
 			label: _('Light'),
 			dark: false,
-			ui: { 'bg': '#ffffff', 'panel': '#f7f8fa', 'border': '#dfe3e8', 'text': '#1f2328', 'muted': '#6b7280',
-			      'btn': '#ffffff', 'hover': '#eef2f7', 'accent': '#3273dc', 'accent-text': '#ffffff' },
+			ui: { 'bg': '#ffffff', 'panel': '#f7f8fa', 'border': '#dfe3e8', 'text': '#1f2328', 'muted': '#5d6470',
+			      'btn': '#ffffff', 'hover': '#eef2f7', 'accent': '#3273dc', 'accent-text': '#ffffff',
+			      'warn': '#a14a06', 'bad': '#b5121b', 'good': '#166b36', 'link': '#2563c4' },
 			overlay: { circle: '#2563eb', circleSel: '#1e40af', circleFill: 0.12, allowed: '#1f9d55', blocked: '#d33a3a', unknown: '#9ca3af' },
 			map: null,
+			names: { water: '#2d4784', path: '#626262' },   /* (the basemap's own are too pale to read) */
 			sea: '#c2c8ca',                     /* (the basemap's own sea) */
 			raster: null
 		}
@@ -155,7 +157,7 @@ function themeTable() {
 		      'btn': '#1a1438', 'hover': '#211a46', 'accent': '#a78bfa', 'accent-text': '#0a0718' },
 		overlay: { circle: '#fcd34d', circleSel: '#fef3c7', circleFill: 0.14, allowed: '#34d399', blocked: '#f472b6', unknown: '#8b86b0' },
 		map: { land: '#1b1440', water: '#05031a', landuse: '#211850', road: '#2f2468', building: '#271d5a',
-		       border: '#7c5cff', label: '#c4b5fd', waterLabel: '#5b4bb8', halo: '#05031a' },
+		       border: '#7c5cff', label: '#e4dcff', waterLabel: '#aea1ff', halo: '#05031a' },
 		raster: { 'raster-hue-rotate': 250, 'raster-saturation': -0.2, 'raster-brightness-min': 0.05, 'raster-brightness-max': 0.3 }
 	};
 	/* a neon city at night: violet-black land, magenta coastlines, cyan names
@@ -170,7 +172,7 @@ function themeTable() {
 		      'btn': '#151030', 'hover': '#1c1540', 'accent': '#ff2bd6', 'accent-text': '#0b0616' },
 		overlay: { circle: '#00f0ff', circleSel: '#b5fbff', circleFill: 0.13, allowed: '#b6ff3b', blocked: '#ff3864', unknown: '#7a70a3' },
 		map: { land: '#130b26', water: '#05030c', landuse: '#180e31', road: '#2b1856', building: '#1e1140',
-		       border: '#b13cff', label: '#7df9ff', waterLabel: '#5b43a8', halo: '#05030c', glow: 'rgba(0,240,255,0.32)',
+		       border: '#b13cff', label: '#a6fbff', waterLabel: '#bda6ff', halo: '#05030c', glow: '#062b3d',
 		       coast: '#ff2bd6' },
 		raster: { 'raster-hue-rotate': 265, 'raster-saturation': -0.25, 'raster-brightness-min': 0.04, 'raster-brightness-max': 0.32 }
 	};
@@ -183,7 +185,7 @@ function themeTable() {
 		      'btn': '#16202b', 'hover': '#1b2734', 'accent': '#7cc4ff', 'accent-text': '#0b0f14' },
 		overlay: { circle: '#ffe066', circleSel: '#fff3b0', circleFill: 0.12, allowed: '#6ee7b7', blocked: '#ff7a45', unknown: '#7b8794' },
 		map: { land: '#18212b', water: '#0a0e13', landuse: '#1c2631', road: '#2a3644', building: '#222d39',
-		       border: '#6b7f94', label: '#c9d6e3', waterLabel: '#4a5b6d', halo: '#0a0e13' },
+		       border: '#6b7f94', label: '#f3f8fd', waterLabel: '#aac1d6', halo: '#0a0e13' },
 		raster: { 'raster-saturation': -0.8, 'raster-brightness-min': 0.15, 'raster-brightness-max': 0.3 }
 	};
 	/* an old arcade screen: navy pixels, yellow names in capitals, twinkling pixel stars - and a drone to shoot down for points */
@@ -195,7 +197,7 @@ function themeTable() {
 		      'btn': '#181828', 'hover': '#1f1f33', 'accent': '#ffd400', 'accent-text': '#0a0a12' },
 		overlay: { circle: '#00e5ff', circleSel: '#b8f7ff', circleFill: 0.12, allowed: '#39ff14', blocked: '#ff2d55', unknown: '#6b6b8a' },
 		map: { land: '#14142a', water: '#06060f', landuse: '#18183a', road: '#26264d', building: '#1d1d40',
-		       border: '#5b5bff', label: '#ffd400', waterLabel: '#4b4b9a', halo: '#06060f', upper: true },
+		       border: '#5b5bff', label: '#ffd400', waterLabel: '#a8a8ff', halo: '#06060f', upper: true },
 		raster: { 'raster-hue-rotate': 220, 'raster-saturation': -0.5, 'raster-brightness-min': 0.06, 'raster-brightness-max': 0.3 }
 	};
 	/* an old sea chart: parchment, faded sea, a compass rose and its lines */
@@ -204,10 +206,11 @@ function themeTable() {
 		dark: false,
 		fx: 'pirate',
 		ui: { 'bg': '#f3e6c8', 'panel': '#efdfbb', 'border': '#c8ab77', 'text': '#3a2713', 'muted': '#7a5b38',
-		      'btn': '#f8eed6', 'hover': '#ead5aa', 'accent': '#8a3b1e', 'accent-text': '#fff7e6' },
+		      'btn': '#f8eed6', 'hover': '#ead5aa', 'accent': '#8a3b1e', 'accent-text': '#fff7e6',
+		      'warn': '#93400a', 'bad': '#a80f18', 'good': '#166b36' },
 		overlay: { circle: '#704e00', circleSel: '#a0700a', circleFill: 0.12, allowed: '#2e7d5b', blocked: '#b5121b', unknown: '#7d7d72' },
 		map: { land: '#e8d2a1', water: '#a9bfb3', landuse: '#e2ca95', road: '#cdb07a', building: '#d9bf8a',
-		       border: '#8a5a2b', label: '#5a3a1a', waterLabel: '#3d5e63', halo: '#f2e3c0' },
+		       border: '#8a5a2b', label: '#231203', waterLabel: '#0f3038', halo: '#f2e3c0' },
 		raster: { 'raster-saturation': -0.6, 'raster-hue-rotate': 25, 'raster-brightness-min': 0.25, 'raster-contrast': -0.1 }
 	};
 	/* a winter night: snow falling, a string of lights, names glowing like lit windows */
@@ -216,10 +219,11 @@ function themeTable() {
 		dark: true,
 		fx: 'winter',
 		ui: { 'bg': '#0c121b', 'panel': '#111a26', 'border': '#24344a', 'text': '#eaf2fb', 'muted': '#93a7bd',
-		      'btn': '#172233', 'hover': '#1c2a3e', 'accent': '#e5484d', 'accent-text': '#ffffff' },
+		      'btn': '#172233', 'hover': '#1c2a3e', 'accent': '#d4353b', 'accent-text': '#ffffff',
+		      'link': '#ff7b80' },
 		overlay: { circle: '#7dd3fc', circleSel: '#e0f2fe', circleFill: 0.14, allowed: '#3ddc84', blocked: '#ff4d5e', unknown: '#8a9bb0' },
 		map: { land: '#1b2636', water: '#0a1019', landuse: '#1f2c3e', road: '#2c3c53', building: '#243347',
-		       border: '#86aed3', label: '#f6e7c1', waterLabel: '#58799b', halo: '#0a1019', glow: 'rgba(255,196,110,0.45)' },
+		       border: '#86aed3', label: '#fff1cf', waterLabel: '#93b8da', halo: '#0a1019', glow: '#33230c' },
 		raster: { 'raster-saturation': -0.7, 'raster-hue-rotate': 200, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.06 }
 	};
 	/* an old green-screen terminal: phosphor green, capital letters, scan lines,
@@ -232,7 +236,7 @@ function themeTable() {
 		      'btn': '#071a08', 'hover': '#0a240c', 'accent': '#33ff4d', 'accent-text': '#021003' },
 		overlay: { circle: '#e6ffe6', circleSel: '#ffffff', circleFill: 0.12, allowed: '#33ff4d', blocked: '#ffb000', unknown: '#2f6b35' },
 		map: { land: '#031103', water: '#010401', landuse: '#041504', road: '#0b3a0f', building: '#082c0b',
-		       border: '#1fa82d', label: '#5cff6b', waterLabel: '#1f7a28', halo: '#010401', glow: 'rgba(51,255,77,0.28)',
+		       border: '#1fa82d', label: '#8dff98', waterLabel: '#4fcb5e', halo: '#010401', glow: '#04300b',
 		       coast: '#29d93c', upper: true },
 		raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.2, 'raster-brightness-max': 0.02 }
 	};
@@ -724,10 +728,27 @@ function localizeLabels(s) {
 	return s;
 }
 
+/* The map's type has every script but Canadian syllabics (U+1400 to U+167F): the
+   second line of names in northern Canada came out empty, or as what stands between
+   the letters ("- - '" under Hudson Bay). Those names: their first line alone. */
+function drawableNames(s) {
+	var other = [ 'to-string', [ 'get', 'name:nonlatin' ] ];
+	(s.layers || []).forEach(function(l) {
+		var tf = l.type === 'symbol' && l.layout ? l.layout['text-field'] : null, text = JSON.stringify(tf || '');
+		/* (["zoom"] may only be the input of the outermost step) */
+		if (Array.isArray(tf) && text.indexOf('"name:nonlatin"') >= 0 && text.indexOf('["zoom"]') < 0)
+			l.layout['text-field'] = [ 'case', [ 'all', [ 'has', 'name:latin' ], [ '>=', other, '\u1400' ], [ '<', other, '\u1680' ] ],
+				[ 'get', 'name:latin' ], tf ];
+	});
+	return s;
+}
+
 /* The server dots: one layer for a place with one dot, and three more for a
    place where dots of different kinds meet (allowed and blocked servers in one
    city): those sit side by side instead of on top of each other */
 var SERVER_DOTS = [ 'lf-servers', 'lf-servers-s1', 'lf-servers-s2', 'lf-servers-s3' ];
+/* how far beside a server's dot a finger's tap still means that server (pixels) */
+var TAP_REACH = 18;
 var SLOT_SHIFT = [ [ 0, 0 ], [ -10, 0 ], [ 10, 0 ], [ 0, -15 ] ];
 
 /* the number's colour on a dot: near-black on a light dot, white on a dark one
@@ -768,7 +789,7 @@ function addExtraLabels(s) {
 			layout: { 'text-field': [ 'coalesce' ].concat(keys.concat([ 'name_en', 'name' ]).map(function(k) { return [ 'get', k ]; })),
 			          'text-font': like.layout['text-font'], 'text-size': 12, 'text-letter-spacing': 0.12, 'text-transform': 'uppercase' },
 			paint: { 'text-color': (like.paint || {})['text-color'] || '#555', 'text-halo-color': (like.paint || {})['text-halo-color'] || '#fff',
-			         'text-halo-width': 1.2 }
+			         'text-halo-width': Math.max(1.2, +(like.paint || {})['text-halo-width'] || 0), 'text-halo-blur': +(like.paint || {})['text-halo-blur'] || 0 }
 		};
 		s.layers.splice(s.layers.indexOf(like), 0, major);
 	}
@@ -781,7 +802,8 @@ function addExtraLabels(s) {
 		paint: {
 			'text-color': (like.paint && like.paint['text-color']) || '#555',
 			'text-halo-color': (like.paint && like.paint['text-halo-color']) || '#fff',
-			'text-halo-width': (like.paint && like.paint['text-halo-width']) || 1.2
+			'text-halo-width': (like.paint && like.paint['text-halo-width']) || 1.2,
+			'text-halo-blur': (like.paint && like.paint['text-halo-blur']) || 0
 		}
 	});
 	return s;
@@ -862,7 +884,7 @@ function addStateLayers(s, theme, on, names) {
 		return s;
 	m = theme.map || (theme.satellite ? { border: '#f1f5f9', label: '#ffffff', halo: '#0b0b0c' }
 	                                  : { border: '#9aa1ab', label: '#4b5563', halo: '#ffffff' });
-	var vis = on ? 'visible' : 'none';
+	var vis = on ? 'visible' : 'none', rim = theme.satellite ? PHOTO_RIM : { color: m.halo, width: 1.4, blur: 0 };
 	var line = {
 		id: 'lf-state-lines', type: 'line', source: src, 'source-layer': 'boundary', minzoom: 1,
 		filter: [ 'all', [ '==', [ 'get', 'admin_level' ], 4 ], [ '!=', [ 'get', 'maritime' ], 1 ] ],
@@ -898,7 +920,7 @@ function addStateLayers(s, theme, on, names) {
 			          'text-font': like.layout['text-font'], 'text-size': 12, 'text-padding': 1,
 			          'text-variable-anchor': [ 'center', 'top', 'bottom', 'left', 'right', 'bottom-left', 'bottom-right' ],
 			          'text-radial-offset': 1.9 },
-			paint: { 'text-color': m.label, 'text-halo-color': m.halo, 'text-halo-width': 1.4 }
+			paint: { 'text-color': m.label, 'text-halo-color': rim.color, 'text-halo-width': rim.width, 'text-halo-blur': rim.blur }
 		});
 	}
 	s.layers.push({
@@ -907,7 +929,7 @@ function addStateLayers(s, theme, on, names) {
 		layout: { 'visibility': on && names !== false ? 'visible' : 'none', 'text-field': ex.text, 'text-font': like.layout['text-font'],
 		          'text-size': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 2, 10, 5, 13, 8, 16 ],
 		          'text-letter-spacing': 0.08, 'text-padding': 1 },
-		paint: { 'text-color': m.label, 'text-halo-color': m.halo, 'text-halo-width': 1.4 }
+		paint: { 'text-color': m.label, 'text-halo-color': rim.color, 'text-halo-width': rim.width, 'text-halo-blur': rim.blur }
 	});
 	return s;
 }
@@ -1222,6 +1244,31 @@ function loadBaseStyle() {
 
 /* --------------------------------------------------------------- themes */
 
+/* The thin letters of towns, streets and seas are strokes narrower than a pixel at
+   the map's sizes: the screen shows them as a mix of their colour and the map
+   behind them - much paler than the colour itself. With an edge in that same
+   colour they are solid. */
+function boldType(l) { return /bold/i.test(JSON.stringify((l.layout || {})['text-font'] || '')); }
+
+/* how wide an edge (pixels): capitals, which are bold, just enough not to look weaker
+   than the towns around them; none for the big bold names of countries and
+   continents - they keep a dark or light rim, borders run right through them */
+function edgeWidth(l, water) {
+	if (!boldType(l)) return water ? 0.3 : 0.2;
+	return /capital|city|town|village/i.test(String(l.id)) ? 0.05 : 0;
+}
+
+function solidName(p, color, edge) {
+	p['text-color'] = color;
+	p['text-halo-color'] = color;
+	p['text-halo-width'] = edge;
+	delete p['text-halo-blur'];
+}
+
+/* the number on a road sign: the sign is a white picture in every style, so the
+   number stays dark - in the light colour of a dark map's names the signs were blank */
+function roadSign(l) { return /shield/i.test(String(l.id)); }
+
 /* Recolour a vector style for a theme: every layer gets a flat colour picked
  * from its role (water, roads, borders, labels ...). Widths, zoom ranges and
  * filters are kept. Camera keys are dropped so a style switch never moves the map. */
@@ -1239,8 +1286,16 @@ function themedStyle(base, theme) {
 	s.layers = (s.layers || []).filter(function(l) {
 		return !(l.type === 'fill' && l['source-layer'] === 'landcover' && /ice|glacier/.test(String(l.id).toLowerCase()));
 	});
-	if (!m)
+	if (!m) {
+		(s.layers || []).forEach(function(l) {
+			var id = String(l.id).toLowerCase(), n = theme.names || {}, water = !!n.water && /water|ocean|marine/.test(id), edge = edgeWidth(l, water), p;
+			if (l.type !== 'symbol' || !l.layout || !l.layout['text-field'] || roadSign(l) || !edge)
+				return;
+			p = l.paint = l.paint || {};
+			solidName(p, water ? n.water : (/path/.test(id) && n.path) || p['text-color'] || '#000000', edge);
+		});
 		return s;
+	}
 
 	function role(id) {
 		if (/water|ocean|sea|lake|river|marine|bay/.test(id)) return 'water';
@@ -1268,11 +1323,28 @@ function themedStyle(base, theme) {
 			delete p['line-pattern'];
 			break;
 		case 'symbol':
-			p['text-color'] = r === 'water' ? m.waterLabel : m.label;
-			p['text-halo-color'] = m.glow && r !== 'water' ? m.glow : m.halo;
-			if (m.glow && r !== 'water') {
-				p['text-halo-width'] = 2.2;
-				p['text-halo-blur'] = 2;
+			if (roadSign(l)) {
+				p['text-color'] = '#17181b';
+				p['text-halo-width'] = 0;
+				delete p['text-halo-color'];
+				delete p['text-halo-blur'];
+				break;
+			}
+			if (edgeWidth(l, r === 'water'))
+				solidName(p, r === 'water' ? m.waterLabel : m.label, edgeWidth(l, r === 'water'));
+			else {
+				p['text-color'] = r === 'water' ? m.waterLabel : m.label;
+				p['text-halo-color'] = m.glow && r !== 'water' ? m.glow : m.halo;
+				/* (a halo darker than the names, whatever its tint: a bright glow right
+				   behind bright letters washed their edges out) */
+				if (m.glow && r !== 'water') {
+					p['text-halo-width'] = 2;
+					p['text-halo-blur'] = 0.8;
+				}
+				else if (p['text-halo-width'] < 1.5 || 'text-halo-blur' in p) {
+					p['text-halo-width'] = 1.5;
+					p['text-halo-blur'] = 0.4;
+				}
 			}
 			if (m.upper && l.layout && l.layout['text-field']) {
 				l.layout['text-transform'] = 'uppercase';
@@ -1296,6 +1368,33 @@ function themedStyle(base, theme) {
 	if (m.coast)
 		addCoast(s, m.coast, m.water);
 	return s;
+}
+
+/* The names a readable size: the basemap's start at 9 pixels when the whole world
+   is in view. Every size a name goes through while zooming is at least `min`,
+   and `grow` times the basemap's own (phones: a little larger throughout). */
+function readableLabels(s, min, grow) {
+	function size(v) { return typeof v === 'number' ? Math.max(min, Math.round(v * grow * 10) / 10) : v; }
+	(s.layers || []).forEach(function(l) {
+		var v = l.type === 'symbol' && l.layout && l.layout['text-field'] ? l.layout['text-size'] : null, i;
+		if (typeof v === 'number')
+			l.layout['text-size'] = size(v);
+		else if (Array.isArray(v) && (v[0] === 'interpolate' || v[0] === 'step')) {
+			v = v.slice();
+			for (i = v[0] === 'step' ? 2 : 4; i < v.length; i += 2)
+				v[i] = size(v[i]);
+			l.layout['text-size'] = v;
+		}
+	});
+	return s;
+}
+
+/* a map this wide (pixels) is on a big screen: its names a size larger */
+var BIG_MAP = 1500;
+
+/* a phone's width: the stylesheet's own limit for its phone layout */
+function phoneWide() {
+	try { return !!(window.matchMedia && window.matchMedia('(max-width:700px)').matches); } catch (e) { return false; }
 }
 
 /* glowing coastlines: the water's edge drawn twice - a soft wide glow and a
@@ -1391,6 +1490,9 @@ function polarFade() {
 	return { type: 'FeatureCollection', features: feats };
 }
 
+/* the dark rim of the names on the photos */
+var PHOTO_RIM = { color: 'rgba(0,0,0,0.95)', width: 2.2, blur: 0.6 };
+
 /* satellite photos, with country borders and place names from the vector style on top */
 function satelliteStyle(base) {
 	var s = {
@@ -1410,11 +1512,19 @@ function satelliteStyle(base) {
 	if (base.glyphs) s.glyphs = base.glyphs;   /* a key set to undefined makes MapLibre reject the whole style */
 	if (base.sprite) s.sprite = base.sprite;
 	Object.keys(base.sources || {}).forEach(function(k) { s.sources[k] = JSON.parse(JSON.stringify(base.sources[k])); });
+	/* names over a photo - bright desert, snow, city roofs: all in the country
+	   names' bold type with a strong dark rim (thin letters got lost) */
+	var bold = null;
+	(base.layers || []).forEach(function(l) {
+		if (!bold && l.type === 'symbol' && boldType(l))
+			bold = l.layout['text-font'];
+	});
 	(base.layers || []).forEach(function(l) {
 		var id = String(l.id).toLowerCase(), c;
 		var isBorder = l.type === 'line' && /boundary|admin|border/.test(id);
+		/* ("poi" as a word: the seas' own layer is water_name_point_label) */
 		var isLabel = l.type === 'symbol' && (l['source-layer'] === 'place' || l['source-layer'] === 'waterway' ||
-			(/place|country|state|city|town|capital|continent|water_name|marine|ocean/.test(id) && !/road|highway|street|poi|transport/.test(id)));
+			(/place|country|state|city|town|capital|continent|water_name|marine|ocean/.test(id) && !/road|highway|street|transport|(^|[^a-z])poi([^a-z]|$)/.test(id)));
 		if (!isBorder && !isLabel)
 			return;
 		c = JSON.parse(JSON.stringify(l));
@@ -1424,10 +1534,14 @@ function satelliteStyle(base) {
 			c.paint['line-opacity'] = 0.55;
 		}
 		else {
-			c.paint['text-color'] = /water|marine|ocean/.test(id) ? '#cfe3ff' : '#ffffff';
-			c.paint['text-halo-color'] = 'rgba(0,0,0,0.85)';
-			c.paint['text-halo-width'] = 1.4;
-			if (c.layout) delete c.layout['icon-image'];
+			c.paint['text-color'] = /water|marine|ocean/.test(id) ? '#bcd6ff' : '#ffffff';
+			c.paint['text-halo-color'] = PHOTO_RIM.color;
+			c.paint['text-halo-width'] = PHOTO_RIM.width;
+			c.paint['text-halo-blur'] = PHOTO_RIM.blur;
+			if (c.layout) {
+				delete c.layout['icon-image'];
+				if (bold && c.layout['text-field']) c.layout['text-font'] = JSON.parse(JSON.stringify(bold));
+			}
 		}
 		s.layers.push(c);
 	});
@@ -1440,6 +1554,10 @@ var STYLE_CSS = [
 	/* a wide screen in a theme that keeps the page in a narrow column: the map page
 	   takes the free room next to it too (fitWide measures it) */
 	'.lf-app:not(.lf-full){margin-left:calc(-1*var(--lf-wide-l,0px));margin-right:calc(-1*var(--lf-wide-r,0px))}',
+	/* OpenWrt's own theme (and GL.iNet's) keeps every page in a column: on a wide screen
+	   this one takes the whole window, its tabs, title and buttons too - as on the other
+	   firmwares */
+	'@media (min-width:961px){#maincontent.container{max-width:none;padding-left:12px;padding-right:12px;box-sizing:border-box}}',
 	/* windows with a row for each device: wider than the theme's, where there is room */
 	'#modal_overlay .modal.lf-modal-wide{max-width:min(820px,calc(100vw - 24px))}',
 	'.lf-devrow{display:flex;gap:.6em;align-items:center;flex-wrap:wrap;margin:.45em 0 0}',
@@ -1454,7 +1572,7 @@ var STYLE_CSS = [
 	'.lf-app.lf-full .lf-savebar{display:inline-flex;flex-wrap:wrap}',
 	'body.lf-fullpage #modal_overlay{z-index:3000!important}',
 	'.lf-pagelist{position:fixed;z-index:2147483000;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;margin:0;padding:4px 0;border:1px solid rgba(127,127,127,.45);border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.35);line-height:1.35;text-align:left;cursor:default;-webkit-user-select:none;user-select:none}',
-	'.lf-pl-head{padding:7px 12px 3px;font-size:.8em;font-weight:700;letter-spacing:.03em;opacity:.6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+	'.lf-pl-head{padding:7px 12px 3px;font-size:.8em;font-weight:700;letter-spacing:.03em;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
 	'.lf-pl-opt{position:relative;padding:5px 12px 5px 26px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
 	'.lf-pl-opt.lf-pl-on{background:rgba(127,127,127,.25)}',
 	'.lf-pl-opt[aria-selected="true"]{font-weight:600}',
@@ -1463,15 +1581,18 @@ var STYLE_CSS = [
 	'body.lf-fullpage #maincontent>.alert-message,body.lf-fullpage #lf-notices{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:3500;width:min(560px,calc(100% - 24px));margin:0}',
 	'.lf-homepop .lf-homedel{margin-top:6px}',
 	'.lf-app .lf-btn{background:var(--lf-btn);color:var(--lf-text);border:1px solid var(--lf-border);border-radius:6px;padding:6px 12px;font:inherit;line-height:1.2;cursor:pointer;margin:0;height:auto;min-width:0;text-shadow:none;box-shadow:none}',
-	'.lf-app .lf-btn:hover:not(:disabled){border-color:var(--lf-accent);background:var(--lf-hover);color:var(--lf-text)}',
+	'.lf-app .lf-btn:hover:not(:disabled){border-color:var(--lf-accent)!important;background:var(--lf-hover);color:var(--lf-text)}',
 	'.lf-app .lf-btn.lf-on,.lf-app .lf-btn.lf-primary,.lf-app .lf-btn.lf-on:hover:not(:disabled),.lf-app .lf-btn.lf-primary:hover:not(:disabled){background:var(--lf-accent);color:var(--lf-accent-text);border-color:var(--lf-accent)}',
 	'.lf-app .lf-btn:disabled{opacity:.45;cursor:default}',
 	'.lf-app .lf-btn.lf-sm{padding:3px 8px;font-size:12px}',
 	'.lf-app .lf-select,.lf-app .lf-input{background:var(--lf-btn);color:var(--lf-text);border:1px solid var(--lf-border);border-radius:6px;padding:5px 8px;font:inherit;height:auto;margin:0;width:auto;min-width:0;box-shadow:none}',
 	'.lf-notice{margin:8px 0;min-height:1.3em;color:var(--lf-muted)}',
 	'.lf-notice strong{color:var(--lf-text)}',
-	'.lf-warn{color:#f59e0b}',
-	'.lf-app .lf-link{color:var(--lf-accent);text-decoration:underline;cursor:pointer}',
+	/* warnings and errors: in the page in the style's colours; in a window, which is
+	   light or dark with the router's own pages, mixed with its text colour */
+	'.lf-warn{color:#b86a00;color:color-mix(in srgb,#f08c00 52%,currentColor)}.lf-app .lf-warn{color:var(--lf-warn,#f59e0b)}',
+	'.lf-app .lf-link{color:var(--lf-link,var(--lf-accent));text-decoration:underline;cursor:pointer}',
+	'.lf-app .lf-input::placeholder{color:var(--lf-muted);opacity:1}',
 	'.lf-debug-text{display:block;width:100%;box-sizing:border-box;max-height:40vh;margin:0 0 10px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre;overflow:auto;resize:vertical}',
 	'.lf-debug-state{margin:8px 0 6px}',
 	'.lf-servers-list{max-height:45vh;overflow:auto;margin:6px 0 8px}',
@@ -1485,7 +1606,7 @@ var STYLE_CSS = [
 	'.lf-servers-table tr.lf-imp td{opacity:.75}',
 	'.lf-mono{font-family:ui-monospace,Menlo,Consolas,monospace}',
 	'.lf-servers-list .lf-muted{opacity:.75}',
-	'.lf-bad{color:#ef4444}',
+	'.lf-bad{color:#d33a3a;color:color-mix(in srgb,#e02424 60%,currentColor)}.lf-app .lf-bad{color:var(--lf-bad,#ff6b6b)}',
 	/* the panel: wide enough for its rows (the server-test setting on one line,
 	   the status buttons in one row) with a scrollbar too - the scrollbar's room
 	   is kept, so the rows don't move when the panel starts or stops scrolling */
@@ -1507,7 +1628,7 @@ var STYLE_CSS = [
 	'.lf-app.lf-globe .lf-mapwrap{background:var(--lf-space,var(--lf-panel))}',
 	'.lf-panel{display:flex;flex-direction:column;height:var(--lf-maph,72vh);min-height:440px;scrollbar-gutter:stable;background:var(--lf-panel);border:1px solid var(--lf-border);border-radius:8px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--lf-border) transparent}',
 	'@media (max-width:700px){.lf-mapwrap{height:60vh;min-height:300px}}',
-	/* (--lf-maph: a page that is LobbyFence alone - UniFi OS - sets the map's height to fill the window) */
+	/* (--lf-maph: the height the rest of the page leaves - fitTall; on ASUS routers the page around the map's frame sets it) */
 	/* stacked layout (map above, panel below): the panel is part of the page, not a box
 	   that scrolls on its own - one that is even a pixel taller than its content would
 	   keep the finger (overscroll contain) and the page would stop scrolling there */
@@ -1519,6 +1640,14 @@ var STYLE_CSS = [
 	'.lf-sec{padding:10px 12px;border-bottom:1px solid var(--lf-border)}',
 	'.lf-sec h4{margin:0 0 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--lf-muted);font-weight:600;display:flex;align-items:center;gap:6px}',
 	'.lf-line{display:flex;align-items:center;gap:6px;margin:3px 0;flex-wrap:wrap}',
+	/* the tools at the end of the status part: they fill their row. Under them, across the
+	   whole width, Share ports… in the theme's own colour (a browser without color-mix
+	   shows it as a button like the others) */
+	'.lf-app .lf-tools>.lf-btn{flex:1 1 auto;text-align:center}',
+	'.lf-app .lf-tools>.lf-shareportsbtn{flex:1 0 100%;grid-column:1/-1;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:7px;margin-top:2px;padding:6px 10px;font-weight:600;border-color:color-mix(in srgb,var(--lf-accent) 55%,var(--lf-btn));background:color-mix(in srgb,var(--lf-accent) 16%,var(--lf-btn));transition:background .15s,border-color .15s}',
+	'.lf-app .lf-tools>.lf-shareportsbtn:hover:not(:disabled){border-color:var(--lf-accent);background:color-mix(in srgb,var(--lf-accent) 28%,var(--lf-btn))}',
+	'.lf-shareicon{flex:none;display:inline-flex;color:var(--lf-link,var(--lf-accent))}',
+	'.lf-shareicon svg{display:block;width:1.2em;height:1.2em}',
 	'.lf-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none}',
 	'.lf-status{display:flex;align-items:flex-start;gap:6px;margin:4px 0}',
 	'.lf-status .lf-dot{margin-top:.42em}',
@@ -1561,8 +1690,17 @@ var STYLE_CSS = [
 	'.lf-card{max-width:420px;background:var(--lf-panel);color:var(--lf-text);border:1px solid var(--lf-border);padding:20px;border-radius:10px;box-shadow:0 8px 32px rgba(0,0,0,.35)}',
 	'.lf-card h3{margin:0 0 8px;color:var(--lf-text)}',
 	'.lf-message{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;text-align:center;color:var(--lf-muted)}',
-	'.lf-app .maplibregl-popup-content{background:var(--lf-panel);color:var(--lf-text);border:1px solid var(--lf-border);font-size:12.5px;padding:10px 26px 10px 12px}',
-	'.lf-app .maplibregl-popup-close-button{color:var(--lf-muted)}',
+	'.lf-app .maplibregl-popup-content{background:var(--lf-panel);color:var(--lf-text);border:1px solid var(--lf-border);font-size:12.5px;padding:11px 12px;border-radius:10px;box-shadow:0 8px 26px rgba(0,0,0,.32)}',
+	/* the X: a round button in the theme's colours, its cross drawn (the library's is
+	   a small bare "x" character in the corner). Only the heading beside it keeps
+	   clear of it, what is below has the whole width */
+	'.lf-app .maplibregl-popup-content{--lf-x:24px}',
+	'.lf-app .maplibregl-popup-content>div::before{content:"";float:right;width:calc(var(--lf-x) + 4px);height:calc(var(--lf-x) - 6px)}',
+	'.lf-app .maplibregl-popup-close-button{top:7px;right:7px;width:var(--lf-x);height:var(--lf-x);padding:0;margin:0;border:1px solid var(--lf-border);border-radius:50%;background:var(--lf-btn);color:var(--lf-muted);font-size:0;line-height:0;cursor:pointer;z-index:1;transition:background-color .12s,color .12s,border-color .12s}',
+	'.lf-app .maplibregl-popup-close-button::before,.lf-app .maplibregl-popup-close-button::after{content:"";position:absolute;left:50%;top:50%;width:46%;height:1.75px;border-radius:2px;background:currentColor;transform:translate(-50%,-50%) rotate(45deg)}',
+	'.lf-app .maplibregl-popup-close-button::after{transform:translate(-50%,-50%) rotate(-45deg)}',
+	'.lf-app .maplibregl-popup-close-button:hover,.lf-app .maplibregl-popup-close-button:active{background:var(--lf-accent);border-color:var(--lf-accent);color:var(--lf-accent-text)}',
+	'.lf-app .maplibregl-popup-close-button:focus-visible{outline:2px solid var(--lf-accent);outline-offset:2px}',
 	'.lf-app .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,.lf-app .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,.lf-app .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--lf-panel)}',
 	'.lf-app .maplibregl-popup-anchor-top .maplibregl-popup-tip,.lf-app .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.lf-app .maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--lf-panel)}',
 	'.lf-app .maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--lf-panel)}',
@@ -1570,8 +1708,8 @@ var STYLE_CSS = [
 	'.lf-dark .maplibregl-ctrl-group{background:var(--lf-btn);box-shadow:0 0 0 1px var(--lf-border)}',
 	'.lf-dark .maplibregl-ctrl-group button+button{border-top-color:var(--lf-border)}',
 	'.lf-dark .maplibregl-ctrl button .maplibregl-ctrl-icon{filter:invert(1)}',
-	'.lf-dark .maplibregl-ctrl-attrib{background:rgba(0,0,0,.55);color:var(--lf-muted)}',
-	'.lf-dark .maplibregl-ctrl-attrib a{color:var(--lf-muted)}',
+	'.lf-app.lf-dark .maplibregl-ctrl-attrib.maplibregl-ctrl{background-color:var(--lf-panel);color:var(--lf-muted)}',
+	'.lf-app.lf-dark .maplibregl-ctrl-attrib a{color:var(--lf-text)}',
 	'.lf-dark .maplibregl-ctrl-attrib-button{filter:invert(1)}',
 	/* The themes' moving parts only ever move (transform) or fade (opacity) - the
 	   graphics card shifts layers it already has, nothing is drawn again frame
@@ -1598,15 +1736,16 @@ var STYLE_CSS = [
 		'radial-gradient(ellipse 35% 25% at 75% 65%,rgba(236,72,153,.30),transparent 70%),' +
 		'radial-gradient(ellipse 30% 40% at 60% 20%,rgba(56,189,248,.25),transparent 70%)}',
 	'@keyframes lf-drift{from{transform:translate(0,0) scale(1)}to{transform:translate(-5%,3%) scale(1.15)}}',
+	/* (the effects lie over the map's names: faint enough that every name shows through) */
 	/* Cyberpunk: a skyline on the horizon (its windows' lights going off and on at random), a neon grid floor rolling towards the horizon (one layer tilted
 	   once, then only moved along), neon rain in two layers, faint scan lines, a
 	   scan band, glitch bars that flash now and then, a HUD frame and prompt */
-	'.lf-fx-cy-skyline{position:absolute;left:0;right:0;bottom:30%;height:76px;background-size:auto 76px;background-repeat:repeat-x;background-position:50% 100%;opacity:.55}',
-	'.lf-fx-cy-win{opacity:.9;animation:lf-cy-lights steps(1) infinite}',
+	'.lf-fx-cy-skyline{position:absolute;left:0;right:0;bottom:30%;height:76px;background-size:auto 76px;background-repeat:repeat-x;background-position:50% 100%;opacity:.2}',
+	'.lf-fx-cy-win{opacity:.62;animation:lf-cy-lights steps(1) infinite}',
 	'.lf-fx-cy-win1{animation-duration:7.3s}.lf-fx-cy-win2{animation-duration:9.1s;animation-delay:-3.2s}.lf-fx-cy-win3{animation-duration:11.7s;animation-delay:-7.9s}',
 	'.lf-fx-cy-win4{animation-duration:6.1s;animation-delay:-1.4s}.lf-fx-cy-win5{animation-duration:13.9s;animation-delay:-5.5s}.lf-fx-cy-win6{animation:none}',
-	'@keyframes lf-cy-lights{0%{opacity:.9}31%{opacity:0}47%{opacity:.9}68%{opacity:.9}72%{opacity:0}79%{opacity:.9}}',
-	'.lf-fx-cy-horizon{position:absolute;left:0;right:0;bottom:30%;height:2px;margin-bottom:-1px;background:linear-gradient(90deg,transparent,#ff2bd6 20%,#00f0ff 50%,#ff2bd6 80%,transparent);box-shadow:0 0 12px 2px rgba(255,43,214,.45);opacity:.8}',
+	'@keyframes lf-cy-lights{0%{opacity:.62}31%{opacity:0}47%{opacity:.62}68%{opacity:.62}72%{opacity:0}79%{opacity:.62}}',
+	'.lf-fx-cy-horizon{position:absolute;left:0;right:0;bottom:30%;height:2px;margin-bottom:-1px;background:linear-gradient(90deg,transparent,#ff2bd6 20%,#00f0ff 50%,#ff2bd6 80%,transparent);box-shadow:0 0 12px 2px rgba(255,43,214,.45);opacity:.6}',
 	'.lf-fx-cy-floor{position:absolute;left:-60%;right:-60%;bottom:0;height:30%;perspective:260px;perspective-origin:50% 0;overflow:hidden;opacity:.32}',
 	'.lf-fx-cy-grid{position:absolute;left:0;right:0;top:0;height:300%;transform-origin:50% 0;will-change:transform;' +
 		'background-image:linear-gradient(rgba(255,43,214,.8) 2px,transparent 2px),linear-gradient(90deg,rgba(0,240,255,.55) 2px,transparent 2px);background-size:56px 56px;' +
@@ -1628,13 +1767,13 @@ var STYLE_CSS = [
 	'.lf-fx-cy-c{position:absolute;width:28px;height:28px;border:2px solid #00f0ff;box-shadow:0 0 8px rgba(0,240,255,.6)}',
 	'.lf-fx-cy-tl{left:10px;top:10px;border-right:0;border-bottom:0}.lf-fx-cy-tr{right:10px;top:10px;border-left:0;border-bottom:0;border-color:#ff2bd6;box-shadow:0 0 8px rgba(255,43,214,.6)}',
 	'.lf-fx-cy-bl{left:10px;bottom:10px;border-right:0;border-top:0;border-color:#ff2bd6;box-shadow:0 0 8px rgba(255,43,214,.6)}.lf-fx-cy-br{right:10px;bottom:28px;border-left:0;border-top:0}',
-	'.lf-fx-cy-hud{position:absolute;left:46px;bottom:16px;font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.14em;color:#7df9ff;text-shadow:0 0 6px rgba(0,240,255,.8),0 0 14px rgba(255,43,214,.45);opacity:.9}',
+	'.lf-fx-cy-hud{position:absolute;left:46px;bottom:16px;font:600 12px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.14em;color:#7df9ff;text-shadow:0 0 6px rgba(0,240,255,.8),0 0 14px rgba(255,43,214,.45);padding:4px 7px;margin:-4px -7px;border-radius:4px;background:rgba(5,3,12,.93)}',
 	'.lf-fx-cy-hud b{color:#ff2bd6;font-weight:400}',
 	'.lf-fx-cy-hud .lf-fx-cy-cursor{background:#ff2bd6;box-shadow:0 0 6px rgba(255,43,214,.9)}',
 	/* Storm: two cloud layers drifting, slanting rain, a lightning flash with its bolt now and then, darker edges */
 	'.lf-fx-st-clouds{position:absolute;left:0;top:0;bottom:0;right:-1200px;background-size:1200px 800px;background-repeat:repeat-x;will-change:transform}',
-	'.lf-fx-st-c1{animation:lf-st-drift1 90s steps(1800) infinite;opacity:.55}',
-	'.lf-fx-st-c2{top:-200px;animation:lf-st-drift2 55s steps(1100) infinite;opacity:.4}',
+	'.lf-fx-st-c1{animation:lf-st-drift1 90s steps(1800) infinite;opacity:.19}',
+	'.lf-fx-st-c2{top:-200px;animation:lf-st-drift2 55s steps(1100) infinite;opacity:.13}',
 	'@keyframes lf-st-drift1{from{transform:translateX(0)}to{transform:translateX(-1200px)}}',
 	'@keyframes lf-st-drift2{from{transform:translateX(0)}to{transform:translateX(-1200px)}}',
 	'.lf-fx-st-slant{position:absolute;left:-20%;right:-20%;top:-20%;bottom:-20%;transform:rotate(14deg)}',
@@ -1644,7 +1783,7 @@ var STYLE_CSS = [
 	'@keyframes lf-st-flash{0%{opacity:0}86%{opacity:0}86.5%{opacity:.16}87%{opacity:0}88%{opacity:.22}88.5%{opacity:0}100%{opacity:0}}',
 	'.lf-fx-st-bolt{position:absolute;left:62%;top:0;width:90px;height:225px;background-size:100% 100%;opacity:0;animation:lf-st-bolt 13s steps(1) infinite}',
 	'@keyframes lf-st-bolt{0%{opacity:0}88%{opacity:0}88.5%{opacity:.85}89.5%{opacity:0}100%{opacity:0}}',
-	'.lf-fx-st-dark{position:absolute;inset:0;box-shadow:inset 0 0 90px 20px rgba(0,0,0,.45)}',
+	'.lf-fx-st-dark{position:absolute;inset:0;box-shadow:inset 0 0 60px 9px rgba(0,0,0,.42)}',
 	/* Retro arcade: pixel stars (one layer blinking), the drone to shoot (arcadeGame), a pixel grid, the score, the screen's dark curve */
 	'.lf-fx-ar-stars{position:absolute;inset:0;background-size:512px 512px;opacity:.7}',
 	'.lf-fx-ar-blink{animation:lf-blink 1.4s steps(1) infinite}',
@@ -1660,16 +1799,17 @@ var STYLE_CSS = [
 	'.lf-fx-ar-pts{position:absolute;font:700 15px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#ffd400;text-shadow:2px 2px 0 #000;white-space:nowrap;animation:lf-ar-pts .9s steps(18) forwards}',
 	'@keyframes lf-ar-pts{from{transform:translate(-50%,-50%);opacity:1}to{transform:translate(-50%,-260%);opacity:0}}',
 		'.lf-fx-ar-pixels{position:absolute;inset:0;background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),repeating-linear-gradient(90deg,rgba(0,0,0,.12) 0 1px,transparent 1px 3px)}',
-	'.lf-fx-ar-hud{position:absolute;left:16px;right:16px;top:12px;display:flex;justify-content:flex-start;gap:0;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;color:#ff2d55;text-shadow:2px 2px 0 #000}',
-	'.lf-fx-ar-hi{position:absolute;left:calc((100% - var(--lf-padr,0px)) / 2);transform:translateX(-50%);color:#ffd400;white-space:nowrap}',
-	'.lf-fx-ar-coin{position:absolute;left:0;right:var(--lf-padr,0px);bottom:34px;text-align:center;font:700 16px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.3em;color:#ffd400;text-shadow:2px 2px 0 #000;animation:lf-blink 1.2s steps(1) infinite}',
-	'.lf-fx-ar-crt{position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 0 0 2px rgba(91,91,255,.25),inset 0 0 80px 18px rgba(0,0,0,.6)}',
+	'.lf-fx-ar-hud{position:absolute;z-index:1;left:52px;right:16px;top:12px;display:flex;justify-content:flex-start;gap:0;font:700 13px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.12em;color:#ff2d55;text-shadow:2px 2px 0 #000}',
+	'.lf-fx-ar-hud>*{padding:3px 5px;margin:-3px -5px;border-radius:3px;background:rgba(6,6,15,.92)}',
+	'.lf-fx-ar-hi{position:absolute;left:calc((100% - var(--lf-padr,0px)) / 2 - 18px);transform:translateX(-50%);color:#ffd400;white-space:nowrap}',
+	'.lf-fx-ar-coin{position:absolute;z-index:1;left:calc((100% - var(--lf-padr,0px)) / 2);bottom:30px;transform:translateX(-50%);white-space:nowrap;padding:5px 6px 5px 10px;border-radius:4px;background:rgba(6,6,15,.92);font:700 16px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.3em;color:#ffd400;text-shadow:2px 2px 0 #000;animation:lf-blink 1.2s steps(1) infinite}',
+	'.lf-fx-ar-crt{position:absolute;inset:0;border-radius:16px;box-shadow:inset 0 0 0 2px rgba(91,91,255,.25),inset 0 0 56px 8px rgba(0,0,0,.55)}',
 	/* Treasure map: paper grain, rhumb lines out of a compass rose, burnt edges */
 	'.lf-fx-paper{position:absolute;inset:0;mix-blend-mode:multiply;opacity:.35}',   /* (still: drawn once) */
 	'.lf-fx-rhumb{position:absolute;left:-1404px;bottom:-1404px;width:3000px;height:3000px;opacity:.3}',
 	'.lf-fx-compass{position:absolute;left:16px;bottom:16px;width:160px;height:160px;background-size:100% 100%;opacity:.9;filter:drop-shadow(0 1px 1px rgba(90,58,26,.35))}',
-	'.lf-fx-vignette{position:absolute;inset:0;box-shadow:inset 0 0 70px 18px rgba(110,70,25,.45),inset 0 0 14px 3px rgba(70,40,10,.5)}',
-	'@media (max-width:600px){.lf-fx-compass{width:96px;height:96px}.lf-fx-rhumb{left:-1436px;bottom:-1436px}}',
+	'.lf-fx-vignette{position:absolute;inset:0;box-shadow:inset 0 0 56px 10px rgba(110,70,25,.42),inset 0 0 12px 3px rgba(70,40,10,.48)}',
+	'@media (max-width:600px){.lf-fx-compass{width:76px;height:76px;left:10px;bottom:10px;opacity:.8}.lf-fx-rhumb{left:-1452px;bottom:-1452px}}',
 	/* Winter holidays: two layers of snow falling, lights along the top, frost in the corners */
 	'.lf-fx-sway{position:absolute;inset:0;will-change:transform}',
 	'.lf-fx-sway1{animation:lf-sway 9s steps(180) infinite alternate}',
@@ -1691,9 +1831,24 @@ var STYLE_CSS = [
 	'@keyframes lf-flicker{0%{opacity:.9}3%{opacity:.75}6%{opacity:.9}50%{opacity:.85}53%{opacity:.95}100%{opacity:.9}}',
 	'.lf-fx-refresh{position:absolute;left:0;right:0;top:0;height:20%;background:linear-gradient(transparent,rgba(51,255,77,.06),transparent);will-change:transform;animation:lf-roll 7s steps(140) infinite}',
 	'@keyframes lf-roll{from{transform:translateY(-100%)}to{transform:translateY(550%)}}',
-	'.lf-fx-tube{position:absolute;inset:0;border-radius:18px;box-shadow:inset 0 0 0 2px rgba(51,255,77,.18),inset 0 0 90px 22px rgba(0,0,0,.75)}',
-	'.lf-fx-prompt{position:absolute;left:18px;bottom:16px;font:13px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#5cff6b;text-shadow:0 0 6px rgba(51,255,77,.7);opacity:.85}',
+	'.lf-fx-tube{position:absolute;inset:0;border-radius:18px;box-shadow:inset 0 0 0 2px rgba(51,255,77,.18),inset 0 0 60px 9px rgba(0,0,0,.65)}',
+	'.lf-fx-prompt{position:absolute;z-index:1;left:18px;bottom:16px;font:13px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#5cff6b;text-shadow:0 0 6px rgba(51,255,77,.7);padding:4px 7px;margin:-4px -7px;border-radius:4px;background:rgba(1,6,2,.93)}',
 	'.lf-fx-cursor{display:inline-block;width:.6em;height:1.05em;margin-left:.35em;vertical-align:-.15em;background:#5cff6b;box-shadow:0 0 6px rgba(51,255,77,.8);animation:lf-blink 1.1s steps(1) infinite}',
+	/* a phone's small map: the dark edges narrower and the decorations smaller, so
+	   the names and servers near the sides stay as clear as in the middle */
+	'@media (max-width:700px){' +
+		'.lf-fx-st-dark{box-shadow:inset 0 0 34px 4px rgba(0,0,0,.4)}' +
+		'.lf-fx-ar-crt{box-shadow:inset 0 0 0 2px rgba(91,91,255,.25),inset 0 0 30px 4px rgba(0,0,0,.5)}' +
+		'.lf-fx-tube{box-shadow:inset 0 0 0 2px rgba(51,255,77,.18),inset 0 0 32px 5px rgba(0,0,0,.6)}' +
+		'.lf-fx-vignette{box-shadow:inset 0 0 30px 6px rgba(110,70,25,.38),inset 0 0 10px 2px rgba(70,40,10,.45)}' +
+		'.lf-fx-cy-frame{box-shadow:inset 0 0 0 1px rgba(0,240,255,.28),inset 0 0 34px 5px rgba(120,20,190,.25)}' +
+		'.lf-fx-cy-skyline{height:50px;background-size:auto 50px}' +
+		'.lf-fx-cy-c{width:18px;height:18px}.lf-fx-cy-hud{left:36px;font-size:10.5px;letter-spacing:.08em}' +
+		'.lf-fx-prompt{font-size:11.5px}' +
+		'.lf-fx-ar-hud{left:60px;right:14px;justify-content:space-between;font-size:11.5px;letter-spacing:.05em}' +
+		'.lf-fx-ar-hi{position:static;transform:none}' +
+		'.lf-fx-ar-coin{font-size:12.5px;letter-spacing:.18em;bottom:22px}' +
+	'}',
 	'@media (prefers-reduced-motion:reduce){.lf-fx *{animation:none!important}}',
 	'.lf-mapwrap .maplibregl-popup,.lf-mapwrap .maplibregl-marker{z-index:3}',
 	'.lf-welcome{max-width:640px;max-height:calc(100% - 24px);overflow:auto}',
@@ -1702,22 +1857,22 @@ var STYLE_CSS = [
 	'.lf-wcols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:4px 0 10px}',
 	'@media (max-width:700px){.lf-wcols{grid-template-columns:1fr}}',
 	'.lf-welcome h4{margin:0 0 6px;font-size:14px}',
-	'.lf-wcan{color:#22c55e}',
-	'.lf-wcant{color:#ef4444}',
+	'.lf-wcan{color:var(--lf-good,#22c55e)}',
+	'.lf-wcant{color:var(--lf-bad,#ff6b6b)}',
 	'.lf-wlist{list-style:none;margin:0;padding:0;font-size:13px;line-height:1.4}',
 	'.lf-wlist li{display:flex;gap:8px;margin:0 0 6px}',
 	'.lf-wmark{flex:none;font-weight:bold;width:14px;text-align:center}',
-	'.lf-wyes .lf-wmark{color:#22c55e}',
-	'.lf-wno .lf-wmark{color:#ef4444}',
+	'.lf-wyes .lf-wmark{color:var(--lf-good,#22c55e)}',
+	'.lf-wno .lf-wmark{color:var(--lf-bad,#ff6b6b)}',
 	'.lf-wsteps{font-size:13px;color:var(--lf-muted)}',
 	'.lf-credit{margin-top:12px;font-size:12px;color:var(--lf-muted);text-align:right;font-style:italic;letter-spacing:.02em}',
 	'.lf-sechead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 10px;margin:0 0 6px}',
 	'.lf-sechead h4{margin:0!important}',
 	'.lf-version{font-size:11.5px;color:var(--lf-muted)}',
-	'.lf-version .lf-build{color:var(--lf-accent);font-weight:700;white-space:nowrap}',
+	'.lf-version .lf-build{color:var(--lf-link,var(--lf-accent));font-weight:700;white-space:nowrap}',
 	'.lf-app .lf-sechead .lf-update-check{font-size:12px;padding:3px 8px;line-height:1.5;white-space:normal}',
 	'.lf-version a{color:inherit;text-decoration:underline}',
-	'.lf-version .lf-newer{color:var(--lf-accent);font-weight:600}',
+	'.lf-version .lf-newer{color:var(--lf-link,var(--lf-accent));font-weight:600}',
 	'.lf-laghead{display:flex;align-items:center;gap:6px;margin-bottom:4px}',
 	'.lf-laghead h4{margin:0!important}',
 	'.lf-app .lf-laghead .lf-btn{padding:0 7px;line-height:18px;border-radius:50%}',
@@ -1729,21 +1884,45 @@ var STYLE_CSS = [
 	'.lf-laghelp p{margin:0 0 6px}',
 	'.lf-laghelp h4{margin:6px 0 4px!important;font-size:12.5px;text-transform:none;letter-spacing:0}',
 	'.lf-laghelp .lf-wlist{font-size:12px}',
-	'.lf-app .lf-laghelp h4.lf-wcan{color:#22c55e}',
-	'.lf-app .lf-laghelp h4.lf-wcant{color:#ef4444}',
+	'.lf-app .lf-laghelp h4.lf-wcan{color:var(--lf-good,#22c55e)}',
+	'.lf-app .lf-laghelp h4.lf-wcant{color:var(--lf-bad,#ff6b6b)}',
 	'.lf-cmd{display:block;margin-top:4px;padding:4px 6px;border-radius:4px;background:var(--lf-bg);border:1px solid var(--lf-border);font-size:11px;word-break:break-all;user-select:all}',
 	'.lf-menuwrap{position:relative;display:inline-block}',
 	'.lf-menu{position:absolute;top:calc(100% + 4px);left:0;z-index:30;min-width:210px;background:var(--lf-panel);color:var(--lf-text);border:1px solid var(--lf-border);border-radius:8px;padding:6px;box-shadow:0 8px 24px rgba(0,0,0,.35)}',
 	'.lf-mitem{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;cursor:pointer;white-space:nowrap;margin:0}',
 	'.lf-mitem:hover{background:var(--lf-hover)}',
 	'.lf-mitem input{margin:0}',
+	'.lf-app .lf-mbtn{display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer;width:100%;background:none;border:0;border-top:1px solid var(--lf-border);border-radius:0 0 5px 5px;margin-top:4px;padding:8px;color:var(--lf-text);font:inherit;text-align:left}',
+	'.lf-app .lf-mbtn:hover{background:var(--lf-hover)}',
+	'.lf-mbtn .lf-house-ico{margin:0;width:13px}',
+	/* What's new, in the update window (the page's own window: its colours) */
+	'.lf-notes{border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:10px 12px;margin:.6em 0;text-align:left}',
+	'.lf-notes-text{max-height:min(300px,38vh);overflow-y:auto;overscroll-behavior:contain;margin:.5em 0;padding-right:6px;font-size:92%;line-height:1.5;overflow-wrap:anywhere}',
+	'.lf-notes-text h4{font-size:1.05em;font-weight:700;margin:.9em 0 .3em;padding:0;border:0;background:none;color:inherit;text-transform:none;letter-spacing:0}.lf-notes-text h4:first-child{margin-top:0}',
+	'.lf-notes-text h5{font-size:1em;font-weight:700;margin:.8em 0 .2em;padding:0;border:0;background:none;color:inherit;opacity:.85}',
+	'.lf-notes-text p{margin:.4em 0}.lf-notes-text ul{list-style:disc outside;margin:.2em 0 .6em;padding:0 0 0 1.3em}.lf-notes-text li{list-style:inherit;margin:.25em 0;padding:0}.lf-notes-text .lf-notes-more{list-style:none}',
+	'.lf-notes-text code,.lf-notes-text pre{font-family:monospace;font-size:.95em;background:rgba(127,127,127,.18);border:0;border-radius:3px;padding:.05em .3em;color:inherit;white-space:pre-wrap}',
+	/* choosing a place (Circle around a location, New zone): in the page's own window */
+	'.lf-loc{border:1px solid rgba(127,127,127,.35);border-radius:8px;padding:10px 12px;margin:.5em 0}',
+	'.lf-loc-row{display:flex;gap:.5em;align-items:center;flex-wrap:wrap}',
+	'.lf-loc-place{flex:1 1 10em;min-width:0;overflow-wrap:anywhere}',
+	'.lf-loc-place::before{content:"\\2713";color:#16a34a;color:color-mix(in srgb,#16a34a 70%,currentColor);font-weight:700;margin-right:.4em}',
+	'.lf-loc .lf-loc-size{width:6.5em!important;min-width:0}',
+	'.lf-loc label,.lf-loc-kind label{display:flex;gap:.5em;align-items:flex-start;margin:.55em 0 0;cursor:pointer;font-weight:normal;text-align:left;width:auto;float:none;padding:0}',
+	'.lf-loc label input,.lf-loc-kind label input{flex:none;margin:.25em 0 0}',
+	'.lf-testfirst{border:1px solid #d9972b;border-left-width:5px;border-radius:6px;padding:8px 12px;margin:.4em 0 .8em;background:rgba(217,151,43,.12)}',
+	'.lf-testfirst ol{margin:.5em 0 0;padding:0 0 0 1.4em}',
+	'.lf-testfirst li{margin:.25em 0;list-style:decimal outside;color:inherit}',
+	'.lf-testfirst ul{margin:.15em 0 .3em;padding:0 0 0 1.1em}',
+	'.lf-testfirst ul li{list-style:disc outside}',
+	'.lf-ports-share textarea{width:100%;box-sizing:border-box;font-family:monospace;font-size:85%;resize:vertical}',
 	'.lf-app.lf-full.lf-borderless{padding:0}',
 	'.lf-app.lf-full.lf-borderless .lf-bar{padding:6px 8px}',
+	'.lf-app.lf-full.lf-borderless .lf-notice{padding:0 8px}',
 	'.lf-app.lf-full.lf-borderless .lf-notice:empty{display:none}',
 	'.lf-app.lf-full.lf-borderless .lf-body{gap:0}',
 	'.lf-app.lf-full.lf-borderless .lf-mapwrap,.lf-app.lf-borderless .lf-panel{border-radius:0;border-width:1px 0 0 0}',
 	'.lf-app.lf-full{position:fixed;inset:0;z-index:2000;border-radius:0;border:0;display:flex;flex-direction:column;padding:10px;overflow:hidden;margin:0}',
-	'.lf-app:fullscreen{width:100%;height:100%}',
 	'.lf-app.lf-full .lf-body{flex:1;min-height:0;grid-template-rows:minmax(0,1fr)}',
 	'.lf-app.lf-full .lf-mapwrap,.lf-app.lf-full .lf-panel{height:auto!important;min-height:0}',
 	'@media (max-width:960px){.lf-app.lf-full .lf-body{grid-template-rows:minmax(0,1fr) auto}.lf-app.lf-full .lf-panel{max-height:38vh}}',
@@ -1796,17 +1975,17 @@ var STYLE_CSS = [
 		'.lf-app .lf-panel .lf-sm,.lf-app .lf-switch,.lf-app .lf-lagrow,.lf-app .lf-laghelp,.lf-app .lf-version{font-size:13.5px;line-height:1.45}' +
 		'.lf-app .lf-sec{padding:13px 12px}.lf-app .lf-sec h4{font-size:12px}' +
 		'.lf-app .lf-status{margin:7px 0;gap:8px}.lf-app .lf-line{gap:8px}' +
-		'.lf-app .lf-sechead{align-items:center;gap:8px;margin-bottom:9px}' +
-		'.lf-app .lf-panel-version{min-width:0;overflow-wrap:anywhere}' +
+		'.lf-app .lf-sechead{align-items:center;gap:6px 8px;margin-bottom:9px}.lf-app .lf-sechead h4{flex:1 1 auto}' +
+		'.lf-app .lf-panel-version{order:3;flex:1 0 100%;min-width:0;overflow-wrap:anywhere}' +
 		'.lf-app .lf-panel .lf-btn,.lf-app .lf-panel .lf-update-check{min-height:38px;font-size:14px;padding:7px 10px;overflow-wrap:anywhere}' +
 		'.lf-app .lf-panel .lf-input{font-size:16px;min-height:40px}' +
 		'.lf-app .lf-panel .lf-laghead .lf-btn{min-width:36px;min-height:36px;padding:4px}' +
 		'.lf-app .lf-panel .lf-seg{max-width:100%}.lf-app .lf-panel .lf-seg .lf-btn{flex:1 1 auto;padding:7px 9px}' +
 		'.lf-app .lf-panel .lf-units .lf-btn{min-width:48px}' +
-		'.lf-app .lf-zonegame{display:grid;grid-template-columns:auto minmax(0,1fr) auto;row-gap:6px}' +
+		'.lf-app .lf-zonegame{display:grid;grid-template-columns:auto minmax(0,1fr) calc(50% - 4px);row-gap:6px}' +
 		'.lf-app .lf-zonegame>span:nth-child(2){grid-column:2/-1;overflow-wrap:anywhere}' +
-		'.lf-app .lf-zonegame .lf-portsseen{grid-column:1/3}.lf-app .lf-zonegame .lf-changegame{min-width:108px}' +
-		'.lf-app .lf-mode .lf-seg{flex:1 1 215px}.lf-app .lf-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}' +
+		'.lf-app .lf-zonegame .lf-portsseen{grid-column:1/3}' +
+		'.lf-app .lf-mode .lf-seg{flex:1 1 auto}.lf-app .lf-panel .lf-mode .lf-seg .lf-btn{overflow-wrap:normal;padding:7px 8px}.lf-app .lf-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}' +
 		'.lf-app .lf-burst>span{max-width:100%;flex-wrap:wrap;white-space:normal!important}' +
 		'.lf-app .lf-burst>span:last-child{font-size:13px!important;line-height:1.5!important}' +
 		'.lf-app .lf-burst input.lf-input{font-size:16px!important;min-width:64px}' +
@@ -1824,20 +2003,41 @@ var STYLE_CSS = [
 		'.lf-app .lf-crow .lf-rad{width:7ch;min-width:70px;text-align:center}' +
 		'.lf-app .lf-radius-label{display:inline;color:var(--lf-muted);font-size:13px;flex:1;min-width:0;overflow-wrap:anywhere}' +
 		'.lf-app .lf-radius-unit{margin-right:auto}.lf-app .lf-poly .lf-sm{min-width:0;overflow-wrap:anywhere}' +
-		'.lf-app:not(.lf-full) .lf-bar{gap:7px}.lf-app:not(.lf-full) .lf-bar>.lf-spacer{display:none}' +
-		'.lf-app:not(.lf-full) .lf-bar>.lf-btn,.lf-app:not(.lf-full) .lf-bar>.lf-menuwrap,.lf-app:not(.lf-full) .lf-bar>.lf-select{flex:1 1 auto;max-width:100%}' +
-		'.lf-app:not(.lf-full) .lf-bar .lf-btn,.lf-app:not(.lf-full) .lf-bar .lf-select{min-height:40px;padding:7px 10px;font-size:14px}' +
-		'.lf-app .lf-menuwrap>.lf-btn{width:100%}.lf-app .lf-mitem{min-height:40px}' +
+		/* the toolbar in even rows: the zone; drawing; the map's views; the page's */
+		'.lf-app .lf-bar>.lf-spacer{display:none}' +
+		'.lf-app .lf-bar .lf-btn,.lf-app .lf-bar .lf-select{min-height:40px;padding:6px 8px;font-size:14px}' +
+		'.lf-app:not(.lf-full) .lf-bar{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;align-items:stretch}' +
+		'.lf-app:not(.lf-full) .lf-bar>*{grid-column:span 4;width:100%;min-width:0;overflow-wrap:anywhere}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-b-draw{grid-column:span 6}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-b-row{grid-column:1/-1}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-b-panel{grid-column:span 3}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-b-map,.lf-app:not(.lf-full) .lf-menuwrap>.lf-btn,.lf-app:not(.lf-full) .lf-bar>.lf-b-panel{padding:6px 3px;font-size:13.5px}.lf-app:not(.lf-full) .lf-menuwrap>.lf-btn{height:100%}' +
+		'.lf-app:not(.lf-full) .lf-bar>.lf-b-theme{grid-column:span 5}' +
+		'.lf-app:not(.lf-full) .lf-menu{left:auto;right:0}' +
+		/* full screen: one row to swipe sideways, so the map gets the room (its way
+		   out and Save first) */
+		'.lf-app.lf-full .lf-bar{flex:none;flex-wrap:nowrap;gap:6px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}' +
+		'.lf-app.lf-full .lf-bar::-webkit-scrollbar{display:none}' +
+		'.lf-app.lf-full .lf-bar>*{flex:none}.lf-app.lf-full .lf-bar .lf-btn{white-space:nowrap}' +
+		'.lf-app.lf-full .lf-bar>.lf-b-full{order:-2}.lf-app.lf-full .lf-savebar{order:-1;flex-wrap:nowrap}' +
+		'.lf-app.lf-full .lf-menu{position:fixed;top:56px;left:8px;right:8px;max-height:calc(100% - 70px);overflow-y:auto}' +
+		'.lf-app.lf-full .lf-notice{margin:6px 0;font-size:13px;line-height:1.35}.lf-app.lf-full .lf-body{gap:8px}' +
+		'.lf-app .lf-menuwrap>.lf-btn{width:100%}.lf-app .lf-mitem,.lf-app .lf-mbtn{min-height:40px}' +
 		/* A list of servers can be taller than the space above or below a
 		 * marker. Keep its actions reachable inside a single scrolling card. */
 		'.lf-app .lf-server-popup{top:auto;bottom:28px;left:8px;right:8px;margin:auto;transform:none!important;max-width:400px!important;max-height:calc(50% - 24px);flex-direction:column;align-items:stretch}' +
-		'.lf-app .lf-server-popup[class*="popup-anchor-bottom"]{top:8px;bottom:auto;left:46px}' +
+		'.lf-app .lf-server-popup[class*="popup-anchor-bottom"]{top:8px;bottom:auto}' +
 		'.lf-app .lf-server-popup .maplibregl-popup-tip{display:none}' +
-		'.lf-app .lf-server-popup .maplibregl-popup-content{border-radius:10px;display:flex;min-height:0;padding:0;font-size:14px;line-height:1.45}' +
-		'.lf-app .lf-server-popup .maplibregl-popup-close-button{width:36px;height:36px;font-size:22px;line-height:1}' +
-		'.lf-app .lf-server-popup .maplibregl-popup-content>div{width:100%;overflow-y:auto;overscroll-behavior:contain;padding:12px 36px 12px 12px}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-content{border-radius:12px;display:flex;min-height:0;padding:0;font-size:14px;line-height:1.45}' +
+		'.lf-app .maplibregl-popup-content{--lf-x:36px}' +
+		'.lf-app .lf-server-popup .maplibregl-popup-content>div{width:100%;overflow-y:auto;overscroll-behavior:contain;padding:12px}' +
 		'.lf-app .lf-server-popup .lf-pop-list{max-height:none;overflow:visible}' +
-		'.lf-app .lf-pop-row{grid-template-columns:auto minmax(0,1fr);padding:9px 0}.lf-app .lf-pop-rowbtns{grid-column:2;flex-wrap:wrap}' +
+		/* a server and its buttons in one line where they fit (an IPv6 address: its buttons below) */
+		'.lf-app .lf-pop-row{display:flex;flex-wrap:wrap;gap:6px 8px;padding:7px 0}.lf-app .lf-pop-ip{flex:1 1 auto;max-width:calc(100% - 20px)}' +
+		'.lf-app .lf-pop-rowbtns{margin-left:auto;flex-wrap:wrap;max-width:100%}' +
+		'.lf-app .lf-mapwrap .lf-prompt{left:8px;right:8px;bottom:10px;transform:none;max-width:none;padding:9px 8px;line-height:1.4;gap:7px 5px}.lf-app .lf-prompt>span{flex:1 1 100%;text-align:center}.lf-app .lf-prompt .lf-btn{min-height:38px;font-size:13px;padding:6px 7px}' +
+		'.lf-app .maplibregl-ctrl-group button{width:36px;height:36px}' +
+		'.lf-app .maplibregl-ctrl-attrib{font-size:10.5px;line-height:1.5}' +
 		'.lf-app .lf-pop-rowbtns .lf-btn,.lf-app .lf-pop-actions .lf-btn{min-height:36px;font-size:13px;padding:6px 9px}' +
 	'}',
 	/* shape handles: the dot you see, inside a target big enough for a finger on touch screens */
@@ -2296,13 +2496,25 @@ function presetTable() {
 			ps: [ '9000-9199', '10100-10199', '15000-15199', '22200-22299', '36300-36399', '37500-37599', '39900-39999', '41700-41799', '42100-42199', '48200-48299', '51100-51199', '53700-53799', '56100-56199' ]
 		  } },
 		{ id: 'lol', group: 'pc', label: N_('League of Legends'), proto: 'udp', remote: [ '5000-5500' ], source: 'Riot Games', official: true },
-		{ id: 'marvelrivals', group: 'pc', label: N_('Marvel Rivals'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
+		/* PlayStation, December 2026: matches on 7775 and 7788, its pings to the data centres on
+		   9990 and 9991. tcp: server ports to filter over TCP as well - when its server is
+		   blocked over UDP, it goes on with it over TCP (7791; the pings 8880, 8881). relays: and
+		   then through a relay, on another high port each time - an accelerator that answers from
+		   the nearest of its entries all over the world, wherever the match is (Alibaba Cloud's,
+		   Amazon's: always blocked), or an ordinary server (its location counts) */
+		{ id: 'marvelrivals', group: 'pc', label: N_('Marvel Rivals'), proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true,
+		  tcp: [ '7700-7799', '8800-8899' ], relays: true,
+		  platforms: { ps: [ '7700-7799', '9900-9999' ] },
+		  note: _('PlayStation: the ports players\' routers saw in matches. Every other device (not measured yet): every UDP port - narrow it with Ports… after a few matches.'),
+		  more: _('When its server is blocked it goes on over TCP, then through relays, on another high port each time. So its ports are filtered over TCP too, and relays are blocked: every server on a UDP port from 10000 on is checked as well - also those of voice chats on this device.') },
 		/* Java Edition servers listen on TCP 25565, Bedrock Edition ones (consoles, phones,
 		   Windows) on UDP 19132 (IPv6: 19133) - Mojang's defaults; a server can use another port */
 		{ id: 'minecraft', group: 'pc', label: N_('Minecraft'), proto: 'both', remote: [ '19132-19133', '25565' ], source: 'Mojang', official: true,
 		  note: _('Java Edition servers use TCP 25565, Bedrock Edition (consoles, phones, Windows) UDP 19132-19133. A server on another port: add it with Ports….') },
-		/* (called Overwatch 2 until February 2026) */
-		{ id: 'overwatch', group: 'pc', label: N_('Overwatch'), aka: [ 'Overwatch 2' ], proto: 'udp', remote: [ '3478-3479', '5060', '5062', '6250', '12000-64000' ], source: 'Blizzard', official: true, wide: true },
+		/* (called Overwatch 2 until February 2026. PlayStation: five matches in a row on
+		   26507-26592; its servers have used 26503 and up since the first Overwatch) */
+		{ id: 'overwatch', group: 'pc', label: N_('Overwatch'), aka: [ 'Overwatch 2' ], proto: 'udp', remote: [ '3478-3479', '5060', '5062', '6250', '12000-64000' ], source: 'Blizzard', official: true, wide: true,
+		  platforms: { ps: [ '26500-26599' ] } },
 		{ id: 'pubg', group: 'pc', label: N_('PUBG: BATTLEGROUNDS'), name: N_('PUBG'), proto: 'udp', remote: [ '1024-65535' ], unmeasured: true, wide: true, note: UNMEASURED_NOTE },
 		{ id: 'r6', group: 'pc', label: N_('Rainbow Six Siege X'), proto: 'udp', remote: [ '3074', '6015', '10000-10099' ], source: _('players') },
 		{ id: 'roblox', group: 'pc', label: N_('Roblox'), proto: 'udp', remote: [ '49152-65535' ], source: 'Roblox', official: true, wide: true, note: ROBLOX_NOTE },
@@ -2471,6 +2683,11 @@ function portsText(p) {
 	return (p.either ? _('Ports (either side)') : _('Server ports')) + ': ' + (p.list.length ? p.list.join(', ') : _('none'));
 }
 
+/* [ 'tcp/7791', 'udp/9999' ] -> "TCP 7791, UDP 9999" */
+function portNames(list) {
+	return list.map(function(p) { return p.toUpperCase().replace('/', ' '); }).join(', ');
+}
+
 /* a field for a list of ports that shows all of them: it grows with its lines */
 function portsArea(cls) {
 	var ta = E('textarea', { 'class': 'cbi-input-textarea lf-ports-area ' + cls, 'rows': 1, 'spellcheck': 'false', 'autocapitalize': 'off', 'autocomplete': 'off' });
@@ -2547,12 +2764,13 @@ function protoSelect(cls) {
 	]));
 }
 
-/* the games, grouped: Any game, PC & console, Mobile */
+/* the games, grouped: Any game, PC & console, Mobile - a game that had another
+   name before with that one too: Overwatch (Overwatch 2) */
 function gameSelect(cls) {
 	return pageList(E('select', { 'class': 'cbi-input-select' + (cls ? ' ' + cls : ''), 'style': 'width:100%' },
 		PRESET_GROUPS.map(function(g) {
 			return E('optgroup', { 'label': g[1] }, PRESETS.filter(function(p) { return p.group === g[0]; }).map(function(p) {
-				return E('option', { 'value': p.id }, p.label);
+				return E('option', { 'value': p.id }, p.label + (p.aka ? ' (' + p.aka[0] + ')' : ''));
 			}));
 		})));
 }
@@ -2758,9 +2976,8 @@ function pageList(sel) {
 		box.style.fontSize = cs.fontSize;
 		if (opaque(cs.borderTopColor) && cs.borderTopStyle !== 'none' && parseFloat(cs.borderTopWidth) > 0)
 			box.style.borderColor = cs.borderTopColor;
-		/* in the dialog's layer when the field is in a dialog, in the full-screen map when it is there */
-		var fs = document.fullscreenElement || document.webkitFullscreenElement;
-		(sel.closest('#modal_overlay') || (fs && fs.contains(sel) ? fs : null) || document.body).appendChild(box);
+		/* in the dialog's layer when the field is in a dialog */
+		(sel.closest('#modal_overlay') || document.body).appendChild(box);
 		place();
 		sel.setAttribute('aria-expanded', 'true');
 		sel.setAttribute('aria-controls', id);
@@ -2825,11 +3042,21 @@ function presetSummary(p) {
 	var where = p.either ? _('on either side') : _('server side');
 	var src = p.source ? (p.official ? _('published by %s').format(p.source) : _('reported by %s - may be incomplete').format(p.source))
 		: (p.unmeasured ? _('match ports not known yet') : '');
-	return [ proto + ' ' + ports + ' (' + where + ')', src, p.wide ? _('wide port range') : '', p.note || '' ]
+	return [ proto + ' ' + ports + ' (' + where + ')', p.tcp ? _('over TCP too: %s').format(p.tcp.join(', ')) : '', src, p.wide ? _('wide port range') : '', p.note || '', p.more || '' ]
 		.filter(function(x) { return x; }).join(' · ');
 }
 
 /* ---------------------------------------------------- zone creation */
+
+/* what went wrong, for a notice (newer LuCI versions add where in its code it was, on lines of their own) */
+function errText(err) {
+	return String(err && err.message || err).replace(/\s*\n\s*at [\s\S]*$/, '');
+}
+
+/* a window's Cancel / Close: Escape presses it too (onWindowKey) */
+function leaveButton(label, click) {
+	return E('button', { 'class': 'cbi-button', 'data-modal-cancel': '1', 'click': click || ui.hideModal }, label);
+}
 
 function isMac(s) {
 	return /^[0-9a-f]{2}([:-][0-9a-f]{2}){5}$/i.test(String(s || '').trim());
@@ -2843,12 +3070,13 @@ function validAddress(s) {
 	var m = String(s || '').trim().match(/^([^/]+)(?:\/(\d{1,3}))?$/);
 	if (!m)
 		return false;
-	var a = m[1], pre = m[2] != null ? +m[2] : null;
+	var a = m[1], pre = m[2] != null ? +m[2] : 1;
 	var v4 = a.split('.');
+	/* (no "/0", everything: a firewall's list can't hold it) */
 	if (v4.length === 4 && v4.every(function(o) { return /^\d{1,3}$/.test(o) && +o <= 255; }))
-		return pre === null || pre <= 32;
+		return pre >= 1 && pre <= 32;
 	if (validV6(a))
-		return pre === null || pre <= 128;
+		return pre >= 1 && pre <= 128;
 	return false;
 }
 
@@ -2901,8 +3129,113 @@ function portRanges(v) {
 	}).filter(Boolean);
 }
 
+/* ranges as text, sorted, with the ones that touch or overlap joined: "26500-26599, 27000" */
+function rangesText(ranges) {
+	var out = [];
+	ranges.slice().sort(function(a, b) { return a[0] - b[0]; }).forEach(function(r) {
+		var l = out[out.length - 1];
+		if (l && r[0] <= l[1] + 1) l[1] = Math.max(l[1], r[1]);
+		else out.push([ r[0], r[1] ]);
+	});
+	return out.map(function(r) { return r[0] === r[1] ? String(r[0]) : r[0] + '-' + r[1]; }).join(', ');
+}
+/* the parts of these ranges that the others leave: 9000-9199 without 9100-9199 -> 9000-9099 */
+function rangesWithout(ranges, others) {
+	others.forEach(function(o) {
+		var left = [];
+		ranges.forEach(function(r) {
+			if (o[1] < r[0] || o[0] > r[1])
+				return left.push(r);
+			if (o[0] > r[0]) left.push([ r[0], o[0] - 1 ]);
+			if (o[1] < r[1]) left.push([ o[1] + 1, r[1] ]);
+		});
+		ranges = left;
+	});
+	return ranges;
+}
+/* About how many minutes the router watched a game being played on these ports: a port with
+   real game traffic (50+ packets in one pass), pass by pass - at most the time from the
+   first to the last one, as a game can use two ports at once. (rows: see openPortsSeen) */
+function playedMinutes(rows, ranges, interval) {
+	var passes = 0, first = Infinity, last = 0;
+	rows.forEach(function(r) {
+		if (r.peak < 50 || !inRanges(r.port, ranges)) return;
+		passes += r.passes;
+		first = Math.min(first, r.first);
+		last = Math.max(last, r.last);
+	});
+	return passes ? Math.floor(Math.min(passes * interval, last - first + interval) / 60) : 0;
+}
+/* What "Share these ports" sends to LobbyFence's form, in English: the game, the kind of
+   device, the ports and how much they were used, and how many addresses the map has in how
+   many places (players or servers? see seenOnMap). No names, no addresses, no times. */
+function portsShareText(o) {
+	var kinds = { pc: 'PC', ps: 'PlayStation', xbox: 'Xbox', 'switch': 'Nintendo Switch', mobile: 'Mobile' };
+	var rows = o.rows.slice().sort(function(a, b) { return b.total - a.total || a.port - b.port; });
+	/* (o.tcp: the server ports a zone for UDP filters over TCP too) */
+	function within(r) { return inRanges(r.port, o.tcp && r.proto === 'tcp' ? o.tcp : o.ranges); }
+	function used(inside, most) {
+		return rows.filter(function(r) { return within(r) === inside; }).slice(0, most).map(function(r) {
+			return (inside ? '+ ' : '- ') + r.proto + '/' + r.port + ' ' + [ r.total, r.peak, r.passes, r.servers ].join(' ');
+		});
+	}
+	var m = o.map;
+	return [ 'lobbyfence-ports 1',
+		'game: ' + oneLine(o.game),
+		'device: ' + o.types.map(function(t) { return kinds[t]; }).filter(Boolean).join(' + '),
+		'ports: ' + ({ tcp: 'TCP', both: 'UDP + TCP' }[o.proto] || 'UDP') + ' ' + rangesText(o.ranges) +
+			(o.tcp && o.tcp.length ? ' + TCP ' + rangesText(o.tcp) : '') +
+			' (' + (rangesSize(o.ranges) + rangesSize(o.tcp || [])) + ' in all, ' + rows.filter(within).length + ' seen in use)',
+		'tested: ' + (o.tested ? 'in at least 10 full matches, only game servers showed up (ticked by the sender)' : 'not yet'),
+		'watched: about ' + o.minutes + ' min of play on them',
+		'map, last day of play: ' + m.n + ' addresses in ' + m.places + ' places - ' + m.known + ' in known data centres (' + m.relays + ' Steam relays), ' +
+			m.other + ' elsewhere in ' + m.otherPlaces + ' places',
+		'seen (+ in these ports, - outside): port, packets, most in one pass, passes, servers at once'
+	].concat(used(true, 30), used(false, 12), [ o.version ]).join('\n');
+}
+function oneLine(t) {
+	return String(t || '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
 function inRanges(port, ranges) {
 	return ranges.some(function(r) { return port >= r[0] && port <= r[1]; });
+}
+
+/* A press on a button lasts a moment, about a tenth of a second. When the part of the page
+   the button is on is drawn anew by itself in that moment, the browser sees the release on
+   another button, and the click is lost. So such a redraw waits while something in that part
+   is held down (whenReleased): until the click is done, 3 s at most. */
+var pressedOn = null, pressEnds = null, waitingDraws = [];
+function pressOver() {
+	var waiting = waitingDraws;
+	window.clearTimeout(pressEnds);
+	pressedOn = null;
+	waitingDraws = [];
+	waiting.forEach(function(w) {
+		try { w.draw(); }
+		catch (e) { console.error('LobbyFence: drawing the ' + w.name + ' after a press:', e); }
+	});
+}
+function pressEnding(ms) {
+	window.clearTimeout(pressEnds);
+	pressEnds = window.setTimeout(pressOver, ms);
+}
+function watchPresses() {
+	function on(type, fn) { document.addEventListener(type, fn, { capture: true, passive: true }); }
+	on('pointerdown', function(ev) { pressedOn = ev.target; pressEnding(3000); });
+	/* the click comes with the release - from a touch screen a little later */
+	on('pointerup', function(ev) { if (pressedOn) pressEnding(ev.pointerType === 'mouse' ? 50 : 400); });
+	on('pointercancel', function() { if (pressedOn) pressEnding(0); });
+	on('click', function() { if (pressedOn) pressEnding(0); });
+}
+/* draw() at once, or when the press in that part of the page (node) is over. Asked again
+   meanwhile, under the same name: drawn once. */
+function whenReleased(node, name, draw) {
+	if (!pressedOn || !node || !node.contains(pressedOn)) {
+		draw();
+		return;
+	}
+	waitingDraws = waitingDraws.filter(function(w) { return w.name !== name; });
+	waitingDraws.push({ name: name, draw: draw });
 }
 
 /* how many ports the ranges cover (overlaps counted once) */
@@ -2931,24 +3264,32 @@ function sectionName(label, existing) {
 	return name;
 }
 
-/* A game's own services that are always allowed (Call of Duty's matchmaking), in
-   a zone's "Always allow": the old game's go, the new game's come - the zone's own
-   entries stay. (A zone made before this: the router adds them once - game_allow
-   in its main script, which has its own copy of the list) */
+/* What a game brings along besides its ports: its own services that are always allowed
+   (Call of Duty's matchmaking) in a zone's "Always allow" - the old game's go, the new
+   game's come, the zone's own entries stay -, the server ports it is filtered on over TCP
+   too, and whether relays are blocked (Marvel Rivals): those two are always the game's.
+   (A zone made before this: the router adds them once - game_allow in its main script,
+   which has its own copy of the list) */
 function setGameAllow(uciApi, zone, oldId, p) {
 	/* Editing the current game's ports must not restore an entry the player removed. */
 	if (p && p.id === oldId)
 		return;
-	var now = optList(uciApi.get('lobbyfence', zone, 'allow_ip')), add = (p && p.allow) || [];
-	var drop = ((presetById(oldId) || {}).allow || []).filter(function(a) { return add.indexOf(a) < 0; });
-	var next = now.filter(function(a) { return drop.indexOf(a) < 0; });
-	add.forEach(function(a) { if (next.indexOf(a) < 0) next.push(a); });
-	if (next.join(' ') === now.join(' '))
-		return;
-	if (next.length)
-		uciApi.set('lobbyfence', zone, 'allow_ip', next);
-	else
-		uciApi.unset('lobbyfence', zone, 'allow_ip');
+	if (p && p.relays)
+		uciApi.set('lobbyfence', zone, 'block_relays', '1');
+	else if (uciApi.get('lobbyfence', zone, 'block_relays') != null)
+		uciApi.unset('lobbyfence', zone, 'block_relays');
+	[ [ 'allow', 'allow_ip' ], [ 'tcp', 'tcp_port' ] ].forEach(function(k) {
+		var now = optList(uciApi.get('lobbyfence', zone, k[1])), add = (p && p[k[0]]) || [];
+		var drop = ((presetById(oldId) || {})[k[0]] || []).filter(function(a) { return add.indexOf(a) < 0; });
+		var next = k[0] === 'tcp' ? [] : now.filter(function(a) { return drop.indexOf(a) < 0; });
+		add.forEach(function(a) { if (next.indexOf(a) < 0) next.push(a); });
+		if (next.join(' ') === now.join(' '))
+			return;
+		if (next.length)
+			uciApi.set('lobbyfence', zone, k[1], next);
+		else
+			uciApi.unset('lobbyfence', zone, k[1]);
+	});
 }
 
 /* stage a new zone (and switch LobbyFence on) in the uci changeset */
@@ -3204,6 +3545,30 @@ function spotKey(lat, lon) {
 	return (+lat).toFixed(2) + ',' + (+lon).toFixed(2);
 }
 
+/*
+ * A card on the map sits on whole screen pixels. The map library moves it by whole CSS
+ * pixels and by half of its own width - on a page zoomed to 80 % or a screen scaled to
+ * 125 %, that is a fraction of a real pixel. The browser moves a card as a picture, so
+ * after zooming the map its text lay between two pixels, and stayed blurred until the
+ * card was opened again.
+ */
+function sharpCard(pop) {
+	var place = pop._update;
+	if (typeof place === 'function' && window.DOMMatrixReadOnly)
+		pop._update = function() {
+			place.apply(pop, arguments);
+			var el = pop.getElement(), d = window.devicePixelRatio || 1, m, dx, dy;
+			if (!el)
+				return;
+			m = new window.DOMMatrixReadOnly(window.getComputedStyle(el).transform);
+			dx = Math.round(m.m41 * d) / d - m.m41;
+			dy = Math.round(m.m42 * d) / d - m.m42;
+			if (Math.abs(dx) > 0.001 || Math.abs(dy) > 0.001)
+				el.style.transform += ' translate(' + dx.toFixed(4) + 'px,' + dy.toFixed(4) + 'px)';
+		};
+	return pop;
+}
+
 /* sorts addresses as numbers (IPv4 first): 9.0.0.1 before 10.0.0.1 */
 function ipOrder(a, b) {
 	function key(ip) {
@@ -3248,7 +3613,7 @@ function loadDevices(hintsOnly) {
 		hintsOnly ? null : L.resolveDefault(fs.exec('/usr/sbin/lobbyfence', [ 'devices' ]), null),
 		L.resolveDefault(network.getHostHints(), null)
 	]).then(function(r) {
-		var byMac = {}, order = [];
+		var byMac = {}, order = [], notLan = {};
 		function get(mac) {
 			mac = String(mac || '').toLowerCase();
 			if (!isMac(mac)) return null;
@@ -3259,6 +3624,7 @@ function loadDevices(hintsOnly) {
 		try {
 			JSON.parse((r[0] && r[0].code === 0 && r[0].stdout) || '[]').forEach(function(d) {
 				var e = get(d.mac);
+				L.toArray(d.notlan).forEach(function(m) { notLan[String(m).toLowerCase()] = true; });
 				if (!e) return;
 				e.name = e.name || d.name || '';
 				(d.ipv4 || []).forEach(function(a) { add(e.ipv4, a); });
@@ -3267,9 +3633,11 @@ function loadDevices(hintsOnly) {
 		} catch (e) {}
 		var hints = r[1];
 		if (hints && hints.getMACHints) {
-			/* (asked with the address as LuCI has it - capitals: its tables go by that) */
+			/* (asked with the address as LuCI has it - capitals: its tables go by that;
+			   LuCI also knows the router's own network cards and its neighbours on the
+			   internet side - the ISP's gateway: no devices to filter) */
 			hints.getMACHints(false).forEach(function(h) {
-				var e = get(h[0]);
+				var e = notLan[String(h[0] || '').toLowerCase()] ? null : get(h[0]);
 				if (!e) return;
 				e.name = e.name || hints.getHostnameByMACAddr(h[0]) || '';
 				add(e.ipv4, hints.getIPAddrByMACAddr(h[0]));
@@ -3324,6 +3692,78 @@ function testBuild(status) {
 }
 
 /* is version a newer than b? ("1.10.0" is newer than "1.9.2") */
+/* Release notes as they are on GitHub (Markdown) -> their "What's new" part: the
+   rest (what LobbyFence is, downloads, how to install) is not news to who updates */
+function notesSection(md) {
+	var l = String(md || '').replace(/\r/g, '').split('\n'), a = -1, i, fence = false;
+	for (i = 0; i < l.length; i++) {
+		if (/^\s*```/.test(l[i])) fence = !fence;
+		if (fence || !/^#{1,2}\s/.test(l[i])) continue;
+		if (a >= 0) return l.slice(a, i).join('\n').trim();
+		if (/what.?s new/i.test(l[i])) a = i + 1;
+	}
+	return (a >= 0 ? l.slice(a) : l).join('\n').trim();
+}
+
+/* the little Markdown release notes use, as page elements: headings, lists, paragraphs,
+   code, bold, italics and links. Text only ever becomes text, never HTML; pictures,
+   tables and HTML tags are left out */
+function notesNodes(md) {
+	var out = [], list = null, item = null, para = null, code = null;
+	function inline(node, text) {
+		var re = /`([^`]+)`|!\[[^\]]*\]\([^)]*\)|\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|\*\*(.+?)\*\*(?!\*)|\*([^*\s](?:[^*]*[^*\s])?)\*|<\/?[a-zA-Z][^>]*>/g, at = 0, m, e;
+		while ((m = re.exec(text))) {
+			if (m.index > at) node.appendChild(document.createTextNode(text.slice(at, m.index)));
+			at = re.lastIndex;
+			if (m[1]) { e = E('code'); e.textContent = m[1]; }
+			else if (m[2]) { e = E('a', { 'href': m[3], 'target': '_blank', 'rel': 'noopener noreferrer' }); e.textContent = m[2].replace(/[*`]/g, ''); }
+			else if (m[4]) e = inline(E('strong'), m[4]);
+			else if (m[5]) e = inline(E('em'), m[5]);
+			else continue;
+			node.appendChild(e);
+		}
+		if (at < text.length) node.appendChild(document.createTextNode(text.slice(at)));
+		return node;
+	}
+	function flush() {
+		if (para) { if (para.text.trim()) inline(para.node, para.text.trim()); if (para.node.firstChild && para.top) out.push(para.node); }
+		para = item = null;
+	}
+	String(md || '').replace(/\r/g, '').split('\n').forEach(function(l) {
+		var m;
+		if (/^\s*```/.test(l)) {
+			if (code) { out.push(code); code = null; }
+			else { flush(); list = null; code = E('pre'); }
+		}
+		else if (code)
+			code.appendChild(document.createTextNode(l + '\n'));
+		else if (!l.trim()) { flush(); }
+		else if (/^\s*(\||([-*_]\s*){3,}$)/.test(l)) { flush(); list = null; }
+		else if ((m = l.match(/^#{1,6}\s+(.*)$/))) {
+			flush(); list = null;
+			out.push(inline(E('h5'), m[1]));
+		}
+		else if ((m = l.match(/^\s*(?:[-*+]|\d+[.)])\s+(.*)$/))) {
+			flush();
+			if (!list) out.push(list = E('ul'));
+			item = E('li');
+			list.appendChild(item);
+			para = { node: item, text: m[1] };
+		}
+		else {
+			if (!para) {
+				/* (indented after a list's item: more of that list) */
+				if (list && /^\s{2,}/.test(l)) { item = E('li', { 'class': 'lf-notes-more' }); list.appendChild(item); para = { node: item, text: '' }; }
+				else { list = null; para = { node: E('p'), text: '', top: true }; }
+			}
+			para.text += (para.text ? ' ' : '') + l.trim();
+		}
+	});
+	flush();
+	if (code) out.push(code);
+	return out;
+}
+
 function newerVersion(a, b) {
 	var x = String(a).split('.'), y = String(b).split('.');
 	for (var i = 0; i < Math.max(x.length, y.length); i++) {
@@ -3342,7 +3782,7 @@ var RELEASES_URL = 'https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest
  * servers in these data-centre networks are sent - never a player's own address,
  * which peer-to-peer games show too - and only for the games below. A copy of
  * files/usr/share/lobbyfence/server-networks.txt (tests/safety_static.py checks that they match). */
-var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 66.245.200.0/21 66.245.208.0/23 66.245.212.0/22 70.34.240.0/20 103.43.72.0/22 108.160.128.0/20 139.180.192.0/19 141.164.32.0/19 185.92.220.0/22 192.248.160.0/19 208.76.220.0/22 209.250.224.0/19 216.128.168.0/21 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 8.228.192.0/19 8.234.32.0/19 34.3.96.0/20 34.4.28.0/22 34.4.32.0/20 34.4.104.0/21 34.4.208.0/20 35.252.32.0/19 136.79.128.0/17 136.85.0.0/17 136.110.0.0/18 8.230.96.0/19 34.46.0.0/16 136.118.0.0/16 8.229.0.0/16 136.119.0.0/16 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/14 63.180.0.0/14 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 4.144.0.0/12 4.160.0.0/12 4.192.0.0/10 9.169.0.0/16 9.223.0.0/16 13.64.0.0/11 20.0.0.0/11 20.33.0.0/16 20.40.0.0/13 20.48.0.0/12 20.64.0.0/10 20.157.0.0/16 20.160.0.0/12 20.184.0.0/13 20.192.0.0/10 23.96.0.0/13 40.64.0.0/13 40.74.0.0/15 40.76.0.0/14 40.80.0.0/12 40.112.0.0/13 40.120.0.0/14 48.216.0.0/14 51.8.0.0/16 51.10.0.0/15 51.12.0.0/15 51.103.0.0/16 51.104.0.0/15 51.107.0.0/16 51.132.0.0/16 51.140.0.0/14 51.144.0.0/15 52.136.0.0/13 52.148.0.0/14 52.152.0.0/13 52.160.0.0/11 52.224.0.0/11 57.150.0.0/15 57.160.0.0/12 64.236.0.0/16 65.52.0.0/14 68.220.0.0/15 72.144.0.0/14 74.144.0.0/12 74.176.0.0/14 74.240.0.0/14 74.248.0.0/15 102.37.0.0/17 102.133.128.0/17 104.40.0.0/13 104.208.0.0/13 128.24.0.0/16 130.33.0.0/16 130.131.0.0/16 130.213.0.0/16 135.116.0.0/16 135.119.0.0/16 135.224.0.0/15 135.232.0.0/14 135.236.0.0/15 137.116.0.0/16 158.158.0.0/16 168.62.0.0/15 172.128.0.0/10 172.192.0.0/12 172.208.0.0/13 191.232.0.0/13 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 87.236.32.0/24 95.175.141.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24';
+var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 66.245.200.0/21 66.245.208.0/23 66.245.212.0/22 70.34.240.0/20 103.43.72.0/22 108.160.128.0/20 139.180.192.0/19 141.164.32.0/19 185.92.220.0/22 192.248.160.0/19 208.76.220.0/22 209.250.224.0/19 216.128.168.0/21 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 8.228.192.0/19 8.234.32.0/19 34.3.96.0/20 34.4.28.0/22 34.4.32.0/20 34.4.104.0/21 34.4.208.0/20 35.252.32.0/19 136.79.128.0/17 136.85.0.0/17 136.110.0.0/18 8.230.96.0/19 34.46.0.0/16 136.118.0.0/16 8.229.0.0/16 136.119.0.0/16 34.63.0.0/16 8.228.64.0/18 35.252.64.0/18 34.40.128.0/17 8.208.0.0/12 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/14 63.180.0.0/14 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 4.144.0.0/12 4.160.0.0/12 4.192.0.0/10 9.169.0.0/16 9.223.0.0/16 13.64.0.0/11 20.0.0.0/11 20.33.0.0/16 20.40.0.0/13 20.48.0.0/12 20.64.0.0/10 20.157.0.0/16 20.160.0.0/12 20.184.0.0/13 20.192.0.0/10 23.96.0.0/13 40.64.0.0/13 40.74.0.0/15 40.76.0.0/14 40.80.0.0/12 40.112.0.0/13 40.120.0.0/14 48.216.0.0/14 51.8.0.0/16 51.10.0.0/15 51.12.0.0/15 51.103.0.0/16 51.104.0.0/15 51.107.0.0/16 51.132.0.0/16 51.140.0.0/14 51.144.0.0/15 52.136.0.0/13 52.148.0.0/14 52.152.0.0/13 52.160.0.0/11 52.224.0.0/11 57.150.0.0/15 57.160.0.0/12 64.236.0.0/16 65.52.0.0/14 68.220.0.0/15 72.144.0.0/14 74.144.0.0/12 74.176.0.0/14 74.240.0.0/14 74.248.0.0/15 102.37.0.0/17 102.133.128.0/17 104.40.0.0/13 104.208.0.0/13 128.24.0.0/16 130.33.0.0/16 130.131.0.0/16 130.213.0.0/16 135.116.0.0/16 135.119.0.0/16 135.224.0.0/15 135.232.0.0/14 135.236.0.0/15 137.116.0.0/16 158.158.0.0/16 168.62.0.0/15 172.128.0.0/10 172.192.0.0/12 172.208.0.0/13 191.232.0.0/13 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 87.236.32.0/24 95.175.141.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24';
 /* not sent: Minecraft (players' and communities' own servers). Peer-to-peer games
    (the fighting games, Rockstar Games) are: in a match the other players' consoles
    are home addresses - outside the data-centre networks above, so never sent -
@@ -3350,6 +3790,29 @@ var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.2
 var NOT_SHARED_GAMES = [ 'minecraft' ];
 var SHARE_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSfS_Y-UVb1mTGAK3Gpme3-W1SPbgNqtq7cOawbBT69QMiEoUw/viewform';
 var SHARE_MAX = 40000;          /* characters - what one answer in the form holds comfortably */
+/* "Share these ports" in the Ports window: LobbyFence's form for games' ports. Only the
+   maintainer sees the answers; no account, no e-mail address. Opened filled in: the tick
+   ("Did you test these ports well?") has the form's own words. */
+var PORTS_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSda32M51XzzlClrSUs_zaFO7-G3BIT2A8W7tEMPA5_sS1MRYQ/viewform';
+var PORTS_TESTED = 'entry.2094726422', PORTS_TESTED_YES = 'Yes, in at least 10 full matches: the filter worked and only game servers showed up - no other players, no relays';
+var PORTS_TEXT = 'entry.1433345048';
+var PORTS_ENOUGH = 60;          /* minutes of play the router should have watched on them */
+/* "share": three dots joined by two lines */
+var SHARE_ICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">' +
+	'<circle cx="18" cy="5" r="2.7"/><circle cx="6" cy="12" r="2.7"/><circle cx="18" cy="19" r="2.7"/><path d="M8.4 10.6l7.2-4.2M8.4 13.4l7.2 4.2"/></svg>';
+function shareIcon() {
+	var el = E('span', { 'class': 'lf-shareicon', 'aria-hidden': 'true' });
+	el.innerHTML = SHARE_ICON;
+	return el;
+}
+/* Relays only pass a game's traffic on: the real server, or the other player, can be
+   anywhere. The ones that can be told for certain: Steam's (Valve's part of SERVER_NETWORKS)
+   and the ports that connect players to each other or through a relay: STUN / TURN (3478 and
+   the ones next to it, Google's 19302) and Steam's own for that (3478, 4379, 4380 - Steam
+   Support, "Required Ports for Steam"). Not 5349, TURN's other port: League of Legends'
+   servers use 5000-5500. */
+var RELAY_NETWORKS = '155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22';
+var RELAY_PORTS = [ [ 3478, 3481 ], [ 4379, 4380 ], [ 19302, 19309 ] ];
 
 function ip4num(s) {
 	var m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(s)), n = 0;
@@ -3361,16 +3824,39 @@ function ip4num(s) {
 	return n;
 }
 
-var serverNets = null;
-function inServerNetwork(ip) {
+var netLists = {};
+function inNetworks(ip, text) {
 	var a = ip4num(ip);
 	if (a < 0) return false;
-	if (!serverNets)
-		serverNets = SERVER_NETWORKS.split(/\s+/).map(function(c) {
+	if (!netLists[text])
+		netLists[text] = text.split(/\s+/).map(function(c) {
 			var p = c.split('/'), size = Math.pow(2, 32 - (+p[1])), base = ip4num(p[0]);
 			return [ base - base % size, size ];
 		});
-	return serverNets.some(function(n) { return a >= n[0] && a < n[0] + n[1]; });
+	return netLists[text].some(function(n) { return a >= n[0] && a < n[0] + n[1]; });
+}
+function inServerNetwork(ip) { return inNetworks(ip, SERVER_NETWORKS); }
+/* a game played peer-to-peer: what its zone finds are the other players */
+function peerGame(p) { return !!p && (p.group === 'fighting' || p.id === 'gta'); }
+/* What the map has of a zone's last day of play (the 24 hours up to the newest sighting):
+   how many addresses, in how many places, how many of them in data centres LobbyFence knows
+   and how many are Steam's relays; the others (outside those data centres) and their places.
+   Players' homes are each in a town of its own, a game's servers share a few places. */
+function seenOnMap(servers) {
+	var newest = servers.reduce(function(t, s) { return Math.max(t, s.ts); }, 0), all = {}, away = {};
+	var out = { n: 0, places: 0, known: 0, relays: 0, other: 0, otherPlaces: 0 };
+	servers.forEach(function(s) {
+		if (s.lat == null || s.ts < newest - 86400) return;
+		var at = s.lat.toFixed(1) + ',' + s.lon.toFixed(1);
+		out.n++;
+		all[at] = 1;
+		if (inNetworks(s.ip, RELAY_NETWORKS)) out.relays++;
+		if (inServerNetwork(s.ip)) out.known++;
+		else { out.other++; away[at] = 1; }
+	});
+	out.places = Object.keys(all).length;
+	out.otherPlaces = Object.keys(away).length;
+	return out;
 }
 
 /* a game whose servers can be shared: a listed game (not "Any game", Custom or
@@ -3388,7 +3874,9 @@ function shareableGame(id) {
    for a device type of its own (remote_port_<type> / port_<type>)? Then other
    programs' servers show up among its finds too (voice chat, launchers), so they
    are never sent as the game's - the router exports them as <game>_allports
-   (zone_all_ports there). No server ports at all: the same. */
+   (zone_all_ports there). No server ports at all: the same. (One that blocks relays
+   looks at every high port as well, but the router keeps what it only saw there
+   apart, in a list of that name too.) */
 function coversAllPorts(ranges) {
 	var at = 1024, moved = true;
 	while (moved && at <= 65535) {
@@ -3397,6 +3885,7 @@ function coversAllPorts(ranges) {
 	}
 	return at > 65535;
 }
+function highPorts(z) { return z.block_relays === '1'; }
 function zoneAllPorts(z) {
 	var main = portRanges(z.remote_port).concat(portRanges(z.port)), types = {};
 	if (!main.length || coversAllPorts(main))
@@ -3580,6 +4069,26 @@ function luciTabs() {
 	});
 }
 
+/* LuCI keeps its menu as long as someone is signed in: one from before LobbyFence was
+ * installed has no "Services > LobbyFence", and the page no Map / Zones tabs. Then it is
+ * fetched anew and the page loaded again - once */
+function freshMenu() {
+	var m = ui.menu, path = L.env && L.env.dispatchpath || [];
+	if (window.LF_PLATFORM || !m || typeof m.load !== 'function' || typeof m.flushCache !== 'function' || path[2] !== 'lobbyfence')
+		return Promise.resolve();
+	return Promise.resolve(m.load()).then(function(n) {
+		path.slice(0, 3).forEach(function(k) { n = n && n.children && n.children[k]; });
+		if (n)
+			window.sessionStorage.removeItem('lobbyfence.menu');
+		else if (!window.sessionStorage.getItem('lobbyfence.menu')) {
+			window.sessionStorage.setItem('lobbyfence.menu', '1');
+			m.flushCache();
+			window.location.reload();
+			return new Promise(function() {});   /* (the page is on its way out) */
+		}
+	}).catch(function() {});
+}
+
 /* the tables with names and notes in them, in the page's language */
 function staticTables() {
 	themeTable();
@@ -3592,7 +4101,8 @@ return view.extend({
 		return Promise.all([
 			uci.load('lobbyfence'),
 			L.resolveDefault(uci.changes(), {}),
-			i18nReady().then(staticTables)
+			i18nReady().then(staticTables),
+			freshMenu()
 		]).then(function(r) {
 			/* changes saved earlier (e.g. before switching tabs) but not applied yet */
 			self.pendingApply = !!(r[1] && r[1].lobbyfence && r[1].lobbyfence.length);
@@ -3645,16 +4155,16 @@ return view.extend({
 
 		/* toolbar */
 		this.zoneSelect = pageList(E('select', {
-			'class': 'lf-select',
+			'class': 'lf-select lf-b-zone',
 			'title': _('Zone'),
 			'change': function() { self.showZone(this.value); }
 		}));
 		this.addButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-draw',
 			'click': function(ev) { ev.preventDefault(); self.setDrawMode(self.drawMode === 'circle' ? null : 'circle'); }
 		}, _('Add circle'));
 		this.polyButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-draw',
 			'click': function(ev) {
 				ev.preventDefault();
 				if (self.drawMode !== 'polygon')
@@ -3666,7 +4176,7 @@ return view.extend({
 			}
 		}, _('Draw polygon'));
 		this.undoButton = E('button', {
-			'class': 'lf-btn lf-undocorner', 'style': 'display:none', 'title': _('Take back the last corner (Backspace)'),
+			'class': 'lf-btn lf-undocorner lf-b-row', 'style': 'display:none', 'title': _('Take back the last corner (Backspace)'),
 			'click': function(ev) { ev.preventDefault(); self.undoDraftPoint(); }
 		}, _('Undo corner'));
 		this.deleteButton = E('button', {
@@ -3675,12 +4185,12 @@ return view.extend({
 			'click': function(ev) { ev.preventDefault(); self.confirmDeleteZone(); }
 		}, _('Delete zone'));
 		this.fitButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-map',
 			'title': _('Show the whole world, Greenland to Antarctica - and keep it that way'),
 			'click': function(ev) { ev.preventDefault(); self.fitWorldView(true); }
 		}, _('Fit'));
 		this.globeButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-map',
 			'click': function(ev) { ev.preventDefault(); self.setGlobe(!self.globe); }
 		}, _('Globe'));
 		this.viewButton = E('button', {
@@ -3690,21 +4200,17 @@ return view.extend({
 		this.viewMenu = E('div', { 'class': 'lf-menu', 'style': 'display:none', 'click': function(ev) { ev.stopPropagation(); } });
 		document.addEventListener('click', function() { self.toggleViewMenu(false); });
 		this.panelButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-panel',
 			'title': _('Show or hide the side panel'),
 			'click': function(ev) { ev.preventDefault(); self.setPanel(self.panelHidden); }
 		}, _('Panel'));
 		this.fullButton = E('button', {
-			'class': 'lf-btn',
+			'class': 'lf-btn lf-b-full',
 			'title': _('Use the whole screen for the map'),
 			'click': function(ev) { ev.preventDefault(); self.toggleFull(); }
 		}, _('Full screen'));
-		this.homeButton = E('button', {
-			'class': 'lf-btn', 'title': _('Set your home location (ZIP code or place name) - shown as a pin on the map'),
-			'click': function(ev) { ev.preventDefault(); self.openHome(); }
-		}, [ this.homeIco = E('span', { 'class': 'lf-house-ico' }), _('Home') ]);
 		this.themeSelect = pageList(E('select', {
-			'class': 'lf-select',
+			'class': 'lf-select lf-b-theme',
 			'title': _('Colour theme'),
 			'change': function() { self.applyTheme(this.value); }
 		}, THEME_ORDER.map(function(k) {
@@ -3719,10 +4225,10 @@ return view.extend({
 		/* side panel */
 		this.statusSec = E('div', { 'class': 'lf-sec' });
 		this.lagSec = E('div', { 'class': 'lf-sec lf-lag' });
-		/* remember LobbyFence settings changed while a save is on its way (see stage) */
+		/* remember LobbyFence settings changed while a save is on its way (see saveUci) */
 		if (!uci.lfWrapped) {
 			uci.lfWrapped = true;
-			[ 'set', 'unset' ].forEach(function(m) {
+			(uci.state ? [ 'set', 'unset', 'add', 'remove' ] : [ 'set', 'unset' ]).forEach(function(m) {
 				var orig = uci[m];
 				uci[m] = function() {
 					var args = arguments, res = orig.apply(uci, args);
@@ -3731,6 +4237,8 @@ return view.extend({
 					return res;
 				};
 			});
+			if (uci.state && uci.state.values)
+				this.steadyUci();
 		}
 		[ this.statusSec, this.lagSec ].forEach(function(sec) {
 			sec.addEventListener('focusout', function() {
@@ -3784,7 +4292,6 @@ return view.extend({
 				this.polyButton,
 				this.undoButton,
 				this.fitButton,
-				this.homeButton,
 				this.globeButton,
 				E('span', { 'class': 'lf-menuwrap' }, [ this.viewButton, this.viewMenu ]),
 				this.panelButton,
@@ -3826,12 +4333,14 @@ return view.extend({
 		this.showZone(this.zoneSelect.value || null);
 
 		document.addEventListener('keydown', function(ev) { self.onKey(ev); });
-		window.addEventListener('resize', function() { self.fitWide(); });
-		this.waitForAttach().then(function() { self.fitWide(); self.watchPanel(); });
+		document.addEventListener('keydown', function(ev) { self.onWindowKey(ev); }, true);
+		watchPresses();
+		window.addEventListener('resize', function() { self.fitWide(); self.fitTall(); });
+		this.waitForAttach().then(function() { self.fitWide(); self.watchPanel(); self.watchHeight(); });
 		[ 'fullscreenchange', 'webkitfullscreenchange' ].forEach(function(t) {
 			document.addEventListener(t, function() {
 				var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
-				if (fsEl === self.app)
+				if (fsEl === document.documentElement)
 					self.nativeFull = true;
 				else if (self.nativeFull) {
 					self.nativeFull = false;
@@ -3889,7 +4398,10 @@ return view.extend({
 		var t = this.theme(), style;
 		if (t.satellite || this.baseStyle) {
 			style = t.satellite ? satelliteStyle(this.baseStyle) : themedStyle(this.baseStyle, t);
-			style = addStateLayers(addExtraLabels(localizeLabels(style)), t, this.states, this.labels);
+			style = addStateLayers(addExtraLabels(localizeLabels(drawableNames(style))), t, this.states, this.labels);
+			/* (a big map has the room for a size up: 12 pixels at the least) */
+			style = phoneWide() ? readableLabels(style, 12, 1.08)
+				: readableLabels(style, this.mapWrap && this.mapWrap.clientWidth >= BIG_MAP ? 12 : 11, 1);
 		}
 		else style = rasterStyle(t);
 		/* Loading a flat style even briefly can clamp a polar view back to
@@ -3905,13 +4417,13 @@ return view.extend({
 		if (!initial)
 			store('theme', this.themeName);
 		this.themeSelect.value = this.themeName;
+		[ 'warn', 'bad', 'good', 'link' ].forEach(function(k) { self.app.style.removeProperty('--lf-' + k); });
 		Object.keys(t.ui).forEach(function(k) { self.app.style.setProperty('--lf-' + k, t.ui[k]); });
 		/* past the world's edge (a map area wider or taller than the world) the
 		   map shows the style's sea, not an empty strip */
 		self.app.style.setProperty('--lf-sea', (t.map && t.map.water) || t.sea || '#0b1622');
 		self.app.style.setProperty('--lf-space', spaceColor(t));
 		this.app.classList.toggle('lf-dark', !!t.dark);
-		this.homeIco.innerHTML = pinSvg(homeColor(t), 14, false);
 		if (this.fxNode && this.fxNode.getAttribute('data-fx') !== (t.fx || '')) {
 			this.fxNode.setAttribute('data-fx', t.fx || '');
 			this.fxNode.innerHTML = '';
@@ -3938,8 +4450,13 @@ return view.extend({
 
 	/* ------------------------------------------------- full screen */
 
+	/* The whole page goes full screen, not only the map's part of it: a browser in
+	   full screen shows one element and what is in it, nothing else. The windows
+	   (updates, ports, devices ...) and messages are beside the map's part in the
+	   page - they stayed out of sight until full screen was left. The map covers
+	   everything else (lf-full). */
 	toggleFull: function() {
-		var app = this.app, req = app.requestFullscreen || app.webkitRequestFullscreen;
+		var page = document.documentElement, req = page.requestFullscreen || page.webkitRequestFullscreen;
 		var fsEl = document.fullscreenElement || document.webkitFullscreenElement;
 		var exit = document.exitFullscreen || document.webkitExitFullscreen;
 
@@ -3953,7 +4470,7 @@ return view.extend({
 		this.setFull(true);
 		if (req)
 			try {
-				var p = req.call(app);
+				var p = req.call(page);
 				if (p && p.catch) p.catch(function() {});
 			} catch (e) {}
 	},
@@ -3983,7 +4500,7 @@ return view.extend({
 				if (b.disabled) return;
 				b.disabled = true;
 				Promise.resolve().then(run).catch(function(err) {
-					ui.addNotification(null, E('p', {}, [ String(err && err.message || err) ]), 'error');
+					ui.addNotification(null, E('p', {}, [ errText(err) ]), 'error');
 				}).then(function() { b.disabled = false; });
 			} }, label);
 			return b;
@@ -4000,7 +4517,9 @@ return view.extend({
 	/* the map covers the whole window: the page's dialogs and messages must come
 	   above it (LuCI's Bootstrap and Material themes put them below: z-index 900) */
 	updateFullPage: function() {
-		document.body.classList.toggle('lf-fullpage', !!(this.full || this.borderless));
+		var whole = !!(this.full || this.borderless);
+		document.body.classList.toggle('lf-fullpage', whole);
+		document.body.style.overflow = whole ? 'hidden' : '';   /* (no scroll bar for the page behind) */
 	},
 
 	setFull: function(on) {
@@ -4011,8 +4530,7 @@ return view.extend({
 		this.updateFullPage();
 		this.fullButton.classList.toggle('lf-on', this.full);
 		this.fullButton.textContent = this.full ? _('Exit full screen') : _('Full screen');
-		document.body.style.overflow = this.full ? 'hidden' : '';
-		window.setTimeout(function() { self.fitWide(); if (self.map) self.map.resize(); }, 60);
+		window.setTimeout(function() { self.fitWide(); self.fitTall(); if (self.map) self.map.resize(); }, 60);
 	},
 
 	/* The panel over the map (a wide screen): the map's camera leaves the part
@@ -4104,6 +4622,56 @@ return view.extend({
 		set(side(r.left - lo, -1) + 'px', side(hi - r.right, 1) + 'px');
 	},
 
+	/* The map takes the height the rest of the page leaves, so the page ends where
+	   the window does: with a fixed share of the window (the CSS's 72%) a tall
+	   window had a gap under Save & Apply, and in a usual one the page had to be
+	   scrolled to see its end. At least 440 pixels. Not on a narrow screen (the
+	   panel is under the map there and the page scrolls), nor in Borderless or
+	   Full screen (they fill the window themselves). */
+	fitTall: function() {
+		var app = this.app, st = app && app.style, de = document.documentElement, probe = 5000, box = null;
+		if (!app || !document.body.contains(app) || app.classList.contains('lf-full'))
+			return;
+		/* (a window of the page's is open: the page behind it is not as usual - after it) */
+		this.tallWaits = document.body.classList.contains('modal-overlay-active');
+		if (this.tallWaits)
+			return;
+		if (window.innerWidth <= 960 || !this.mapWrap.offsetHeight)
+			return st.removeProperty('--lf-maph');
+		/* with a map much taller than any window, what the page scrolls in - the
+		   window, or a box of the theme's next to its menu - is as high inside as
+		   the map and everything else together */
+		st.setProperty('--lf-maph', probe + 'px');
+		for (var n = app.parentElement; n && n !== de && !box; n = n.parentElement)
+			if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(window.getComputedStyle(n).overflowY) &&
+			    (n !== document.body || window.getComputedStyle(de).overflowY !== 'visible'))
+				box = n;
+		box = box || document.scrollingElement || de;
+		var tall = Math.floor(box.clientHeight - (box.scrollHeight - this.mapWrap.offsetHeight)) - 1;
+		/* (nothing that ends anywhere: the CSS's share of the window) */
+		if (tall > window.innerHeight)
+			return st.removeProperty('--lf-maph');
+		st.setProperty('--lf-maph', Math.max(440, tall) + 'px');
+	},
+
+	/* ...again when the rest changes: the toolbar takes a second line, a message
+	   comes in above, LuCI adds its buttons at the bottom */
+	watchHeight: function() {
+		var self = this, queued = false;
+		function later() {
+			if (queued) return;
+			queued = true;
+			window.requestAnimationFrame(function() { queued = false; self.fitTall(); });
+		}
+		if (typeof window.ResizeObserver === 'function') {
+			this.heightWatch = new window.ResizeObserver(later);
+			[ document.getElementById('maincontent'), document.getElementById('view'), document.getElementById('lf-footer'), this.app ].forEach(function(n) {
+				if (n) self.heightWatch.observe(n);
+			});
+		}
+		this.fitTall();
+	},
+
 	setPanel: function(show, initial) {
 		var self = this;
 		this.panelHidden = !show;
@@ -4118,6 +4686,22 @@ return view.extend({
 		}
 		this.fitPanel();
 		window.setTimeout(function() { if (self.map) self.map.resize(); self.fitPanel(); }, 60);
+	},
+
+	/* Escape in one of LobbyFence's windows does what its Cancel / Close does. (LuCI by itself
+	   presses the first button it finds in it - any button; older LuCI and the other routers' page
+	   nothing.) An open list of choices closes first */
+	onWindowKey: function(ev) {
+		var t = ev.target, b;
+		if (ev.key !== 'Escape' || ev.isComposing || !document.body.classList.contains('modal-overlay-active') ||
+		    (t && t.getAttribute && t.getAttribute('aria-expanded') === 'true'))
+			return;
+		b = document.querySelector('.modal [data-modal-cancel]');
+		if (!b)
+			return;
+		ev.preventDefault();
+		ev.stopPropagation();
+		b.click();
 	},
 
 	onKey: function(ev) {
@@ -4138,18 +4722,20 @@ return view.extend({
 			this.deleteSelected();
 			return;
 		}
-		if (ev.key === 'Escape') {
+		if (ev.key === 'Escape' && !modal) {
 			if (this.viewMenu && this.viewMenu.style.display !== 'none')
 				this.toggleViewMenu(false);
 			else if (this.drawMode)
 				this.setDrawMode(null);
 			else if (this.homePopup)
 				this.closeHomePopup();
+			else if (this.popup)
+				this.popup.remove();
 			else if (this.selected)
 				this.select(null);
 			else if (this.full && !this.nativeFull)
 				this.setFull(false);
-			else if (this.borderless && !this.full && !typing && !modal)
+			else if (this.borderless && !this.full && !typing)
 				this.setBorderless(false);
 		}
 		else if (ev.key === 'Enter' && this.drawMode === 'polygon' && this.draft.length >= 3) {
@@ -4250,6 +4836,7 @@ return view.extend({
 			}
 			else if (self.selected && !(self.finishedAt && Date.now() - self.finishedAt < 600) &&
 			         !(ev.originalEvent && ev.originalEvent.target && ev.originalEvent.target.closest && ev.originalEvent.target.closest('.maplibregl-marker')) &&
+			         !(self.byFinger(ev) && self.serverNear(ev.point)) &&
 			         !(self.map.queryRenderedFeatures && ev.point &&
 			         self.map.queryRenderedFeatures(ev.point, { layers: [ 'lf-circle-fill' ].concat(SERVER_DOTS) }).length)) {
 				self.select(null);
@@ -4295,12 +4882,31 @@ return view.extend({
 	bindLayerEvents: function() {
 		var self = this;
 
+		/* a finger's tap: the server nearest to it, a finger's width around - a dot is
+		   only 12 pixels across, and a tap just beside one inside a circle went to the
+		   circle. No server there: the shape under the finger is selected */
+		this.map.on('touchstart', function() { self.touchedAt = Date.now(); });
+		this.map.on('click', function(ev) {
+			var f, o = ev.originalEvent || {};
+			if (!self.byFinger(ev) || self.drawMode)
+				return;
+			f = self.serverNear(ev.point);
+			if (f) {
+				o.lfServer = true;
+				self.openServerDot(f);
+				return;
+			}
+			if (self.map.getLayer('lf-home') && self.map.queryRenderedFeatures(ev.point, { layers: [ 'lf-home' ] }).length)
+				return;
+			if (self.tapShape && Date.now() - self.tapShape.at < 1000 && !(o.target && o.target.closest && o.target.closest('.maplibregl-marker')))
+				self.select(self.tapShape.kind, self.tapShape.idx);
+			self.tapShape = null;
+		});
 		SERVER_DOTS.forEach(function(id) {
 			self.map.on('click', id, function(ev) {
-				if (self.drawMode || !ev.features || !ev.features.length)
+				if (self.drawMode || !ev.features || !ev.features.length || (ev.originalEvent && ev.originalEvent.lfServer))
 					return;
-				var f = ev.features[0], ips = f.properties.spot ? self.serversAt(f.properties.spot) : [];
-				self.openPopup(f.geometry.coordinates, ips.length ? ips : String(f.properties.ips).split(' '), f.properties.cc);
+				self.openServerDot(ev.features[0]);
 			});
 			self.map.on('mouseenter', id, function() { if (!self.drawMode) self.map.getCanvas().style.cursor = 'pointer'; });
 			self.map.on('mouseleave', id, function() { self.map.getCanvas().style.cursor = self.drawMode ? 'crosshair' : ''; });
@@ -4308,6 +4914,7 @@ return view.extend({
 		this.map.on('mousedown', 'lf-circle-fill', function(ev) { self.startShapeDrag(ev); });
 		this.map.on('click', 'lf-home', function(ev) {
 			if (self.drawMode) return;
+			if (ev.originalEvent && ev.originalEvent.lfServer) return;   /* (a server beside the pin was tapped) */
 			if (ev.originalEvent) ev.originalEvent.lfHome = true;
 			self.openHomePopup();
 		});
@@ -4319,6 +4926,32 @@ return view.extend({
 		});
 		this.map.on('mouseenter', 'lf-circle-fill', function() { if (!self.drawMode) self.map.getCanvas().style.cursor = 'move'; });
 		this.map.on('mouseleave', 'lf-circle-fill', function() { self.map.getCanvas().style.cursor = self.drawMode ? 'crosshair' : ''; });
+	},
+
+	/* a click made by a finger (a mouse can hit a small dot, and means what it points at) */
+	byFinger: function(ev) {
+		var o = ev.originalEvent;
+		return !!(o && ev.point) && (o.pointerType ? o.pointerType === 'touch' : Date.now() - (this.touchedAt || 0) < 1000);
+	},
+
+	openServerDot: function(f) {
+		var ips = f.properties.spot ? this.serversAt(f.properties.spot) : [];
+		this.openPopup(f.geometry.coordinates, ips.length ? ips : String(f.properties.ips).split(' '), f.properties.cc);
+	},
+
+	/* the server dot nearest to a finger at a point of the map: the one it is on, or
+	   the closest whose edge is within TAP_REACH pixels */
+	serverNear: function(pt) {
+		var self = this, map = this.map, best = null, near = Infinity;
+		map.queryRenderedFeatures([ [ pt.x - TAP_REACH, pt.y - TAP_REACH ], [ pt.x + TAP_REACH, pt.y + TAP_REACH ] ],
+			{ layers: SERVER_DOTS.filter(function(id) { return map.getLayer(id); }) }).forEach(function(f) {
+			var c = f.geometry.coordinates, lng = map.unproject([ pt.x, pt.y ]).lng, shift = SLOT_SHIFT[+f.properties.slot || 0], n = +f.properties.count || 1;
+			/* (on an endless map: the copy of the world under the finger) */
+			var q = map.project([ self.globe ? c[0] : c[0] + 360 * Math.round((lng - c[0]) / 360), c[1] ]);
+			var d = Math.max(0, Math.sqrt(Math.pow(q.x + shift[0] - pt.x, 2) + Math.pow(q.y + shift[1] - pt.y, 2)) - (n > 1 ? Math.min(15, 7 + 1.6 * Math.sqrt(n)) : 6) / 2);
+			if (d < near) { near = d; best = f; }
+		});
+		return best;
 	},
 
 	addLayers: function() {
@@ -4375,8 +5008,9 @@ return view.extend({
 		});
 		if (font && st.glyphs && !map.getLayer('lf-servers-n'))
 			map.addLayer({ id: 'lf-servers-n', type: 'symbol', source: 'lf-servers', filter: [ '>', [ 'get', 'count' ], 1 ],
-				layout: { 'text-field': [ 'to-string', [ 'get', 'count' ] ], 'text-font': font, 'text-size': 11,
-					'text-offset': [ 'match', [ 'get', 'slot' ], 1, [ 'literal', [ -0.91, 0 ] ], 2, [ 'literal', [ 0.91, 0 ] ], 3, [ 'literal', [ 0, -1.36 ] ], [ 'literal', [ 0, 0 ] ] ],
+				layout: { 'text-field': [ 'to-string', [ 'get', 'count' ] ], 'text-font': font, 'text-size': 12,
+					/* (SLOT_SHIFT's pixels in letter heights) */
+					'text-offset': [ 'match', [ 'get', 'slot' ], 1, [ 'literal', [ -0.833, 0 ] ], 2, [ 'literal', [ 0.833, 0 ] ], 3, [ 'literal', [ 0, -1.25 ] ], [ 'literal', [ 0, 0 ] ] ],
 					'text-allow-overlap': true, 'text-ignore-placement': true },
 				paint: { 'text-color': [ 'match', [ 'get', 'state' ], 'in', inkOn(o.allowed), inkOn(o.blocked) ], 'text-opacity': [ 'coalesce', [ 'get', 'fade' ], 0.9 ] } });
 	},
@@ -4544,6 +5178,15 @@ return view.extend({
 			this.labels, function(on) { self.setLabels(on); }));
 		this.viewMenu.appendChild(item(_('States'), _('The lines between states and provinces, and each one\'s short name (NY, CA, ON, NSW, SP ...) while Place names is on'),
 			this.states, function(on) { self.setStates(on); }));
+		if (this.home())
+			this.viewMenu.appendChild(item(_('Home pin'), _('Show your home location on the map'),
+				this.homePin(), function(on) { self.setHomePin(on); }));
+		var ico = E('span', { 'class': 'lf-house-ico' });
+		ico.innerHTML = pinSvg(homeColor(this.theme()), 13, false);
+		this.viewMenu.appendChild(E('button', { 'class': 'lf-mbtn', 'type': 'button',
+			'title': _('Your location by ZIP code or place name: how far away each server is, and circles around it'),
+			'click': function(ev) { ev.preventDefault(); self.toggleViewMenu(false); self.openHome(); } },
+			[ ico, E('span', {}, _('Home location…')) ]));
 		this.viewMenu.style.display = '';
 		this.viewButton.classList.add('lf-on');
 	},
@@ -4561,8 +5204,7 @@ return view.extend({
 		this.app.classList.toggle('lf-full', this.full || this.borderless);
 		this.updateFullPage();
 		this.updateTouchGestures();
-		document.body.style.overflow = (this.full || this.borderless) ? 'hidden' : '';
-		window.setTimeout(function() { self.fitWide(); if (self.map) self.map.resize(); }, 60);
+		window.setTimeout(function() { self.fitWide(); self.fitTall(); if (self.map) self.map.resize(); }, 60);
 	},
 
 	setEndless: function(on) {
@@ -4680,9 +5322,18 @@ return view.extend({
 	/* ------------------------------------------------- drawing */
 
 	setDrawMode: function(mode) {
+		var self = this;
 		this.drawMode = this.zone ? (mode || null) : null;
-		if (this.drawMode && this.prompt && this.prompt.lfAlign)
+		if (this.prompt && (this.prompt.lfCircle ? this.drawMode !== 'circle' : this.drawMode && this.prompt.lfAlign))
 			this.hidePrompt();
+		/* a circle: tap the map, or put it around a place (home: at once) */
+		if (this.drawMode === 'circle') {
+			this.showPrompt(_('Pick a spot on the map - or put the circle around a place.'), [
+				[ _('Around a location…'), function() { self.setDrawMode(null); self.openCircleAt(); }, true ] ]
+				.concat(this.home() ? [ [ _('Around home'), function() { if (self.placeCircle(self.home())) self.stage(); } ] ] : [],
+					[ [ _('Cancel'), function() { self.setDrawMode(null); } ] ]));
+			this.prompt.lfCircle = true;
+		}
 		this.draft = [];
 		this.cursor = null;
 		this.addButton.classList.toggle('lf-on', this.drawMode === 'circle');
@@ -4865,6 +5516,7 @@ return view.extend({
 
 	showZone: function(zone) {
 		this.serversRev = null;
+		this.serversOf = null;
 		this.zone = zone || null;
 		this.selected = null;
 		this.hidePrompt();
@@ -4923,9 +5575,9 @@ return view.extend({
 
 	/* status.json + learned servers of the shown zone (polled) */
 	refresh: function() {
-		var self = this, zone = this.zone;
-		this.lastRefresh = Date.now();
-		this.refreshing = this.lastRefresh;
+		var self = this, zone = this.zone, began = Date.now();
+		this.lastRefresh = began;
+		this.refreshing = began;
 		return Promise.all([
 			fs.read('/tmp/lobbyfence/status.json').then(JSON.parse).catch(function() { return null; }),
 			L.resolveDefault(callServiceList('lobbyfence'), {})
@@ -4947,13 +5599,19 @@ return view.extend({
 			self.openUntil = lz && lz.open_left > 0 ? Date.now() + lz.open_left * 1000 : 0;
 			var inst = (r[1] && r[1].lobbyfence && r[1].lobbyfence.instances) || {}, z;
 			self.status = r[0];
+			if (self.checkUpdated())
+				return;
 			self.running = Object.keys(inst).some(function(k) { return inst[k].running; });
 			self.statusKnown = true;
 			z = self.zoneStatus();
-			if (z && z.allow && z.block && zone === self.zone)
+			/* (not the lists from before a server was allowed or blocked meanwhile:
+			   its dot went back to the old colour until the next refresh) */
+			if (z && z.allow && z.block && zone === self.zone && !self.ruleLast && !(self.rulesAt >= began))
 				self.rules = { allow: z.allow, block: z.block };
-			if (zone && zone === self.zone && r[2] != null)
+			if (zone && zone === self.zone && r[2] != null) {
 				self.servers = parseServers(r[2]);
+				self.serversOf = zone;
+			}
 			/* nothing the map or the list shows has changed (same server list, same
 			 * live traffic, same rules and filters): skip the redraw - at least once a
 			 * minute it still happens, for "last seen" texts and the time filters */
@@ -4970,21 +5628,81 @@ return view.extend({
 			}
 			if (!same)
 				part('map', function() { self.drawServers(); });
-			/* don't rebuild the boxes the user is typing in; catch up when they leave */
-			part('panel', function() {
-				if (self.editingPanel())
-					self.statusDeferred = true;
-				else
-					self.renderStatus();
-			});
+			part('panel', function() { self.redrawPanel(); });
 			if (!same)
-				part('server list', function() { self.renderServers(); });
+				part('server list', function() { whenReleased(self.panelNode, 'server list', function() { self.renderServers(); }); });
 			if (!same) {
 				self.drawnSig = ok ? sig : null;
 				self.drawnZone = zone;
 			}
 		}).finally(function() {
 			self.refreshing = 0;
+		});
+	},
+
+	/*
+	 * LuCI's own settings code (uci.js), for LobbyFence's settings:
+	 * - asked for a whole section, uci.get() writes the changes not saved yet into its picture
+	 *   of what the router has. A setting switched on and off again was then to be "removed",
+	 *   the router did not have it and said so, and from then on every save failed. A copy is
+	 *   handed out instead;
+	 * - after a save it forgets the settings and reads them again: until they are back, the ones
+	 *   just saved stay (home and everything else looked as if it was gone);
+	 * - removing something that is not there (any more) is done, not a failed save;
+	 * - for a setting changed there and back, older LuCI versions (GL.iNet's firmware) send a
+	 *   change with nothing in it, which the router refuses: it is not sent.
+	 */
+	steadyUci: function() {
+		var self = this, st = uci.state, get = uci.get, unload = uci.unload, load = uci.load, del = uci.callDelete, put = uci.callSet, kept = null;
+		uci.get = function(conf, sid, opt) {
+			var all = conf === 'lobbyfence' && opt == null && st.values[conf], own = all && all[sid];
+			if (!own)
+				return get.apply(uci, arguments);
+			all[sid] = Object.assign({}, own);
+			try { return get.apply(uci, arguments); }
+			finally { all[sid] = own; }
+		};
+		uci.unload = function() {
+			kept = null;
+			if (self.inFlight && st.values.lobbyfence) {
+				kept = {};
+				uci.sections('lobbyfence').forEach(function(s) { kept[s['.name']] = Object.assign({}, uci.get('lobbyfence', s['.name'])); });
+			}
+			unload.apply(uci, arguments);
+		};
+		uci.load = function() {
+			var asked = load.apply(uci, arguments);   /* (first: LuCI only asks for what it does not have) */
+			if (kept && !st.values.lobbyfence)
+				st.values.lobbyfence = kept;   /* the answer takes their place */
+			kept = null;
+			return asked;
+		};
+		if (typeof put === 'function')
+			uci.callSet = function(conf, sid, values) {
+				return conf === 'lobbyfence' && values && !Object.keys(values).length ? Promise.resolve() : put.apply(uci, arguments);
+			};
+		if (typeof del === 'function')
+			uci.callDelete = function(conf) {
+				var done = del.apply(uci, arguments);
+				return conf !== 'lobbyfence' ? done : done.catch(function(err) {
+					if (!/ubus code 4\b/.test(String(err && err.message || err)))
+						throw err;
+				});
+			};
+	},
+
+	/* the status part again, without the user having done anything: not while they press
+	   something there, nor the boxes they are typing in - then it catches up when they leave
+	   (the packet counts go on meanwhile: they are what one looks at after setting a box) */
+	redrawPanel: function() {
+		var self = this;
+		whenReleased(this.panelNode, 'panel', function() {
+			if (self.editingPanel()) {
+				self.statusDeferred = true;
+				if (self.countsNode)
+					self.countsNode.textContent = self.countsText();
+			} else
+				self.renderStatus();
 		});
 	},
 
@@ -5068,12 +5786,17 @@ return view.extend({
 		return el;
 	},
 
+	/* changes the router does not have yet: not saved, or saved and not applied */
+	unapplied: function() {
+		return !!(this.pendingApply || this.saving || uci.staged || Object.keys(this.dirty || {}).length);
+	},
+
 	openUpdate: function() {
 		var self = this, closed = false, started = false;
 		var platform = TOMATO ? 'freshtomato' : MERLIN ? 'asuswrt-merlin' : DDWRT ? 'ddwrt' : UNIFI ? 'unifi' : 'openwrt';
 		var message = E('p', { 'class': 'lf-update-status', 'role': 'status' }, _('Asking the router…'));
 		var offer = E('div', { 'class': 'lf-update-offer' });
-		var close = E('button', { 'type': 'button', 'class': 'cbi-button lf-update-close', 'click': function() {
+		var close = E('button', { 'type': 'button', 'class': 'cbi-button lf-update-close', 'data-modal-cancel': '1', 'click': function() {
 			closed = true;
 			ui.hideModal();
 		} }, _('Cancel'));
@@ -5084,9 +5807,7 @@ return view.extend({
 		var warning = _('Do not update if you suspect GitHub or the LobbyFence repository has been compromised.');
 		var acknowledge = E('input', { 'type': 'checkbox', 'class': 'lf-update-ack' });
 		var stamp = 0;
-		function blocked() {
-			return self.pendingApply || self.saving || uci.staged || Object.keys(self.dirty || {}).length;
-		}
+		function blocked() { return self.unapplied(); }
 		function finish(text) {
 			offer.innerHTML = '';
 			message.textContent = text;
@@ -5108,8 +5829,11 @@ return view.extend({
 				run([ 'update', 'status' ]).then(function(s) {
 					if (s === 'failed') return finish(failed);
 					if (s === 'install-error') return finish(_('Installation failed. Check the router before trying again.'));
+					if (s === 'install-space') return finish(_('There is not enough free storage on the router for the update. Nothing was changed.'));
 					if (s === 'done ' + target) {
 						store('latest', { v: target, t: Date.now() });
+						/* (the page is still the old one: again from the router) */
+						window.setTimeout(function() { if (!closed) self.reloadPage(); }, 2000);
 						return finish(_('LobbyFence %s installed. Reload the page.').format(target));
 					}
 					poll();
@@ -5132,8 +5856,9 @@ return view.extend({
 		if (blocked()) return finish(_('Save & Apply your changes before updating.'));
 		run([ 'update', 'check' ]).then(function(s) {
 			if (closed) return;
-			if (s === 'current') return finish(_('up to date'));
-			if (s === 'requirements') return finish(_('The router needs curl with HTTPS, sha256sum, gzip and tar. Use the manual installer if any are missing.'));
+			if (s === 'current') return finish(_('LobbyFence is up to date.'));
+			if (s === 'requirements') return finish(_('The router needs curl with HTTPS, sha256sum, gzip and tar. Use the manual installer if any are missing.') +
+				(window.LF_PLATFORM ? '' : ' ' + _('On OpenWrt: install curl under System > Software, then check again.')));
 			if (s === 'space') return finish(_('At least 20 MiB free in /tmp is needed to update.'));
 			if (s === 'busy') return finish(_('An update or check is already in progress.'));
 			var a = s.split(' '), version = /^\d+\.\d+\.\d+$/;
@@ -5146,6 +5871,7 @@ return view.extend({
 			token = a[6];
 			var build = testBuild(self.status);
 			message.textContent = 'LobbyFence ' + a[1] + (build ? ' ' + build : '') + ' → ' + target + ' · ' + platform;
+			offer.appendChild(self.releaseNotes(a[1], target));
 			offer.appendChild(E('p', { 'role': 'alert' }, E('strong', {}, warning)));
 			offer.appendChild(E('p', {}, _('The installer runs as root. GitHub provides both the package and its checksum. Back up your settings first.')));
 			offer.appendChild(E('p', { 'style': 'overflow-wrap:anywhere;font-size:0.9em' }, 'SHA-256 · ' + a[4]));
@@ -5157,6 +5883,42 @@ return view.extend({
 			actions.appendChild(document.createTextNode(' '));
 			actions.appendChild(button);
 		}).catch(function() { finish(failed); });
+	},
+
+	/* What's new from the version installed to the one offered: every release between,
+	   the newest first, asked from GitHub by this browser. Updating never waits for
+	   it: without an answer there is the link to the release page */
+	releaseNotes: function(from, to) {
+		var text = E('div', { 'class': 'lf-notes-text', 'lang': 'en', 'tabindex': 0 }, _('Loading…'));
+		var box = E('div', { 'class': 'lf-notes' }, [
+			E('strong', { 'class': 'lf-notes-head' }, _('What\'s new')), text,
+			E('a', { 'href': RELEASES_URL, 'target': '_blank', 'rel': 'noopener noreferrer' }, _('Read the release notes on GitHub'))
+		]);
+		function none() { text.style.display = 'none'; }
+		if (typeof window.fetch !== 'function') {
+			none();
+			return box;
+		}
+		window.fetch('https://api.github.com/repos/Femto-Gurifisu/Lobbyfence/releases?per_page=10',
+			{ credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' }).then(function(r) {
+			return r.ok ? r.json() : null;
+		}).then(function(list) {
+			var shown = 0;
+			text.innerHTML = '';
+			(Array.isArray(list) ? list : []).filter(function(r) {
+				if (!r || typeof r.tag_name !== 'string') return false;
+				r.v = r.tag_name.replace(/^v/i, '');
+				return /^\d+\.\d+\.\d+$/.test(r.v) && !r.draft && !r.prerelease && newerVersion(r.v, from) && !newerVersion(r.v, to);
+			}).sort(function(a, b) { return newerVersion(a.v, b.v) ? -1 : 1; }).forEach(function(r) {
+				var nodes = notesNodes(notesSection(r.body));
+				if (!nodes.length) return;
+				text.appendChild(E('h4', {}, 'LobbyFence ' + r.v));
+				nodes.forEach(function(n) { text.appendChild(n); });
+				shown++;
+			});
+			if (!shown) none();
+		}).catch(none);
+		return box;
 	},
 
 	/* the newest LobbyFence on GitHub, asked by this browser (not the router) at most
@@ -5181,8 +5943,7 @@ return view.extend({
 				return;
 			self.latestVersion = v;
 			store('latest', { v: v, t: Date.now() });
-			if (!self.editingPanel())
-				self.renderStatus();
+			self.redrawPanel();
 		}).catch(function() {});
 	},
 
@@ -5242,6 +6003,8 @@ return view.extend({
 			parts.push(E('span', { 'class': 'lf-warn' }, _('No region drawn yet - every server is blocked except your whitelist. Draw a circle or polygon.')));
 		if (this.countries.length)
 			parts.push(_('Also allowed: %s.').format(this.countries.join(', ')));
+		if (this.updatedTo)
+			parts.push(E('strong', { 'class': 'lf-flash' }, _('LobbyFence %s installed. Reload the page.').format(this.updatedTo)));
 		if (this.flash)
 			parts.push(E('strong', { 'class': 'lf-flash' }, this.flash));
 		if (this.saving)
@@ -5290,6 +6053,13 @@ return view.extend({
 		return rates[ip] >= 1;
 	},
 
+	/* does the zone block it? The game gets no answer from it then, and only tries it now and
+	 * then (Marvel Rivals: every ten seconds) - it stays under Active now in between */
+	isBlocked: function(s) {
+		var mode = this.zoneMode(), st = mode === 'monitor' ? 'in' : this.effective(s);
+		return st === 'out' || (mode === 'strict' && st === 'unknown');
+	},
+
 	activeWindow: function() {
 		var z = this.live && this.live.zones && this.live.zones[this.zone];
 		return (z && +z.active_window) || 15;
@@ -5300,7 +6070,7 @@ return view.extend({
 		if (r === 'active') {
 			if (act === undefined) act = this.activeSet();
 			if (act)
-				return this.isActive(s.ip, act, rates === undefined ? this.rateSet() : rates);
+				return (s.ip in act && this.isBlocked(s)) || this.isActive(s.ip, act, rates === undefined ? this.rateSet() : rates);
 			/* router too old for live traffic: fall back to "seen in the last ~2 passes" */
 			secs = Math.max(90, 3 * (+(uci.get('lobbyfence', 'globals', 'interval')) || 20));
 		}
@@ -5344,7 +6114,7 @@ return view.extend({
 		ui.showModal(_('Clear learned servers'), [
 			E('p', {}, nfmt(_('Forget all %d servers this zone has learned? They are learned again the next time the game uses them. In strict mode a forgotten server is blocked until it has been located again (usually within a minute).'), this.servers.length)),
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
+				leaveButton(_('Cancel')), ' ',
 				E('button', { 'class': 'cbi-button cbi-button-negative', 'click': function() {
 					ui.hideModal();
 					self.forget([]);
@@ -5410,8 +6180,11 @@ return view.extend({
 		return '';
 	},
 
+	/* (a relay the zone always blocks: the router says which those are) */
 	effective: function(s) {
 		var rule = this.ruleFor(s.ip);
+		if (!rule && s.state === 'relay')
+			return 'out';
 		return rule === 'allow' ? 'in' : rule === 'block' ? 'out' : (this.clsOn ? this.classifyFast(s) : this.classify(s));
 	},
 
@@ -5621,6 +6394,7 @@ return view.extend({
 	},
 
 	openPopup: function(coords, ips, cc) {
+		var self = this, pop;
 		if (!this.map || !this.ml)
 			return;
 		if (this.popup)
@@ -5628,10 +6402,11 @@ return view.extend({
 		this.popupAt = coords;
 		this.popupIps = ips;
 		this.popupCc = cc;
-		this.popup = new this.ml.Popup({ className: 'lf-server-popup', closeButton: true, maxWidth: ips.length > 1 ? '340px' : '280px' })
+		pop = this.popup = sharpCard(new this.ml.Popup({ className: 'lf-server-popup', closeButton: true, maxWidth: ips.length > 1 ? '340px' : '280px' }))
 			.setLngLat(coords)
 			.setDOMContent(this.popupNode(ips, cc))
 			.addTo(this.map);
+		pop.on('close', function() { if (self.popup === pop) self.popup = null; });
 	},
 
 	/* the popup again after a change - its list where it was scrolled to */
@@ -5676,14 +6451,16 @@ return view.extend({
 					: _('Could not change the rule: %s').format(msg || _('no answer'))), 'error');
 				return;
 			}
-			if (zone === self.zone)
+			if (zone === self.zone) {
 				self.rules = { allow: out.allow || [], block: out.block || [] };
+				self.rulesAt = Date.now();
+			}
 			self.renderRegions();
 			self.drawServers();
 			self.renderServers();
 			self.refreshPopup();
 		}).catch(function(err) {
-			ui.addNotification(null, E('p', {}, err.message), 'error');
+			ui.addNotification(null, E('p', {}, errText(err)), 'error');
 		});
 	},
 
@@ -5701,6 +6478,8 @@ return view.extend({
 		var counts = {}, visible = this.visibleServers(act, rt, counts);
 
 		this.renderCountries(counts);
+		if (this.forgetButton)
+			this.forgetButton.disabled = !this.servers.length;
 		this.beginClassify();
 		visible.forEach(function(s) { groups[self.effective(s)].push(s); });
 		this.endClassify();
@@ -5714,7 +6493,7 @@ return view.extend({
 		tabs.forEach(function(tab) {
 			self.tabsNode.appendChild(E('button', {
 				'class': 'lf-tab' + (self.tab === tab[0] ? ' lf-on' : ''),
-				'data-tab': tab[0],
+				'data-list': tab[0],   /* (not "data-tab": LuCI puts a tab bar of its own above elements with that) */
 				'click': function(ev) { ev.preventDefault(); self.tab = tab[0]; self.renderServers(); }
 			}, [ dot(tab[2]), tab[1], E('span', { 'class': 'lf-muted' }, fmtNum(groups[tab[0]].length)) ]));
 		});
@@ -5737,8 +6516,9 @@ return view.extend({
 				_('Strict mode blocks these until they are located (usually within a minute). Allow one by clicking it if you need it now.')));
 
 		if (!list.length) {
-			this.listNode.appendChild(E('div', { 'class': 'lf-empty' }, q
-				? _('No server matches your search.')
+			this.listNode.appendChild(E('div', { 'class': 'lf-empty' }, this.serversOf !== this.zone
+				? _('Asking the router…')
+				: q ? _('No server matches your search.')
 				: this.servers.length && this.range !== 'all' && !visible.length
 					? (this.range === 'active' ? _('No server is in use right now. Choose "Last hour" or "All learned" to see earlier ones.')
 						: _('No server was used in this period. Choose "All learned" to see older ones.'))
@@ -5753,7 +6533,7 @@ return view.extend({
 			if (rule)
 				parts.push(rule === 'allow' ? _('allowed by you') : _('blocked by you'));
 			if (s.lat == null)
-				parts.push(s.state === 'unloc' ? _('could not be located') : _('waiting for location'));
+				parts.push(s.state === 'relay' ? _('a relay, always blocked') : s.state === 'unloc' ? _('could not be located') : _('waiting for location'));
 			else if (self.tab === 'out' && !rule && (km = self.kmOutside(s)) !== null && km > 0)
 				parts.push((self.distanceUnit === 'mi' ? _('%s mi outside') : _('%s km outside')).format(fmtNum(self.distanceValue(km))));
 			var hk = self.homeKm(s);
@@ -5799,9 +6579,10 @@ return view.extend({
 			}, label);
 		}
 		ui.showModal(s.ip, [
-			E('p', {}, s.state === 'unloc' ? _('The geolocation service could not locate this server.') : _('This server has not been located yet.')),
+			E('p', {}, s.state === 'relay' ? _('A relay: it answers from all over the world, so it says nothing about where the game\'s server is. This zone always blocks relays.')
+				: s.state === 'unloc' ? _('The geolocation service could not locate this server.') : _('This server has not been located yet.')),
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close')), ' ',
+				leaveButton(_('Close')), ' ',
 				rule ? btn('unlist', _('Remove rule')) : '', ' ',
 				rule !== 'block' ? btn('block', _('Always block')) : '', ' ',
 				rule !== 'allow' ? btn('allow', _('Always allow')) : ''
@@ -5897,10 +6678,15 @@ return view.extend({
 			this.renderBurst(sec, line);
 
 		z = this.zoneLive();
+		this.countsNode = null;
 		if (z && z.enabled) {
-			sec.appendChild(E('div', { 'class': 'lf-muted lf-sm', 'style': 'margin:2px 0 6px 15px' },
-				_('Game packets: %s').format(fmtNum(z.packets)) + ' · ' +
-				(z.mode === 'enforce' ? _('Blocked: %s') : _('Would block: %s')).format(fmtNum(z.blocked))));
+			this.countsText = function() {
+				var c = self.zoneLive() || z;
+				return _('Game packets: %s').format(fmtNum(c.packets)) + ' · ' +
+					(c.mode === 'enforce' ? _('Blocked: %s') : _('Would block: %s')).format(fmtNum(c.blocked));
+			};
+			this.countsNode = E('div', { 'class': 'lf-muted lf-sm lf-counts', 'style': 'margin:2px 0 6px 15px' }, this.countsText());
+			sec.appendChild(this.countsNode);
 
 			/* where the device is, and why nothing may show up yet */
 			var devs = z.devices || [], v4 = devs.filter(function(a) { return a.indexOf(':') < 0; });
@@ -5912,7 +6698,17 @@ return view.extend({
 			else if (devs.length)
 				sec.appendChild(line(t.allowed, (several ? _('Devices at %s') : _('Device at %s')).format(
 					(v4.length ? v4.join(', ') : devs[0]) + (devs.length > v4.length && v4.length ? ' ' + nfmt(_('+ %d IPv6'), devs.length - v4.length) : '')), 'lf-sm'));
-			if (this.running && !z.packets)
+			/* the game goes on with a server that is blocked, on a port the zone doesn't filter
+			   (Marvel Rivals: over TCP) - as the router saw it in the last hour */
+			var gets = z.around;
+			if (gets && gets.ports && this.zoneMode() !== 'monitor' && !this.unapplied() && this.routerNow() - gets.time < 3600)
+				sec.appendChild(line(t.blocked, [ E('span', { 'class': 'lf-warn' },
+					_('The game still reaches a blocked server on a port this zone doesn\'t filter: %s.').format(portNames(gets.ports.split(' ')))), ' ',
+					E('a', { 'href': '#', 'class': 'lf-link', 'click': function(ev) { ev.preventDefault(); self.openPortsSeen(); } }, _('Block it too…')) ], 'lf-sm lf-around'));
+			if (this.running && !z.packets && this.servers.length)
+				sec.appendChild(line(t.unknown, E('span', { 'class': 'lf-muted' },
+					_('No game traffic since the last start or change. It shows up here in your next match.')), 'lf-sm'));
+			else if (this.running && !z.packets && this.serversOf === this.zone)
 				sec.appendChild(line(t.unknown, E('span', { 'class': 'lf-warn' }, several
 					? _('No game traffic from these devices yet. Play a match - if this stays at 0, the devices or the ports are wrong (the "Any game" preset catches everything).')
 					: _('No game traffic from this device yet. Play a match - if this stays at 0, the device or the ports are wrong (the "Any game" preset catches everything).')), 'lf-sm'));
@@ -5924,7 +6720,7 @@ return view.extend({
 		else if (st && st.offload && UNIFI)
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
 				_('The gateway\'s hardware acceleration is on: new servers are always checked, but once a match runs its packets can skip LobbyFence, so the packet counts and "active now" may stop moving.')), 'lf-sm'));
-		else if (st && st.offload && MERLIN)
+		else if (st && st.offload && (MERLIN || st.hnat))
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
 				_('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware: once a match runs, its packets skip LobbyFence, so the packet counts, "active now" and the lag simulator miss them. Servers are still learned and blocked. The Debug… report says why.')), 'lf-sm'));
 		else if (st && st.offload)
@@ -6003,7 +6799,11 @@ return view.extend({
 				'title': _('Download the servers LobbyFence has located, by game - or import a file from another router, so those servers are not looked up again'),
 				'click': function(ev) { ev.preventDefault(); self.openServersFile(); }
 			}, _('Servers file…'))
-		]));
+		].concat(this.zone && uci.get('lobbyfence', this.zone) ? [ E('button', {
+			'class': 'lf-btn lf-sm lf-shareportsbtn',
+			'title': _('Send this game\'s ports to LobbyFence, so everyone gets them in the next version'),
+			'click': function(ev) { ev.preventDefault(); self.openPortsSeen(true); }
+		}, [ shareIcon(), _('Share ports…') ]) ] : [])));
 	},
 
 	/* ------------------------------------------- lag simulator (netem) */
@@ -6180,7 +6980,7 @@ return view.extend({
 				? _('The gateway\'s hardware acceleration is on, so once a match runs some game packets can skip the lag. Tell us how it goes (Debug… report).')
 				: DDWRT
 				? _('The SFE fast path is on, so most game packets skip the lag. Set Setup → Basic Setup → Shortcut Forwarding Engine to CTF (or Disable).')
-				: MERLIN ? _('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware, so most game packets skip the lag. The Debug… report says why.')
+				: MERLIN || st.hnat ? _('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware, so most game packets skip the lag. The Debug… report says why.')
 				: _('Flow offloading is on, so most game packets skip the lag. Turn it off under Network → Firewall → Routing/NAT Offloading.'))));
 	},
 
@@ -6252,7 +7052,7 @@ return view.extend({
 				msg.textContent = _('Done - loading them…');
 				window.setTimeout(function() { self.reloadPage(); }, 600);
 			}).catch(function(err) {
-				msg.textContent = _('Could not bring them back: %s').format(err && err.message || err);
+				msg.textContent = _('Could not bring them back: %s').format(errText(err));
 				go.disabled = false;
 			});
 		} }, _('Bring them back'));
@@ -6260,9 +7060,32 @@ return view.extend({
 			E('p', {}, _('LobbyFence keeps the zones, settings and learned servers it had before it started fresh. Bring them back in place of the ones it uses now? (The ones it uses now are kept on the router as well.)')),
 			msg,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ', go
+				leaveButton(_('Cancel')), ' ', go
 			])
 		]);
+	},
+
+	/* LobbyFence was updated while this page is open (with its button, or over SSH): the panel
+	   shows the new version, but the page is still the old one. It loads itself again - once
+	   nothing is being done in it; until then it says so. true: it is loading again */
+	checkUpdated: function() {
+		var st = this.status, now = st && st.version ? (st.version + ' ' + (testBuild(st) || '')).trim() : '';
+		if (!now)
+			return false;
+		if (!this.openedWith)
+			this.openedWith = now;
+		if (now === this.openedWith) {
+			this.updatedTo = null;
+			return false;
+		}
+		this.updatedTo = now;
+		if (this.saving || Object.keys(this.dirty || {}).length || this.drawMode || this.editingPanel() ||
+		    document.body.classList.contains('modal-overlay-active')) {
+			this.updateNotice();
+			return false;
+		}
+		this.reloadPage();
+		return true;
 	},
 
 	/* the page again from the router (other settings than the ones loaded) */
@@ -6281,11 +7104,10 @@ return view.extend({
 			el.textContent = fmtNum(left);
 		else if (el || (this.openUntil && left === 0)) {
 			this.openUntil = 0;
-			if (this.editingPanel())
-				this.statusDeferred = true;
-			else
-				this.renderStatus();
+			this.redrawPanel();
 		}
+		if (this.tallWaits)      /* (the page's height changed while a window was open) */
+			this.fitTall();
 		/* the page normally refreshes every 5 s through LuCI's own loop - which stops when
 		   LuCI's "Refreshing / Paused" switch at the top is paused, and waits while an answer
 		   is late. Keep the map and the server list live anyway: every 15 s at most (30 s
@@ -6300,7 +7122,7 @@ return view.extend({
 	startService: function() {
 		var self = this;
 		return fs.exec('/etc/init.d/lobbyfence', [ 'restart' ]).catch(function(err) {
-			ui.addNotification(null, E('p', {}, err.message), 'error');
+			ui.addNotification(null, E('p', {}, errText(err)), 'error');
 		}).then(function() {
 			return self.refresh();
 		});
@@ -6317,7 +7139,7 @@ return view.extend({
 				self.apiResult = { ok: false, error: (res.stderr || res.stdout || _('no output')).trim() };
 			}
 		}).catch(function(err) {
-			self.apiResult = { ok: false, error: err.message };
+			self.apiResult = { ok: false, error: errText(err) };
 		}).then(function() {
 			return self.refresh();
 		});
@@ -6326,7 +7148,7 @@ return view.extend({
 	runCycle: function() {
 		var self = this;
 		return fs.exec('/usr/sbin/lobbyfence', [ 'cycle' ]).catch(function(err) {
-			ui.addNotification(null, E('p', {}, err.message), 'error');
+			ui.addNotification(null, E('p', {}, errText(err)), 'error');
 		}).then(function() {
 			return self.refresh();
 		});
@@ -6380,7 +7202,7 @@ return view.extend({
 					stateNode.textContent = _('Crash records and the last error were cleared.');
 					return self.refresh();
 				}).catch(function(err) {
-					stateNode.textContent = _('Could not clear them: %s').format(err && err.message || err);
+					stateNode.textContent = _('Could not clear them: %s').format(errText(err));
 					clearButton.disabled = false;
 				});
 			} }, _('Clear crash records')) : null;
@@ -6390,6 +7212,7 @@ return view.extend({
 		var rep = null;
 		var repBox = E('input', { 'type': 'checkbox', 'class': 'lf-reports-auto' });
 		var repState = E('div', { 'class': 'lf-muted lf-reports-state', 'style': 'font-size:90%;margin:4px 0' }, '');
+		var repHead = E('div', { 'class': 'lf-reports-head', 'style': 'display:none;font-size:90%;margin:8px 0 3px' }, '');
 		var repText = E('textarea', { 'class': 'lf-debug-text lf-reports-text', 'readonly': 'readonly', 'rows': 8, 'spellcheck': 'false', 'style': 'display:none' });
 		var when = shortWhen;
 		function showRep(note) {
@@ -6429,7 +7252,7 @@ return view.extend({
 				return loadRep(on ? _('Switched on.') : _('Switched off.'));
 			}).catch(function(err) {
 				repBox.checked = !on;
-				repState.textContent = _('Could not change that: %s').format(err && err.message || err);
+				repState.textContent = _('Could not change that: %s').format(errText(err));
 			}).then(function() { repBox.disabled = false; });
 		});
 		var repSee = E('button', { 'class': 'cbi-button lf-reports-preview', 'click': function() {
@@ -6439,9 +7262,11 @@ return view.extend({
 				if (!r || r.code !== 0 || !r.stdout) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
 				repText.value = r.stdout;
 				repText.style.display = '';
-				if (rep) showRep(nfmt(_('This is what would be sent (%d KB):'), Math.max(1, Math.round(r.stdout.length / 1024))));
+				repHead.textContent = nfmt(_('This is what would be sent (%d KB):'), Math.max(1, Math.round(r.stdout.length / 1024)));
+				repHead.style.display = '';
+				if (rep) showRep();
 			}).catch(function(err) {
-				repState.textContent = _('Could not make it: %s').format(err && err.message || err);
+				repState.textContent = _('Could not make it: %s').format(errText(err));
 			}).then(function() { repSee.disabled = false; });
 		} }, _('See what is sent'));
 		var repSend = E('button', { 'class': 'cbi-button lf-reports-send', 'click': function() {
@@ -6452,13 +7277,14 @@ return view.extend({
 				if (!r || r.code !== 0) throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
 				return loadRep(_('Sent - thank you!'));
 			}).catch(function(err) {
-				repState.textContent = _('Could not send it: %s').format(err && err.message || err);
+				repState.textContent = _('Could not send it: %s').format(errText(err));
 			}).then(function() { repSend.disabled = false; });
 		} }, _('Send one now'));
 		var repRow = E('div', { 'class': 'lf-reports', 'style': 'display:none;border:1px solid rgba(128,128,128,.4);border-radius:6px;padding:8px 10px;margin:0 0 10px' }, [
 			E('label', { 'style': 'cursor:pointer;font-weight:600' }, [ repBox, ' ', _('Send reports to LobbyFence by itself') ]),
 			E('p', { 'style': 'font-size:90%;margin:4px 0' }, _('When LobbyFence crashes or runs into an error - and once a week - the router sends a report like the one above to LobbyFence\'s maintainer, so problems get fixed sooner. The personal data is taken out on the router first: no home location, regions, zone or device names, and no IP or MAC addresses. Only the maintainer sees the reports.')),
 			repState,
+			repHead,
 			repText,
 			E('div', { 'class': 'right' }, [ repSee, ' ', repSend ])
 		]);
@@ -6466,13 +7292,13 @@ return view.extend({
 		ui.showModal(_('Debug report'), [
 			E('p', {}, _('If something in LobbyFence is not working right, download this report and attach it to your problem report. It is made on the router right now: its logs, recorded crashes, settings, firewall rules - and what this browser ran into.')),
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('No passwords, and MAC addresses are partly hidden. It does show your regions and the game servers\' addresses, so look through it before posting it publicly.')),
-			(pr && pr.crashes > 0) ? E('p', { 'class': 'lf-warn' }, nfmt(_('Crashes on record: %d (last %s) - their details are in the report.'), pr.crashes, ago(pr.crash_time, self.routerNow()))) : null,
+			(pr && pr.crashes > 0) ? E('p', { 'class': 'lf-warn' }, nfmt(_('Crashes on record: %d (last %s) - their details are in the report.'), pr.crashes, ago(pr.crash_time, self.routerNow()))) : '',   /* ('' and not null: LuCI's releases show an empty item of a list as the word "null") */
 			stateNode,
 			preview,
 			repRow,
 			E('div', { 'class': 'right' }, [
-				clearButton, clearButton ? ' ' : null,
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close')), ' ',
+				clearButton || '', clearButton ? ' ' : '',
+				leaveButton(_('Close')), ' ',
 				copyButton, ' ',
 				dlButton
 			])
@@ -6513,7 +7339,7 @@ return view.extend({
 		var buttons = [];
 		function setBusy(on) { busy = on; buttons.forEach(function(b) { b.disabled = on; }); }
 		function fail(what, err) {
-			stateNode.textContent = what.format(String(err && err.message || err || _('no answer')).replace(/^lobbyfence: /, '').trim());
+			stateNode.textContent = what.format(errText(err || _('no answer')).replace(/^lobbyfence: /, '').trim());
 		}
 		function isFile(text) { return /^lobbyfence-servers 1\r?$/m.test(text); }
 
@@ -6525,8 +7351,10 @@ return view.extend({
 			String(text).split(/\r?\n/).forEach(function(l) {
 				var m;
 				if ((m = l.match(/^game ([a-z0-9_]+) ?(.*)$/))) {
-					var p = presetById(m[1]);
-					cur = { id: m[1], name: (p && (p.name || p.label)) || m[2] || m[1], rows: [] };
+					/* (<game>_allports: not seen on the game's own ports) */
+					var id = m[1].replace(/_allports$/, ''), p = presetById(id), name = (p && (p.name || p.label)) || m[2] || id;
+					cur = { id: m[1], game: name, name: name, unsure: id !== m[1], rows: [] };
+					if (cur.unsure) cur.name = _('%s - not confirmed').format(name);
 					games.push(cur);
 				}
 				else if (cur && (m = l.match(/^([0-9a-fA-F:.]+) (-?[0-9.]+) (-?[0-9.]+) ([A-Z][A-Z]|--) ([0-9]+)( imported)?$/)))
@@ -6594,7 +7422,7 @@ return view.extend({
 				delSel = confirmButton('lf-servers-delsel', _('Delete selected'), function() {
 					var ips = picked();
 					return { ask: nfmt(_('Click again to delete %d server(s)'), ips.length),
-						explain: nfmt(_('This deletes the %d chosen server(s) from the %s list - and from the zones set to %s (they are learned again if they show up). The rest of the list stays.'), ips.length, g.name, g.name),
+						explain: nfmt(_('This deletes the %d chosen server(s) from the %s list - and from the zones set to %s (they are learned again if they show up). The rest of the list stays.'), ips.length, g.name, g.game),
 						head: [ 'remove-servers', g.id ], ips: ips };
 				});
 				delSel.disabled = true;
@@ -6605,13 +7433,14 @@ return view.extend({
 						E('span', { 'class': 'lf-muted' }, ' (' + nfmt(_('%d from this router, %d imported'), g.rows.length - imp, imp) + (top ? ' · ' + top : '') + ')'),
 						leftBy[g.id] ? E('span', { 'class': 'lf-muted lf-servers-builtin-n' }, ' - ' + nfmt(_('%d more come with LobbyFence'), leftBy[g.id].n)) : ''
 					]),
+					g.unsure ? E('p', { 'class': 'lf-muted lf-servers-unsure', 'style': 'font-size:90%;margin:4px 0' }, _('Not seen on the game\'s own ports yet, so other programs\' servers - voice chat, launchers - can be among these. They are never sent to LobbyFence. One that the game uses on its own ports moves to the game\'s list by itself.')) : '',
 					table,
 					rows.length > MAX ? E('p', { 'class': 'lf-muted' }, nfmt(_('…and %d more - Download or Copy to get them all.'), rows.length - MAX)) : '',
 					E('div', { 'class': 'lf-servers-actions', 'style': 'margin-top:4px' }, [
 						delSel, ' ',
 						confirmButton('lf-servers-remove', _('Remove this list'), function() {
 							return { ask: nfmt(_('Click again to delete %d server(s)'), g.rows.length),
-								explain: _('This deletes the %s list: its kept and imported locations, and the servers learned by zones set to %s (they are learned and looked up again while you play). Whitelists, blacklists and regions stay.').format(g.name, g.name),
+								explain: _('This deletes the %s list: its kept and imported locations, and the servers learned by zones set to %s (they are learned and looked up again while you play). Whitelists, blacklists and regions stay.').format(g.name, g.game),
 								head: [ 'remove-servers', g.id ], ips: [] };
 						})
 					])
@@ -6668,8 +7497,10 @@ return view.extend({
 			builtinNode.appendChild(E('h5', {}, _('Comes with LobbyFence')));
 			builtinNode.appendChild(E('p', { 'class': 'lf-muted', 'style': 'font-size:90%;margin:0 0 6px' }, _('Game servers every LobbyFence knows from the start. When your device plays on one, it is placed on the map straight away, with no lookup. They are part of LobbyFence, so they are not added to the lists above, not saved or sent with them, and there is nothing to delete here.')));
 			games.forEach(function(g) {
-				var cc = {};
-				g.rows.forEach(function(r) { cc[r.cc] = (cc[r.cc] || 0) + 1; });
+				var cc = g.cc, n = 0, MAX = 500;
+				if (!Object.keys(cc).length)
+					g.rows.forEach(function(r) { cc[r.cc] = (cc[r.cc] || 0) + 1; });
+				Object.keys(cc).forEach(function(c) { n += cc[c]; });
 				var top = Object.keys(cc).sort(function(a, b) { return cc[b] - cc[a]; }).slice(0, 4)
 					.map(function(c) { return (c === '--' ? '?' : c) + ' ' + cc[c]; }).join(', ');
 				/* by country, the busiest first, then as listed */
@@ -6679,19 +7510,21 @@ return view.extend({
 				builtinNode.appendChild(E('details', { 'class': 'lf-builtin-game', 'data-game': g.id }, [
 					E('summary', {}, [
 						E('strong', {}, g.name), ' - ',
-						E('span', { 'class': 'lf-servers-count' }, nfmt(_('%d server(s)'), g.rows.length)),
+						E('span', { 'class': 'lf-servers-count' }, nfmt(_('%d server(s)'), n)),
 						top ? E('span', { 'class': 'lf-muted' }, ' (' + top + ')') : ''
 					]),
 					E('table', { 'class': 'lf-servers-table' }, [
 						E('tr', {}, [ E('th', {}, _('Server')), E('th', {}, _('Country')) ])
-					].concat(rows.slice(0, 500).map(function(r) {
+					].concat(rows.slice(0, MAX).map(function(r) {
 						return E('tr', {}, [ E('td', { 'class': 'lf-mono' }, r.ip), E('td', {}, r.cc === '--' ? '?' : r.cc) ]);
-					})))
+					}))),
+					n > Math.min(MAX, rows.length) ? E('p', { 'class': 'lf-muted' }, nfmt(_('+%d more'), n - Math.min(MAX, rows.length))) : ''
 				]));
 			});
 		}
-		/* the router's builtin-servers: "lobbyfence-builtin 1", "game <id> <name>", then
-		   "<address> <country>" a line (before 1.4.8 a whole servers file: read too) */
+		/* the router's builtin-servers: "lobbyfence-builtin 1", "game <id> <name>", "count
+		   <country> <how many>" and then the first ones, "<address> <country>" a line (before
+		   1.5.2 all of them and no counts, before 1.4.8 a whole servers file: read too) */
 		function parseBuiltin(text) {
 			var games = [], cur = null;
 			if (!/^lobbyfence-(builtin|servers) 1\r?$/m.test(String(text)))
@@ -6700,9 +7533,11 @@ return view.extend({
 				var m;
 				if ((m = l.match(/^game ([a-z0-9_]+) ?(.*)$/))) {
 					var p = presetById(m[1]);
-					cur = { id: m[1], name: (p && (p.name || p.label)) || m[2] || m[1], rows: [] };
+					cur = { id: m[1], name: (p && (p.name || p.label)) || m[2] || m[1], rows: [], cc: {} };
 					games.push(cur);
 				}
+				else if (cur && (m = l.match(/^count ([A-Z][A-Z]|--) ([0-9]+)$/)))
+					cur.cc[m[1]] = +m[2];
 				else if (cur && (m = l.match(/^([0-9a-fA-F:.]+) (?:-?[0-9.]+ -?[0-9.]+ )?([A-Z][A-Z]|--)(?: [0-9]+)?$/)))
 					cur.rows.push({ ip: m[1], cc: m[2] });
 			});
@@ -6750,12 +7585,15 @@ return view.extend({
 				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString(pageLocale()));
 				if (servers(text) === servers(current) || quiet())
 					return;
-				var open = openGame(), scroll = listNode.scrollTop, d;
-				current = text;
-				render(parse(text), leftOut(text));
-				if (open && (d = listNode.querySelector('details[data-game="' + open + '"]')))
-					d.open = true;
-				listNode.scrollTop = scroll;
+				whenReleased(listNode, 'servers file', function() {
+					if (quiet()) return;
+					var open = openGame(), scroll = listNode.scrollTop, d;
+					current = text;
+					render(parse(text), leftOut(text));
+					if (open && (d = listNode.querySelector('details[data-game="' + open + '"]')))
+						d.open = true;
+					listNode.scrollTop = scroll;
+				});
 			}).catch(function() {}).then(function() { polling = false; });
 		}, followMs);
 		function sendFile(text) {
@@ -6850,13 +7688,13 @@ return view.extend({
 			var on = uci.sections('lobbyfence', 'zone').filter(function(z) { return z.enabled !== '0'; });
 			var zs = on.filter(function(z) { return !shareableGame(z.game || ''); });
 			/* (a listed game, but every port: what it finds can be other programs' servers) */
-			var wide = on.filter(function(z) { return shareableGame(z.game || '') && zoneAllPorts(z); });
-			var p2p = on.filter(function(z) { var g = shareableGame(z.game || ''); return g && (g.group === 'fighting' || g.id === 'gta') && !zoneAllPorts(z); });
-			if (!zs.length && !wide.length && !p2p.length)
+			var every = on.filter(function(z) { return shareableGame(z.game || '') && zoneAllPorts(z); });
+			var p2p = on.filter(function(z) { var g = shareableGame(z.game || ''); return peerGame(g) && !zoneAllPorts(z); });
+			if (!zs.length && !every.length && !p2p.length)
 				return '';
 			var names = function(l) { return l.map(function(z) { return '\u201c' + zoneShown(z, z['.name']) + '\u201d'; }).join(', '); };
-			var all = zs.length + wide.length === on.length, parts = [];
-			if (zs.length || wide.length)
+			var all = zs.length + every.length === on.length, parts = [];
+			if (zs.length || every.length)
 				parts.push(E('strong', {}, all ? _('Nothing is sent from your zones as they are set now.') : _('Not every zone\'s servers are sent.')));
 			if (p2p.length)
 				parts.push(parts.length ? ' ' : '', (p2p.length === 1 ? _('Zone %s is a game played peer-to-peer.') : _('Zones %s are games played peer-to-peer.')).format(names(p2p)), ' ',
@@ -6865,12 +7703,12 @@ return view.extend({
 				parts.push(' ', (zs.length === 1 ? _('Zone %s is set to Any game or Custom ports.')
 					: _('Zones %s are set to Any game or Custom ports.')).format(names(zs)), ' ',
 					_('LobbyFence cannot tell which game the servers they find are for, so it never sends them - the shared server list has to be right. To send them, choose the game you play as the zone\'s game (Change… next to Game).'));
-			if (wide.length)
-				parts.push(' ', (wide.length === 1 ? _('Zone %s watches every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what it finds.')
-					: _('Zones %s watch every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what they find.')).format(names(wide)), ' ',
+			if (every.length)
+				parts.push(' ', (every.length === 1 ? _('Zone %s watches every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what it finds.')
+					: _('Zones %s watch every server port (1024-65535), so other programs\' servers - voice chat, launchers - can be among what they find.')).format(names(every)), ' ',
 					_('LobbyFence cannot tell which of those are the game\'s, so it never sends them. To send them, narrow the zone\'s ports to the game\'s own (Ports… next to Game).'));
 			return E('p', { 'class': 'lf-servers-unshared', 'style': 'font-size:90%;margin:6px 0;padding:6px 8px;border-left:3px solid ' +
-				(zs.length || wide.length ? '#e0a030;background:rgba(224,160,48,.1)' : '#6a9fd8;background:rgba(106,159,216,.1)') }, parts);
+				(zs.length || every.length ? '#e0a030;background:rgba(224,160,48,.1)' : '#6a9fd8;background:rgba(106,159,216,.1)') }, parts);
 		}
 		/* ...or by itself once a day (the router sends what is new: lobbyfence share-servers) */
 		var autoBox = E('input', { 'type': 'checkbox', 'class': 'lf-servers-auto' });
@@ -6942,7 +7780,7 @@ return view.extend({
 			stateNode,
 			input,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close')), ' ',
+				leaveButton(_('Close')), ' ',
 				ps, ' ', im, ' ', cp, ' ', dl
 			])
 		]);
@@ -7003,6 +7841,23 @@ return view.extend({
 		return { lat: lat, lon: lon, label: uci.get('lobbyfence', 'globals', 'home_label') || _('Home') };
 	},
 
+	/* the pin at home: shown unless switched off (the distances stay) */
+	homePin: function() {
+		return uci.get('lobbyfence', 'globals', 'home_pin') !== '0';
+	},
+
+	setHomePin: function(on) {
+		if (!uci.get('lobbyfence', 'globals'))
+			uci.add('lobbyfence', 'globals', 'globals');
+		if (on) uci.unset('lobbyfence', 'globals', 'home_pin');
+		else uci.set('lobbyfence', 'globals', 'home_pin', '0');
+		if (!on) this.closeHomePopup();
+		this.stage();
+		this.drawHome();
+		if (!on)
+			this.flashNotice(_('The distances from home stay. View shows the pin again.'));
+	},
+
 	homeKm: function(s) {
 		var h = this.home();
 		return h && s.lat != null ? distanceKm(h.lat, h.lon, s.lat, s.lon) : null;
@@ -7011,8 +7866,7 @@ return view.extend({
 	/* Home is drawn inside the map (a symbol layer), not as an HTML marker: page
 	 * styles can then never paint a box around it, and it moves with the map. */
 	drawHome: function() {
-		var h = this.home(), map = this.map;
-		this.homeButton.classList.toggle('lf-on', !!h);
+		var h = this.homePin() ? this.home() : null, map = this.map;
 		if (!map || !this.styleReady || !map.getSource)
 			return;
 		var color = homeColor(this.theme()), img = 'lf-pin-' + color.replace('#', '');
@@ -7050,12 +7904,16 @@ return view.extend({
 		if (this.selected)
 			this.select(null);   /* (so Delete means the home pin, not a shape) */
 		this.closeHomePopup();
-		pop = this.homePopup = new this.ml.Popup({ closeButton: true, maxWidth: '260px', offset: [ 0, -32 ], className: 'lf-homepop' })
+		pop = this.homePopup = sharpCard(new this.ml.Popup({ closeButton: true, maxWidth: '260px', offset: [ 0, -32 ], className: 'lf-homepop' }))
 			.setLngLat([ h.lon, h.lat ])
 			.setDOMContent(E('div', {}, [
 				E('strong', {}, _('Home')), E('div', { 'class': 'lf-sm' }, [ h.label ]),
 				E('button', { 'class': 'lf-btn lf-sm lf-homedel', 'title': _('Remove the home pin (Delete key)'),
-					'click': function(ev) { ev.preventDefault(); self.removeHome(); } }, _('Remove home'))
+					'click': function(ev) { ev.preventDefault(); self.removeHome(); } }, _('Remove home')), ' ',
+				E('button', { 'class': 'lf-btn lf-sm lf-homedel', 'title': _('The distances from home stay. View shows the pin again.'),
+					'click': function(ev) { ev.preventDefault(); self.setHomePin(false); } }, _('Hide pin')), ' ',
+				E('button', { 'class': 'lf-btn lf-sm lf-homedel',
+					'click': function(ev) { ev.preventDefault(); self.closeHomePopup(); self.openHome(); } }, _('Change…'))
 			]))
 			.addTo(this.map);
 		pop.on('close', function() { if (self.homePopup === pop) self.homePopup = null; });
@@ -7072,57 +7930,49 @@ return view.extend({
 		this.setHome(null);
 	},
 
-	/* Like the other map preferences, only the choice lives in this browser.
-	   The home pin belongs to the router and the circle to one zone. */
-	homeCircleChoice: function() {
-		var box = E('input', { 'type': 'checkbox', 'class': 'lf-home-circle',
-			'change': function() { store('homeCircle', this.checked); } });
-		box.checked = store('homeCircle') === true;
-		var zone = this.zone && zoneShown(uci.get('lobbyfence', this.zone), this.zone);
-		return E('label', { 'style': 'display:block;margin:.7em 0;cursor:pointer' }, [
-			box, ' ', zone ? _('Add a circle at this location') : _('Start my first zone with a circle at home'),
-			E('span', { 'style': 'font-size:90%;opacity:.8' }, [
-				' · ', zone ? zone + ' · ' : '', fmtNum(this.distanceValue(DEFAULT_RADIUS_KM)) + ' ' + this.distanceUnit
-			])
-		]);
-	},
-
-	/* Match at the precision saved in the zone. Picking the same place twice
-	   selects its existing circle, even if the user has resized it. The caller
-	   stages the circle together with the home pin or the new zone. */
-	placeHomeCircle: function() {
-		var h = this.home(), list = this.zone && this.circles[this.zone];
-		if (!h || !list) return false;
-		var i = list.findIndex(function(c) {
-			return +c.lat.toFixed(4) === +h.lat.toFixed(4) &&
-				+wrapLon(c.lon).toFixed(4) === +wrapLon(h.lon).toFixed(4);
+	/* A circle around a place, in the zone shown: `km` its radius (left out: a new
+	   one starts at the usual size, one already there keeps its own). Matched at the
+	   precision saved in the zone: the same place twice is the same circle. The
+	   caller stages it. */
+	placeCircle: function(p, km) {
+		var list = this.zone && this.circles[this.zone], i;
+		if (!p || !list) return false;
+		i = list.findIndex(function(c) {
+			return +c.lat.toFixed(4) === +p.lat.toFixed(4) &&
+				+wrapLon(c.lon).toFixed(4) === +wrapLon(p.lon).toFixed(4);
 		});
-		if (i < 0) {
-			i = list.push({ lat: h.lat, lon: h.lon, r: DEFAULT_RADIUS_KM }) - 1;
-			this.dirty[this.zone] = true;
-		}
+		if (i < 0)
+			i = list.push({ lat: p.lat, lon: p.lon, r: km || DEFAULT_RADIUS_KM }) - 1;
+		else if (km)
+			list[i].r = km;
+		this.dirty[this.zone] = true;
 		if (this.drawMode === 'circle') this.setDrawMode(null);
 		this.select('circle', i);
 		this.fitTo(circleBounds(list[i]));
+		this.drawServers();
 		return true;
 	},
 
-	setHome: function(lat, lon, label, withCircle) {
+	writeHome: function(lat, lon, label) {
 		if (!uci.get('lobbyfence', 'globals'))
 			uci.add('lobbyfence', 'globals', 'globals');
 		if (lat == null) {
-			uci.unset('lobbyfence', 'globals', 'home');
-			uci.unset('lobbyfence', 'globals', 'home_label');
+			[ 'home', 'home_label', 'home_pin' ].forEach(function(o) { uci.unset('lobbyfence', 'globals', o); });
+			return;
 		}
-		else {
-			uci.set('lobbyfence', 'globals', 'home', (+lat).toFixed(5) + ',' + (+lon).toFixed(5));
-			uci.set('lobbyfence', 'globals', 'home_label', String(label || '').slice(0, 120));
-		}
-		var centered = lat != null && withCircle && this.placeHomeCircle();
+		uci.set('lobbyfence', 'globals', 'home', (+lat).toFixed(5) + ',' + (+lon).toFixed(5));
+		uci.set('lobbyfence', 'globals', 'home_label', String(label || '').slice(0, 120));
+	},
+
+	setHome: function(lat, lon, label) {
+		this.writeHome(lat, lon, label);
+		if (lat != null)
+			uci.unset('lobbyfence', 'globals', 'home_pin');   /* (a pin hidden before: the new place is shown) */
 		this.stage();
 		this.drawHome();
 		this.renderServers();
-		if (lat != null && !centered)
+		this.refreshPopup();
+		if (lat != null)
 			this.flyTo([ +lon, +lat ], 6);
 	},
 
@@ -7162,10 +8012,10 @@ return view.extend({
 		});
 	},
 
-	openHome: function() {
-		var self = this, h = this.home(), timer = null, seq = 0;
-		var choice = this.homeCircleChoice(), zone = this.zone;
-		var input = E('input', { 'class': 'cbi-input-text', 'style': 'width:100%', 'placeholder': _('Start typing a ZIP / postal code or place name') });
+	/* finding a place: a box to type in, its suggestions below; onPick gets the one chosen */
+	placeSearch: function(onPick) {
+		var self = this, timer = null, seq = 0;
+		var input = E('input', { 'class': 'cbi-input-text lf-place', 'style': 'flex:1 1 12em;width:auto;min-width:0', 'placeholder': _('ZIP code, city or address'), 'enterkeyhint': 'search' });
 		var results = E('div', { 'style': 'margin:.6em 0;max-height:240px;overflow:auto' });
 		var msg = E('p', { 'style': 'min-height:1.2em;margin:.3em 0' });
 
@@ -7174,14 +8024,11 @@ return view.extend({
 			if (my !== seq) return;   /* an older answer arrived late */
 			results.innerHTML = '';
 			msg.textContent = list.length ? _('Pick your location:')
-				: (full ? _('Nothing found - check the spelling, or add the town.') : _('No suggestions - press Enter for a full address search.'));
+				: (full ? _('Nothing found - check the spelling, or add the town.') : _('Nothing found yet.'));
 			list.forEach(function(r) {
 				results.appendChild(E('button', {
 					'class': 'cbi-button lf-suggest', 'style': 'display:block;width:100%;text-align:left;margin:.2em 0;white-space:normal',
-					'type': 'button', 'click': function() {
-						ui.hideModal();
-						self.setHome(r.lat, r.lon, r.label, zone === self.zone && choice.querySelector('input').checked);
-					}
+					'type': 'button', 'click': function() { onPick(r); }
 				}, [ r.label ]));
 			});
 		}
@@ -7236,26 +8083,108 @@ return view.extend({
 			else if (ev.key === 'ArrowDown' && first) { ev.preventDefault(); first.focus(); }
 		});
 
-		ui.showModal(_('Home location'), [
-			E('p', {}, h ? [ _('Current home: '), E('strong', {}, [ h.label ]) ] : _('Set where you are, so you can see it on the map and how far away each server is.')),
-			E('div', { 'style': 'display:flex;gap:.5em' }, [
-				input, E('button', { 'class': 'cbi-button cbi-button-action', 'click': fullSearch }, _('Search'))
+		return { input: input, node: E('div', {}, [
+			E('p', { 'style': 'margin:0 0 .5em' }, _('Type your ZIP code, city or address, then pick it from the list.')),
+			E('div', { 'style': 'display:flex;gap:.5em;flex-wrap:wrap' }, [
+				input, E('button', { 'class': 'cbi-button cbi-button-action', 'type': 'button', 'click': function(ev) { ev.preventDefault(); fullSearch(); } }, _('Search'))
 			]),
-			choice,
 			msg, results,
-			E('p', { 'style': 'font-size:85%;opacity:.7' }, _('Suggestions while typing by Photon (komoot); Enter / Search looks up the exact address with OpenStreetMap Nominatim. Data © OpenStreetMap contributors. Only what you type is sent.')),
+			E('p', { 'style': 'margin:.3em 0' }, _('Not in the list? Type the full address and press Search.')),
+			E('p', { 'style': 'font-size:80%;opacity:.65;margin:.3em 0' }, _('Only what you type here is sent, to find the place. Search by Photon and OpenStreetMap, © OpenStreetMap contributors.'))
+		]) };
+	},
+
+	/* a circle's place and size: home when it is known, or one searched for - which can
+	   become home (the distances), with its pin or without */
+	locationPicker: function() {
+		var self = this, h = this.home(), place = h ? { lat: h.lat, lon: h.lon, label: h.label, home: true } : null;
+		var search = this.placeSearch(function(r) { choose(r); });
+		var name = E('strong', { 'class': 'lf-loc-place' }), change = E('button', { 'class': 'cbi-button lf-loc-change', 'type': 'button',
+			'click': function(ev) { ev.preventDefault(); choose(null); search.input.focus(); } }, _('Change…'));
+		var chosen = E('div', { 'class': 'lf-loc-row' }, [ name, change ]);
+		var size = E('input', { 'type': 'number', 'class': 'cbi-input-text lf-loc-size', 'min': 1, 'step': 'any', 'aria-label': _('Radius'), 'value': String(this.distanceValue(DEFAULT_RADIUS_KM)) });
+		var save = E('input', { 'type': 'checkbox', 'class': 'lf-loc-save', 'change': function() { if (!save.checked) pin.checked = false; } });
+		var pin = E('input', { 'type': 'checkbox', 'class': 'lf-loc-pin', 'change': function() { if (pin.checked) save.checked = true; } });
+		var saveRow = E('label', {}, [ save, E('span', {}, _('Save as my home location - shows how far away each server is')) ]);
+		var ticks = E('div', {}, [ saveRow, E('label', {}, [ pin, E('span', {}, _('Show a pin here')) ]) ]);
+		function choose(p) {
+			place = p;
+			name.textContent = p ? (p.home ? _('Home') + ' · ' : '') + p.label : '';
+			chosen.style.display = ticks.style.display = p ? '' : 'none';
+			search.node.style.display = p ? 'none' : '';
+			saveRow.style.display = p && p.home ? 'none' : '';
+			save.checked = !!(p && p.home);
+			pin.checked = !!(p && p.home && self.homePin());
+		}
+		choose(place);
+		return {
+			place: function() { return place; },
+			km: function() {
+				var v = parseFloat(size.value);
+				return isFinite(v) && v > 0 ? Math.min(20000, Math.max(1, self.distanceUnit === 'mi' ? v * KM_PER_MILE : v)) : 0;
+			},
+			/* what is wrong with the choice, as a text ('' when it can be used) */
+			problem: function() { return !place ? _('Pick a location first.') : !this.km() ? _('Enter the size of the circle.') : ''; },
+			/* home and its pin as ticked (the caller stages it) */
+			apply: function() {
+				if (!place || !(place.home || save.checked)) return;
+				if (!place.home) self.writeHome(place.lat, place.lon, place.label);
+				if (pin.checked) uci.unset('lobbyfence', 'globals', 'home_pin');
+				else uci.set('lobbyfence', 'globals', 'home_pin', '0');
+				self.drawHome();
+				self.renderServers();
+			},
+			focus: function() { if (!place) search.input.focus(); },
+			node: E('div', { 'class': 'lf-loc' }, [ search.node, chosen,
+				E('div', { 'class': 'lf-loc-row', 'style': 'margin-top:.6em' }, [ E('span', {}, _('Radius')), size, E('span', {}, this.distanceUnit) ]), ticks ])
+		};
+	},
+
+	/* Add circle → Around a location… */
+	openCircleAt: function() {
+		var self = this, zone = this.zone, pick = this.locationPicker(), error = E('p', { 'class': 'lf-bad', 'style': 'min-height:1.2em;margin:.3em 0' });
+		if (!zone)
+			return;
+		ui.showModal(_('Circle around a location'), [
+			E('p', {}, _('Servers inside the circle are allowed. You can move or resize it on the map afterwards.')),
+			pick.node, error,
 			E('div', { 'class': 'right' }, [
-				h && zone ? E('button', { 'class': 'cbi-button lf-home-add', 'type': 'button', 'click': function() {
+				leaveButton(_('Cancel')), ' ',
+				E('button', { 'class': 'cbi-button cbi-button-positive important lf-loc-add', 'click': function(ev) {
+					ev.preventDefault();
+					if ((error.textContent = pick.problem()))
+						return;
 					ui.hideModal();
-					if (zone === self.zone && self.placeHomeCircle() && self.dirty[zone]) self.stage();
-				} }, _('Add circle at home')) : '', ' ',
-				h ? E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); self.flyTo([ h.lon, h.lat ], 6); } }, _('Show home')) : '', ' ',
-				h ? E('button', { 'class': 'cbi-button cbi-button-remove', 'click': function() { ui.hideModal(); self.setHome(null); } }, _('Remove home')) : '', ' ',
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Close'))
+					if (zone !== self.zone) return;
+					pick.apply();
+					self.placeCircle(pick.place(), pick.km());
+					self.stage();
+				} }, _('Add circle'))
 			])
 		]);
-		window.setTimeout(function() { input.focus(); }, 50);
+		window.setTimeout(function() { pick.focus(); }, 50);
 	},
+
+	openHome: function() {
+		var self = this, h = this.home();
+		var search = this.placeSearch(function(r) { ui.hideModal(); self.setHome(r.lat, r.lon, r.label); });
+
+		ui.showModal(_('Home location'), [
+			E('p', {}, h ? [ _('Current home: '), E('strong', {}, [ h.label ]) ] : _('Set where you are, so you can see it on the map and how far away each server is.')),
+			search.node,
+			E('div', { 'class': 'right' }, [
+				h ? E('button', { 'class': 'cbi-button', 'click': function() {
+					ui.hideModal();
+					if (!self.homePin()) self.setHomePin(true);
+					self.flyTo([ h.lon, h.lat ], 6);
+				} }, _('Show home')) : '', ' ',
+				h ? E('button', { 'class': 'cbi-button cbi-button-remove', 'click': function() { ui.hideModal(); self.setHome(null); } }, _('Remove home')) : '', ' ',
+				leaveButton(_('Close'))
+			])
+		]);
+		window.setTimeout(function() { search.input.focus(); }, 50);
+	},
+
 
 	/* ---------------------------------------------- select / move / delete */
 
@@ -7296,8 +8225,9 @@ return view.extend({
 		var tgt = ev.originalEvent && ev.originalEvent.target;
 		if (tgt && tgt.closest && tgt.closest('.maplibregl-marker'))
 			return;
-		if (map.queryRenderedFeatures && ev.point && map.queryRenderedFeatures(ev.point, { layers: SERVER_DOTS }).length)
-			return;   /* a server dot on top wins */
+		if (ev.point && (ev.type === 'touchstart' ? this.serverNear(ev.point)
+			: map.queryRenderedFeatures && map.queryRenderedFeatures(ev.point, { layers: SERVER_DOTS }).length))
+			return;   /* a server dot on top wins (for a finger: one right beside it too) */
 		f = ev.features[0];
 		kind = f.properties.kind; idx = +f.properties.idx;
 		shape = kind === 'circle' ? (this.circles[this.zone] || [])[idx] : (this.polygons[this.zone] || [])[idx];
@@ -7305,9 +8235,10 @@ return view.extend({
 			return;
 		if (ev.type === 'touchstart' && this.touchScroll()) {
 			/* on a phone one finger over a shape moves the map (a region often
-			   covers most of it): the shape is selected, its handles move it */
-			if (!this.selected || this.selected.kind !== kind || this.selected.idx !== idx)
-				this.select(kind, idx);
+			   covers most of it): a tap selects the shape (bindLayerEvents), its handles
+			   move it. (Not already as the finger lands: every move of the map from
+			   inside a circle selected it, its handles over the servers there) */
+			this.tapShape = !this.selected || this.selected.kind !== kind || this.selected.idx !== idx ? { kind: kind, idx: idx, at: Date.now() } : null;
 			return;
 		}
 		if (ev.preventDefault)
@@ -7425,6 +8356,22 @@ return view.extend({
 			uci.unset('lobbyfence', zone, 'polygon');
 	},
 
+	/* uci.save() reloads the config from the router when it is done, which drops
+	 * anything set while it was running: note those edits and redo them */
+	saveUci: function() {
+		var self = this;
+		this.inFlight = [];
+		return uci.save().then(function(r) {
+			var redo = self.inFlight;
+			self.inFlight = null;
+			if (redo.length) {
+				redo.forEach(function(fn) { fn(); });
+				self.stage();
+			}
+			return r;
+		}, function(err) { self.inFlight = null; throw err; });
+	},
+
 	/* Every change is saved right away (staged, like LuCI's "Save" button),
 	 * so nothing is lost when switching tabs; it takes effect on Save & Apply. */
 	stage: function(now) {
@@ -7440,24 +8387,14 @@ return view.extend({
 		this.dirty = {};
 		Object.keys(dirty).forEach(function(zone) { self.writeRegions(zone); });
 		this.saveChain = (this.saveChain || Promise.resolve()).then(function() {
-			/* uci.save() reloads the config from the router when it is done, which
-			 * drops anything set while it was running: note those edits and redo them */
-			self.inFlight = [];
-			return uci.save().then(function() {
-				var redo = self.inFlight;
-				self.inFlight = null;
-				if (redo.length) {
-					redo.forEach(function(fn) { fn(); });
-					self.stage();
-				}
-			}, function(err) { self.inFlight = null; throw err; });
+			return self.saveUci();
 		}).then(function() {
 			self.pendingApply = true;
 			if (ui.changes && typeof ui.changes.init === 'function')
 				try { ui.changes.init(); } catch (e) {}
 		}).catch(function(err) {
 			Object.keys(dirty).forEach(function(z) { self.dirty[z] = true; });
-			ui.addNotification(null, E('p', {}, _('Could not save the change: %s').format(err && err.message || err)), 'error');
+			ui.addNotification(null, E('p', {}, _('Could not save the change: %s').format(errText(err))), 'error');
 		}).then(function() {
 			self.saving = false;
 			self.updateNotice();
@@ -7843,7 +8780,7 @@ return view.extend({
 
 		function setMsg(text, bad) {
 			msg.textContent = text || '';
-			msg.style.color = bad ? '#d33a3a' : '';
+			msg.classList.toggle('lf-bad', !!bad);
 		}
 
 		/* add (or replace with) a list of addresses on the router - live */
@@ -7875,8 +8812,9 @@ return view.extend({
 				: _('Always blocked, even inside your region.')));
 			body.appendChild(E('div', { 'class': 'lf-listbox', 'style': 'max-height:220px;overflow:auto;border:1px solid rgba(128,128,128,.35);border-radius:4px;margin-bottom:.8em' },
 				list.length ? list.map(function(a) {
+					var games = ((presetById(sec.game) || {})[kind] || []).indexOf(a) >= 0;
 					return E('div', { 'style': 'display:flex;align-items:center;gap:.5em;padding:3px 8px;font-family:monospace' }, [
-						E('span', { 'style': 'flex:1' }, a),
+						E('span', { 'style': 'flex:1' }, [ a, games ? E('span', { 'class': 'lf-muted', 'style': 'font-family:sans-serif;font-size:90%' }, ' · ' + _('comes with the game')) : '' ]),
 						E('button', { 'class': 'cbi-button cbi-button-remove', 'style': 'padding:0 .6em', 'title': _('Remove'),
 							'click': ui.createHandlerFn(self, function() { return self.setRule('unlist', [ a ]).then(draw); }) }, '×')
 					]);
@@ -7922,7 +8860,7 @@ return view.extend({
 		ui.showModal(_('Whitelist & blacklist - %s').format(zoneShown(sec, zone)), [
 			body, fileInput,
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('Changes take effect on the router immediately.')),
-			E('div', { 'class': 'right' }, E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); self.renderRegions(); } }, _('Close')))
+			E('div', { 'class': 'right' }, leaveButton(_('Close'), function() { ui.hideModal(); self.renderRegions(); }))
 		]);
 	},
 
@@ -7936,7 +8874,7 @@ return view.extend({
 			E('p', {}, _('Delete "%s"? Its region, its allow / block rules and the servers it learned are removed.').format(zoneShown(sec, zone))),
 			E('p', { 'style': 'font-size:90%;opacity:.8' }, _('The change is saved and applied right away, together with any other unsaved changes on this page.')),
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
+				leaveButton(_('Cancel')), ' ',
 				E('button', {
 					'class': 'cbi-button cbi-button-negative important',
 					'click': function() { ui.hideModal(); self.deleteZone(zone); }
@@ -7972,6 +8910,8 @@ return view.extend({
 		var q = presetOn(p, sec.platform);
 		if (q.either ? list(sec.port) !== list(q.either) : list(sec.remote_port) !== list(q.remote))
 			return true;
+		if (list(sec.tcp_port) !== list(q.tcp))
+			return true;
 		/* (a device type on ports of its own: those against the game's for it) */
 		return zoneTypes(sec).some(function(t) {
 			var tp = typePorts(sec, t);
@@ -7994,24 +8934,36 @@ return view.extend({
 	/* "Ports seen": the server ports the zone's device used while playing (the
 	   router keeps them), to narrow a wide preset (Any game, Apex Legends) to
 	   the ports its game really uses - so other games' traffic is left alone */
-	openPortsSeen: function() {
+	/* share: open it on its second page, Share these ports */
+	openPortsSeen: function(share) {
 		var self = this, zone = this.zone, sec = uci.get('lobbyfence', zone);
 		if (!sec)
 			return;
-		var preset = this.zonePreset(zone), rows = [], picks = [];
+		var preset = this.zonePreset(zone), listed = !!preset && !preset.custom && preset.group !== 'any', rows = [], picks = [];
+		var introNode = E('p', { 'class': 'lf-ports-intro' });
+		var lacksText = E('p', { 'class': 'lf-warn', 'style': 'margin:0 0 .4em' });
+		var lacksNode = E('div', { 'class': 'lf-ports-lacks', 'style': 'display:none;margin:.6em 0' }, [ lacksText,
+			E('button', { 'class': 'cbi-button lf-ports-known', 'click': function() {
+				usePorts(lacks ? null : false, rangesText(tcpPorts.concat(portRanges(preset.tcp))).split(', '));
+			} }, _('Use all known ports')) ]);
+		var aroundNode = E('p', { 'class': 'lf-warn lf-ports-around', 'role': 'status', 'style': 'display:none;margin:.6em 0' });
 		var stateNode = E('p', { 'class': 'lf-ports-state', 'style': 'min-height:1.2em;margin:.5em 0' });
 		var listNode = E('div', { 'class': 'lf-servers-list lf-ports-list' }, E('em', {}, _('Reading the ports the router has seen…')));
 		var round = E('input', { 'type': 'checkbox', 'class': 'lf-ports-round', 'checked': true, 'change': function() { preview(); } });
+		var keep = E('input', { 'type': 'checkbox', 'class': 'lf-ports-keep', 'checked': true, 'change': function() { preview(); } });
+		var keepText = E('span', {});
+		var keepRow = E('label', { 'class': 'lf-ports-keeprow', 'style': 'display:none;font-size:90%;margin:.4em 0' }, [ keep, ' ', keepText ]);
 		var previewNode = E('p', { 'class': 'lf-ports-preview', 'style': 'font-size:90%;margin:.4em 0' });
 		var liveNode = E('p', { 'class': 'lf-ports-live', 'style': 'font-size:85%;opacity:.7;margin:.3em 0' });
 		var useBtn, clearBtn, busy = false, timer = null, allBox = null, reqN = 0;
+		var known = false, failed = '';   /* the router's list is here; or why not */
 		/* the ticks the user changed by hand stay as they are when the list refreshes */
 		var userSet = {};
 		/* device types on ports of their own (a PlayStation in a zone set up for a PC):
 		   the router keeps each one's ports apart - pick whose to see and narrow */
 		var ztypes = zoneTypes(sec), ownTypes = ztypes.filter(function(t) { return typePorts(sec, t).own; }), groups = [];
+		var mainTypes = ztypes.filter(function(t) { return !typePorts(sec, t).own; });
 		if (ownTypes.length) {
-			var mainTypes = ztypes.filter(function(t) { return !typePorts(sec, t).own; });
 			groups.push({ main: true, label: (mainTypes.length ? mainTypes : [ sec.platform ]).map(platformName).filter(Boolean).join(' + ') || _('The zone\'s own ports') });
 			ownTypes.forEach(function(t) { groups.push({ type: t, label: platformName(t) }); });
 		}
@@ -8019,7 +8971,7 @@ return view.extend({
 		var groupSel = groups.length ? pageList(E('select', { 'class': 'cbi-input-select lf-ports-type', 'change': function() {
 			group = groups[+groupSel.value] || groups[0];
 			setGroup();
-			rows = []; userSet = {};
+			rows = []; userSet = {}; known = false; failed = '';
 			listNode.innerHTML = '';
 			listNode.appendChild(E('em', {}, _('Reading the ports the router has seen…')));
 			stateNode.textContent = '';
@@ -8037,15 +8989,47 @@ return view.extend({
 		   what the zone filters now. A wide range (Any game, Apex Legends on Xbox) covers
 		   nearly every port - then the busy ports are ticked for you instead */
 		var zonePorts = [], narrow = false;
+		/* nothing to set: the zone has all of the game's known ports (complete), or it goes by the
+		   game's port on the device - Call of Duty's 3074 -, whatever port a server uses (byDevice).
+		   With only the ports seen so far, the next match's server would not be filtered */
+		var complete = false, byDevice = '', game = { list: [] }, lacks = false;
+		/* a zone for UDP has a list of its own for TCP: the server ports it filters there as
+		   well - for a game that goes on over TCP when its server is blocked over UDP */
+		var apart = (sec.proto || 'udp') === 'udp', tcpPorts = portRanges(sec.tcp_port);
+		function isApart(r) { return apart && r.proto === 'tcp'; }
+		function inZone(r) { return inRanges(r.port, isApart(r) ? tcpPorts : zonePorts); }
+		/* a relay's port: a zone that blocks relays checks the servers on every high one, whatever
+		   its ports - so none is ticked for you (over TCP: the servers it blocks) */
+		function isHigh(r) { return highPorts(sec) && r.port >= (r.proto === 'tcp' ? 20000 : 10000) && !(narrow && inZone(r)); }
 		/* the ports of the devices picked (the zone's own, or a type's own) */
 		function opt(o) { return group && !group.main ? sec[o + '_' + group.type] : sec[o]; }
 		function setGroup() {
+			var own = portRanges(opt('port'));
+			if (listed)
+				game = presetPorts(preset, group && !group.main ? group.type : mainTypes[0] || sec.platform || '');
 			zonePorts = portRanges(opt('remote_port'));
-			narrow = zonePorts.length > 0 && !portRanges(opt('port')).length && !portRanges(opt('local_port')).length &&
+			narrow = zonePorts.length > 0 && !own.length && !portRanges(opt('local_port')).length &&
 				rangesSize(zonePorts) <= 20000;
-			helpNode.textContent = narrow
+			byDevice = own.length && rangesSize(own) <= 1000 ? rangesText(own) : '';
+			var all = portRanges(game.list), tcp = apart && listed ? portRanges(preset.tcp) : [], tcpLacks = rangesWithout(tcp, tcpPorts).length > 0;
+			lacks = all.length > 0 && rangesSize(all) <= 20000 && !portRanges(opt('local_port')).length &&
+				(game.either || !own.length) && rangesWithout(all, game.either ? own : zonePorts).length > 0;
+			complete = narrow && !game.either && all.length > 0 && !lacks && !tcpLacks;
+			lacksNode.style.display = lacks || tcpLacks ? '' : 'none';
+			lacksText.textContent = lacks || tcpLacks ? _('The zone leaves out some of the known ports of %s, so it can miss servers.').format(preset.label) + ' ' +
+				[ lacks ? portsText(game) : '', tcp.length ? 'TCP: ' + rangesText(tcp) : '' ].filter(Boolean).join(' · ') : '';
+			introNode.textContent = byDevice
+				? _('The server ports this zone\'s device used while playing. There is nothing you need to set here: the zone goes by the game\'s port on your device (%s), so it covers everything the game connects to. The ports below change from match to match.').format(byDevice)
+				: complete
+				? _('The server ports this zone\'s device used while playing. There is nothing you need to set here: the zone already has all known ports of %s. Only if the game uses one that is missing: tick it to add it.').format(preset.label)
+				: _('The server ports this zone\'s device used while playing. Tick the game\'s ports and use them for the zone: it then filters only that game, and other games or apps on the device are left alone. The game stays %s.').format(preset && !preset.custom ? preset.label : _('as it is'));
+			helpNode.textContent = byDevice
+				? _('Packets: what the device sent on the port while LobbyFence watched - it grows while you play.')
+				: narrow
 				? _('Packets: what the device sent on the port while LobbyFence watched - it grows while you play. Ticked: the ports inside the zone\'s server ports now - untick one to leave it out, tick others to add them. The many short ones are usually the game measuring the ping to its data centres - keep those ticked to keep far data centres blocked there as well.')
 				: _('Packets: what the device sent on the port while LobbyFence watched - it grows while you play. Ticked for you: ports with real game traffic (50+ packets in one pass). The many short ones are usually the game measuring the ping to its data centres - tick those too to keep far data centres blocked there as well.');
+			if (!peerGame(preset) && !byDevice)
+				helpNode.textContent += ' ' + _('Some games also show other players (peers) or relay servers here: tick only the ports of the game\'s servers.');
 		}
 		setGroup();
 		/* the order: a column, highest first (the port number: lowest first) - remembered */
@@ -8085,35 +9069,57 @@ return view.extend({
 				label + (sortBy === k ? (k === 'port' ? ' ▲' : ' ▼') : ''));
 		}
 
-		function ranges() {
-			var nums = picks.filter(function(c) { return c.checked; }).map(function(c) { return +c.value; })
-				.sort(function(a, b) { return a - b; }), out = [], cur = null;
-			nums.forEach(function(p) {
-				var lo = p, hi = p;
-				if (round.checked) { lo = Math.floor(p / 100) * 100; hi = Math.min(lo + 99, 65535); lo = Math.max(lo, 1); }
-				if (cur && lo <= cur[1] + 1) cur[1] = Math.max(cur[1], hi);
-				else out.push(cur = [ lo, hi ]);
-			});
-			return out.map(function(r) { return r[0] === r[1] ? String(r[0]) : r[0] + '-' + r[1]; });
+		/* the block of 100 a port is in - or only the port */
+		function block(p, blocks) {
+			var lo = Math.floor(p / 100) * 100;
+			return blocks ? [ Math.max(lo, 1), Math.min(lo + 99, 65535) ] : [ p, p ];
+		}
+		/* the ticked ports; and the zone's other ones when they are kept - without those unticked.
+		   tcp: the same for the ones it filters over TCP too (the others there always stay) */
+		function ranges(tcp) {
+			var has = tcp ? tcpPorts : zonePorts, mine = picks.filter(function(c) { return c.lfApart === !!tcp; });
+			/* (unticked: only one the zone has - one it does not have starts without a tick) */
+			var out = tcp || (narrow && keep.checked) ? rangesWithout(has, mine.filter(function(c) { return !c.checked && inRanges(+c.value, has); })
+				.map(function(c) { return block(+c.value, round.checked); })) : [];
+			out = out.concat(mine.filter(function(c) { return c.checked && !inRanges(+c.value, out); }).map(function(c) { return block(+c.value, round.checked); }));
+			return out.length ? rangesText(out).split(', ') : [];
+		}
+		/* what the ticks change: { list, tcp } - each null when it stays as it is */
+		function changes() {
+			var r = ranges(), t = ranges(true), tcp = t.join(', ') === rangesText(tcpPorts) ? null : t;
+			return { list: !r.length || (narrow && r.join(', ') === rangesText(zonePorts)) ? null : r, tcp: tcp };
 		}
 		function preview() {
-			var r = ranges(), n = picks.filter(function(c) { return c.checked; }).length;
+			var ch = changes(), r = ranges(), n = picks.filter(function(c) { return c.checked; }).length, same = !ch.list && (r.length > 0 || !!ch.tcp);
+			var over = ch.tcp || (tcpPorts.length ? rangesText(tcpPorts).split(', ') : null);
+			var rest = narrow && picks.length ? rangesText(rangesWithout(zonePorts, picks.filter(function(c) { return !c.lfApart; }).map(function(c) { return block(+c.value, true); }))) : '';
+			keepRow.style.display = rest ? 'block' : 'none';
+			keepText.textContent = _('Keep the zone\'s other ports too - not seen so far: %s').format(rest);
 			if (allBox) {
 				allBox.checked = n > 0 && n === picks.length;
 				allBox.indeterminate = n > 0 && n < picks.length;
 			}
-			useBtn.disabled = !r.length;
-			previewNode.textContent = !r.length ? _('Tick the ports the game uses.') : group && !group.main
+			useBtn.disabled = !ch.list && !ch.tcp;
+			previewNode.textContent = (same ? _('The zone\'s server ports stay as they are.') : !r.length ? (byDevice ? '' : _('Tick the ports the game uses.')) : group && !group.main
 				? _('The server ports for %s in this zone become: %s').format(group.label, r.join(', '))
-				: _('The zone\'s server ports become: %s').format(r.join(', '));
+				: _('The zone\'s server ports become: %s').format(r.join(', '))) +
+				(over ? ' ' + _('Over TCP it also filters: %s').format(over.length ? over.join(', ') : _('none')) : '');
 		}
 		function render() {
 			var top = listNode.scrollTop;
 			listNode.innerHTML = '';
 			picks = [];
 			allBox = null;
+			/* a server the zone blocks, still reached on a port it doesn't filter: said, and that
+			   port starts with a tick */
+			var gets = rows.filter(function(r) { return r.around; });
+			aroundNode.style.display = gets.length ? '' : 'none';
+			aroundNode.textContent = gets.length ? _('The game still reaches servers this zone blocks, on a port it doesn\'t filter: %s. It is ticked below: press Use these ports, then Save & Apply, to block that too.')
+				.format(portNames(gets.map(function(r) { return r.proto + '/' + r.port; }))) : '';
 			if (!rows.length) {
-				listNode.appendChild(E('p', { 'class': 'lf-ports-empty' }, _('Nothing seen yet. Play a few matches with this zone switched on - its ports must include the game\'s, so start from Any game or a wide preset like Apex Legends - then open this again.')));
+				listNode.appendChild(E('p', { 'class': 'lf-ports-empty' }, complete || byDevice
+					? _('Nothing seen yet. Play a match with this zone switched on, then open this again.')
+					: _('Nothing seen yet. Play a few matches with this zone switched on - its ports must include the game\'s, so start from Any game or a wide preset like Apex Legends - then open this again.')));
 				preview();
 				return;
 			}
@@ -8130,11 +9136,14 @@ return view.extend({
 				/* in the zone's ports now - or, for a wide range: busy, real game traffic (short bursts on
 				   many ports are the game's data-centre pings; by the most in one pass, as a ping port
 				   seen often adds up to a big total too) */
-				c.checked = key in userSet ? userSet[key] : narrow ? inRanges(r.port, zonePorts) : r.peak >= 50;
+				c.checked = key in userSet ? userSet[key] : r.around ? true : isHigh(r) ? false : isApart(r) ? inZone(r) : narrow ? inRanges(r.port, zonePorts) : !byDevice && r.peak >= 50;
+				c.lfApart = isApart(r);
 				picks.push(c);
 				return E('tr', {}, [
 					E('td', {}, c),
-					E('td', { 'class': 'lf-mono' }, E('label', { 'style': 'cursor:pointer', 'click': function(ev) { if (ev.target.tagName !== 'INPUT') { c.checked = !c.checked; userSet[key] = c.checked; preview(); } } }, key)),
+					E('td', { 'class': 'lf-mono' }, [ E('label', { 'style': 'cursor:pointer', 'click': function(ev) { if (ev.target.tagName !== 'INPUT') { c.checked = !c.checked; userSet[key] = c.checked; preview(); } } }, key),
+						r.around ? E('div', { 'class': 'lf-warn lf-ports-gets', 'style': 'font-family:sans-serif;font-size:85%;white-space:normal' }, _('gets around the zone'))
+							: isHigh(r) ? E('div', { 'class': 'lf-ports-high', 'style': 'font-family:sans-serif;font-size:85%;opacity:.8;white-space:normal' }, _('a relay\'s port - checked too')) : '' ]),
 					E('td', { 'title': nfmt(_('Most in one pass: %d'), r.peak) }, fmtNum(r.total)), E('td', {}, fmtNum(r.servers)),
 					E('td', {}, nfmt(_('%d pass(es)'), r.passes)), E('td', {}, ago(r.last, now))
 				]);
@@ -8155,18 +9164,25 @@ return view.extend({
 				if (!r || r.code !== 0)
 					throw new Error(r && (r.stderr || r.stdout) || _('no answer'));
 				rows = String(r.stdout || '').split(/\n/).map(function(l) {
-					var m = l.match(/^(udp|tcp)\/([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([01])(?: ([0-9]+))?$/);
+					var m = l.match(/^(udp|tcp)\/([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([01])(?: ([0-9]+)(?: ([0-9]+))?)?$/);
 					return m && { proto: m[1], port: +m[2], servers: +m[3], peak: +m[4], first: +m[5], last: +m[6], passes: +m[7],
-						total: m[9] != null ? +m[9] : +m[4] };
+						total: m[9] != null ? +m[9] : +m[4], around: m[10] ? +m[10] : 0 };
 				}).filter(Boolean);
-				render();
+				known = true;
+				failed = '';
+				whenReleased(listNode, 'ports', render);
+				if (sharePage.style.display !== 'none') drawShare();
 				liveNode.textContent = _('Updates by itself while this is open - last checked %s.').format(new Date().toLocaleTimeString(pageLocale()));
 			}).catch(function(err) {
 				if (my !== reqN)
 					return;
 				if (!rows.length)
 					listNode.innerHTML = '';
-				stateNode.textContent = _('Could not read them: %s').format(String(err && err.message || err).replace(/^lobbyfence: /, '').trim());
+				failed = errText(err).replace(/^lobbyfence: /, '').trim();
+				failed = /no such zone/.test(failed) ? _('Press Save & Apply first - the router does not know this zone yet.')
+					: _('Could not read them: %s').format(failed);
+				stateNode.textContent = failed;
+				if (sharePage.style.display !== 'none') drawShare();
 			}).then(function() { if (my === reqN) busy = false; });
 		}
 
@@ -8174,20 +9190,25 @@ return view.extend({
 			fs.exec('/usr/sbin/lobbyfence', [ 'ports', zone ].concat(group && !group.main ? [ group.type ] : [], [ 'clear' ])).then(function() {
 				stateNode.textContent = _('Cleared - the list starts again from the next match.');
 				return load();
-			}).catch(function(err) { stateNode.textContent = String(err && err.message || err); });
+			}).catch(function(err) { stateNode.textContent = errText(err); });
 		} }, _('Clear list'));
-		useBtn = E('button', { 'class': 'cbi-button cbi-button-positive important lf-ports-use', 'disabled': true, 'click': function() {
-			var list = ranges();
-			if (!list.length)
-				return;
-			if (group && !group.main) {
-				uci.unset('lobbyfence', zone, 'port_' + group.type);
-				uci.set('lobbyfence', zone, 'remote_port_' + group.type, list);
+		/* server ports for the zone (or the device type picked) - null: all the game's known ports,
+		   with the ones the zone has besides; false: they stay. tcp: the ones it filters over TCP
+		   too (none given: they stay) */
+		function usePorts(list, tcp) {
+			var type = group && !group.main ? '_' + group.type : '', either = !list && game.either;
+			if (list === null)
+				list = either || !rangesWithout(zonePorts, portRanges(game.list)).length ? game.list
+					: rangesText(zonePorts.concat(portRanges(game.list))).split(', ');
+			if (list) {
+				uci.unset('lobbyfence', zone, (either ? 'remote_port' : 'port') + type);
+				uci.set('lobbyfence', zone, (either ? 'port' : 'remote_port') + type, list);
 			}
-			else {
-				uci.unset('lobbyfence', zone, 'port');
-				uci.set('lobbyfence', zone, 'remote_port', list);
-			}
+			tcp = tcp && tcp.filter(Boolean);
+			if (tcp && tcp.length)
+				uci.set('lobbyfence', zone, 'tcp_port', tcp);
+			else if (tcp)
+				uci.unset('lobbyfence', zone, 'tcp_port');
 			if (!sec.game && preset && !preset.custom) {
 				uci.set('lobbyfence', zone, 'game', preset.id);
 				setGameAllow(uci, zone, '', preset);
@@ -8198,25 +9219,171 @@ return view.extend({
 			self.updateNotice();
 			self.renderStatus();
 			self.renderServers();
+		}
+		useBtn = E('button', { 'class': 'cbi-button cbi-button-positive important lf-ports-use', 'disabled': true, 'click': function() {
+			var ch = changes();
+			if (ch.list || ch.tcp)
+				usePorts(ch.list || false, ch.tcp);
 		} }, _('Use these ports'));
 
-		ui.showModal(_('Ports seen - %s').format(zoneShown(sec, zone)), [
-			E('p', {}, _('The server ports this zone\'s device used while playing. Tick the game\'s ports and use them for the zone: it then filters only that game, and other games or apps on the device are left alone. The game stays %s.').format(preset && !preset.custom ? preset.label : _('as it is'))),
+		/* Share these ports: the window's second page (the ticks stay as they are). It is what the
+		   zone filters on now that goes to LobbyFence's form - saved, applied and played with -
+		   not what is only ticked in the list. */
+		var shareText = '';
+		var shareWhat = E('p', { 'class': 'lf-ports-sharewhat', 'style': 'font-weight:bold;margin:.4em 0' });
+		var shareWarn = E('div', { 'class': 'lf-ports-sharewarn lf-bad', 'role': 'status', 'style': 'margin:.5em 0' }), shareSaid = '';
+		var shareDone = E('p', { 'class': 'lf-ports-sharedone', 'role': 'status', 'style': 'min-height:1.2em;margin:.5em 0' });
+		var shareGame = E('input', { 'type': 'text', 'class': 'cbi-input-text lf-ports-sharegame', 'maxlength': 60, 'style': 'width:100%;max-width:320px',
+			'placeholder': _('The game\'s name'), 'input': function() { drawShare(); } });
+		var shareType = pageList(E('select', { 'class': 'cbi-input-select lf-ports-sharetype', 'change': function() { drawShare(); } },
+			[ E('option', { 'value': '' }, '–') ].concat(PLATFORMS.map(function(p) { return E('option', { 'value': p[0] }, p[1]); }),
+				[ E('option', { 'value': 'mobile' }, _('Mobile')) ])));
+		var shareTested = E('input', { 'type': 'checkbox', 'class': 'lf-ports-sharetested', 'change': function() { drawShare(); } });
+		var shareBox = E('textarea', { 'class': 'cbi-input-textarea lf-ports-sharetext', 'rows': 6, 'readonly': 'readonly', 'spellcheck': 'false' });
+		var shareGameRow = E('label', { 'style': 'display:block;margin:.4em 0' }, [ _('Game') + ': ', shareGame ]);
+		var shareTypeRow = E('label', { 'style': 'display:block;margin:.4em 0' }, [ _('Device type') + ': ', shareType ]);
+		var shareForm = E('div', {}, [
+			shareGameRow, shareTypeRow,
+			E('label', { 'style': 'display:block;margin:.6em 0;cursor:pointer' }, [ shareTested, ' ',
+				_('I tested exactly these ports in at least 10 full matches: the filter worked in all of them, and only the game\'s servers showed up - no other players, no relays.') ]),
+			E('p', { 'style': 'margin:.6em 0 .3em' }, _('This is all that is sent - no names, no addresses:')),
+			shareBox,
+			E('p', { 'style': 'font-size:90%;opacity:.8;margin:.4em 0' }, _('Anonymous: no account needed, and only LobbyFence\'s maintainer sees it.'))
+		]);
+		var shareGo = E('button', { 'class': 'cbi-button cbi-button-positive important lf-ports-sharego', 'disabled': true, 'click': function() {
+			/* (copied as well, in case the form opens empty) */
+			self.copyText(shareText).then(function(ok) {
+				shareDone.textContent = _('The form opened in a new tab, already filled in: press Submit there. Thank you!') +
+					(ok ? ' ' + _('If its box is empty, paste the text: it is copied.') : '');
+			});
+			self.openWindow(PORTS_URL + '?usp=pp_url&' + PORTS_TESTED + '=' + encodeURIComponent(PORTS_TESTED_YES) +
+				'&' + PORTS_TEXT + '=' + encodeURIComponent(shareText));
+		} }, _('Open the form'));
+		/* the kinds of device the ports are for: the devices picked above, a phone's game, the
+		   zone's own - or the one chosen here (a zone set to Any game does not know) */
+		function shareKnown() {
+			if (group && !group.main)
+				return [ group.type ];
+			if (listed && preset.group === 'mobile')
+				return [ 'mobile' ];
+			var t = ztypes.filter(function(x) { return !typePorts(sec, x).own; });
+			return t.length ? t : [ sec.platform ].filter(Boolean);
+		}
+		/* what looks wrong with these ports. Only warnings: that nothing shows here does not
+		   mean that all is well - a relay in a data centre looks just like a game server */
+		function shareDoubts(mins, map) {
+			var used = rows.filter(inZone), out = [];
+			var relays = used.filter(function(r) { return inRanges(r.port, RELAY_PORTS); }).map(function(r) { return r.proto + '/' + r.port; });
+			var size = rangesSize(zonePorts), near = rangesSize(used.map(function(r) { var lo = r.port - r.port % 100; return [ lo, lo + 99 ]; }));
+			if (mins < PORTS_ENOUGH)
+				out.push(nfmt(_('The router has watched only about %d min of play on these ports so far. Play more matches before you send them.'), mins));
+			if (relays.length)
+				out.push(_('Used by relays and for direct connections between players, usually not by game servers: %s. Leave that out and test again.').format(relays.join(', ')));
+			if (map.relays)
+				out.push(nfmt(_('Steam relay servers on the map: %d. They only pass the traffic on, so the game\'s real server can be somewhere else.'), map.relays));
+			if (map.other >= 5 && map.otherPlaces >= .8 * map.other)
+				out.push(nfmt(_('%d addresses in %d different towns are not in a data centre LobbyFence knows. Check on the map that they are not other players.'), map.other, map.otherPlaces));
+			if (size > 1000 && size > 3 * near)
+				out.push(nfmt(_('The zone has %d server ports, but only %d of them were used so far. Leave out the ones the game does not need.'), size, used.length));
+			return out;
+		}
+		function drawShare() {
+			var types = shareKnown(), need = !types.length;
+			if (need && shareType.value)
+				types = [ shareType.value ];
+			var game = listed ? String(preset.en || preset.label) : oneLine(shareGame.value);
+			var mins = playedMinutes(rows.filter(inZone), zonePorts.concat(tcpPorts), +(self.status && self.status.interval) || 20);
+			var ours = types.length > 0 && listed && types.every(function(t) {
+				var z = typePorts(sec, t), p = presetPorts(preset, t);
+				return z.either === p.either && rangesText(portRanges(z.list)) === rangesText(portRanges(p.list));
+			}) && rangesText(tcpPorts) === rangesText(portRanges(preset.tcp));
+			var map = seenOnMap(self.servers || []);
+			var stop = listed && peerGame(preset) ? _('This game is played peer-to-peer: its ports show the other players, not game servers. There is nothing to share.')
+				: ours ? _('LobbyFence already comes with these ports for this game: nothing to share.')
+				: self.unapplied() ? _('Save & Apply your changes first, then test these ports.')
+				: !narrow ? _('This zone still filters a wide range of ports. Narrow it to the game\'s own ports first, and test those.')
+				: known ? (mins < 1 ? _('No match seen on these ports yet: play with them first.') : '')
+				: failed || _('Reading the ports the router has seen…');
+			shareWhat.textContent = [ listed ? preset.label : shareGame.value.trim(), types.map(function(t) { return t === 'mobile' ? _('Mobile') : platformName(t); }).join(' + '),
+				narrow ? portsText({ list: [ rangesText(zonePorts) ] }) : '', narrow && apart && tcpPorts.length ? 'TCP: ' + rangesText(tcpPorts) : '' ].filter(Boolean).join(' · ');
+			var said = stop ? [ stop ] : shareDoubts(mins, map);
+			if (shareSaid !== said.join('\n')) {
+				shareSaid = said.join('\n');
+				shareWarn.innerHTML = '';
+				said.forEach(function(t) { shareWarn.appendChild(E('p', { 'style': 'margin:.4em 0' }, t)); });
+			}
+			shareWarn.style.display = said.length ? '' : 'none';
+			shareWarn.classList.toggle('lf-bad', stop !== _('Reading the ports the router has seen…'));
+			shareForm.style.display = stop ? 'none' : '';
+			shareGameRow.style.display = listed ? 'none' : 'block';
+			shareTypeRow.style.display = need ? 'block' : 'none';
+			shareText = stop ? '' : portsShareText({ game: game, types: types, proto: sec.proto, ranges: zonePorts, tcp: apart ? tcpPorts : null, rows: rows, minutes: mins, map: map, tested: shareTested.checked,
+				version: 'LobbyFence ' + (self.status && self.status.version || '?') + (testBuild(self.status) ? ' ' + testBuild(self.status) : '') });
+			if (shareBox.value !== shareText)
+				shareBox.value = shareText;
+			shareGo.disabled = !!stop || !game || !types.length || !shareTested.checked;
+		}
+		function openShare(on) {
+			mainPage.style.display = on ? 'none' : '';
+			sharePage.style.display = on ? '' : 'none';
+			if (on) {
+				shareDone.textContent = '';
+				drawShare();
+			}
+			var box = mainPage.closest('.modal');
+			if (box) {
+				box.scrollTop = 0;
+				if (box.parentNode) box.parentNode.scrollTop = 0;
+			}
+		}
+		var sharePage = E('div', { 'class': 'lf-ports-share', 'style': 'display:none' }, [
+			E('div', { 'class': 'lf-testfirst' }, [
+				E('strong', {}, _('Test them well before you share them.')), ' ',
+				_('Ports that work can still be wrong: some games also show other players (peers), or relay servers that only pass the traffic on. Only the game\'s servers count - wrong ports would break the filter for everyone who picks this game.'),
+				E('ol', {}, [
+					E('li', {}, _('Tick as few ports as possible, and nothing from other apps (voice chat, downloads). Press Use these ports, then Save & Apply.')),
+					E('li', {}, _('Take your time: play at least 10 full matches, in different modes and on different days.')),
+					E('li', {}, [ _('Look at the map in every match: only the game\'s servers may show up.'),
+						E('ul', {}, [
+							E('li', {}, _('Many single dots in different small towns are probably other players.')),
+							E('li', {}, _('A server that is near while the game shows a high ping is probably a relay.'))
+						]) ]),
+					E('li', {}, _('If you see either, leave out more ports and test again. If that does not help, do not share them.'))
+				])
+			]),
+			shareWhat, shareWarn, shareForm, shareDone,
+			E('div', { 'class': 'right' }, [
+				E('button', { 'class': 'cbi-button lf-ports-shareback', 'click': function() { openShare(false); } }, _('Back')), ' ',
+				shareGo
+			])
+		]);
+
+		var mainPage = E('div', {}, [
+			introNode,
+			aroundNode,
+			lacksNode,
 			groupSel ? E('label', { 'class': 'lf-ports-typerow', 'style': 'display:block;margin:.4em 0' }, [ _('Devices') + ': ', groupSel,
 				E('div', { 'style': 'font-size:90%;opacity:.8;margin-top:.2em' }, _('Each device type with ports of its own has a list of its own: pick whose ports to see and use.')) ]) : '',
 			E('label', { 'class': 'lf-ports-sortrow', 'style': 'display:block;font-size:90%;margin:.4em 0' }, [ _('Sort by') + ' ', sortSel,
 				E('span', { 'style': 'opacity:.7' }, ' ' + _('(or click a column)')) ]),
 			listNode,
 			E('label', { 'style': 'display:block;font-size:90%;margin:.4em 0' }, [ round, ' ', _('Round to blocks of 100 ports (the game\'s next servers often use a nearby port)') ]),
+			keepRow,
 			previewNode,
 			liveNode,
 			helpNode,
 			stateNode,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
-				clearBtn, ' ', useBtn
+				leaveButton(_('Cancel')), ' ',
+				clearBtn, ' ',
+				E('button', { 'class': 'cbi-button lf-ports-shareopen', 'title': _('Send this game\'s ports to LobbyFence, so everyone gets them in the next version'),
+					'click': function() { openShare(true); } }, _('Share these ports…')), ' ',
+				useBtn
 			])
 		]);
+		ui.showModal(_('Ports seen - %s').format(zoneShown(sec, zone)), [ mainPage, sharePage ]);
+		if (share)
+			openShare(true);
 		load();
 		/* every 5 s until the window closes (Cancel, Use these ports, or another window),
 		   not while the browser tab is in the background. On ASUS every 10 s: each
@@ -8265,7 +9432,7 @@ return view.extend({
 		var hint = E('div', { 'style': 'font-size:90%;opacity:.8;margin-top:.3em' });
 		var rename = E('input', { 'type': 'checkbox', 'class': 'lf-cg-rename' });
 		var renameRow = E('label', { 'style': 'display:flex;gap:.5em;align-items:center;margin:.6em 0' }, [ rename, E('span') ]);
-		var error = E('p', { 'style': 'color:#d33a3a;min-height:1.2em;margin:.5em 0 0' });
+		var error = E('p', { 'class': 'lf-bad', 'style': 'min-height:1.2em;margin:.5em 0 0' });
 		var keepNote = E('p', { 'class': 'lf-cg-keep', 'style': 'font-size:90%;margin:.6em 0;display:none' });
 		var label = sec.label || zone, shown = zoneShown(sec, zone);
 		var oldGame = /^[a-z0-9_]+$/.test(sec.game || '') ? sec.game : 'other';
@@ -8384,7 +9551,7 @@ return view.extend({
 			renameRow,
 			error,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
+				leaveButton(_('Cancel')), ' ',
 				E('button', {
 					'class': 'cbi-button cbi-button-positive important lf-cg-apply',
 					'click': function() {
@@ -8463,10 +9630,15 @@ return view.extend({
 		})[0] || null;
 	},
 
-	/* its name ('' when it has none) */
+	/* its name ('' when it has none) - kept in this browser, for when the page does not have the
+	   list: outside LuCI it comes only when a window needs it */
 	deviceName: function(dev) {
-		var d = this.deviceEntry(dev);
-		return d && d.name ? d.name : '';
+		var d = this.deviceEntry(dev), names = store('names') || {}, key = String(dev).trim().toLowerCase();
+		if (d && d.name && names[key] !== d.name) {
+			names[key] = d.name;
+			store('names', names);
+		}
+		return names[key] || '';
 	},
 
 	/* a zone device for a window's rows: "<name> (<address>)" - a device without
@@ -8488,7 +9660,7 @@ return view.extend({
 		var rows = zoneDevices(sec).map(function(d) { return { dev: d.dev, type: d.type }; });
 		var listNode = E('div', { 'class': 'lf-devs-list' });
 		var allPorts = E('div', { 'class': 'lf-devports lf-devs-allports' });
-		var error = E('p', { 'style': 'color:#d33a3a;min-height:1.2em;margin:.5em 0 0' });
+		var error = E('p', { 'class': 'lf-bad', 'style': 'min-height:1.2em;margin:.5em 0 0' });
 		var devicePick = pageList(E('select', { 'class': 'cbi-input-select lf-devs-pick', 'style': 'width:100%;display:none' }));
 		var manual = E('input', { 'class': 'cbi-input-text lf-devs-manual', 'placeholder': _('192.168.1.50 or aa:bb:cc:dd:ee:ff'), 'style': 'width:100%' });
 		var addType = typed ? platformSelect('lf-devs-addtype') : null;
@@ -8613,7 +9785,7 @@ return view.extend({
 			]),
 			error,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
+				leaveButton(_('Cancel')), ' ',
 				E('button', {
 					'class': 'cbi-button cbi-button-positive important lf-devs-save',
 					'click': function() {
@@ -8664,7 +9836,7 @@ return view.extend({
 		var burstOpen = E('input', { 'class': 'cbi-input-text', 'type': 'number', 'min': 1, 'max': 3600, 'value': 20, 'style': 'width:6em' });
 		var burstTouched = false;
 		var burstHint = E('div', { 'style': 'font-size:90%;opacity:.8;margin-top:.3em' });
-		var error = E('p', { 'style': 'color:#d33a3a;min-height:1.2em;margin:.5em 0 0' });
+		var error = E('p', { 'class': 'lf-bad', 'style': 'min-height:1.2em;margin:.5em 0 0' });
 
 		function row(label, fields) {
 			return E('div', { 'style': 'margin:.6em 0' }, [
@@ -8747,7 +9919,21 @@ return view.extend({
 			applyDevice();
 		});
 
-		var firstHome = !this.zone && this.home() ? this.homeCircleChoice() : null;
+		/* the region: a circle around a place, there from the start - or drawn afterwards */
+		var pick = this.locationPicker(), around = store('newRegion') ? store('newRegion') === 'place' : !!this.home();
+		var later = E('p', { 'style': 'font-size:90%;opacity:.8;margin:.5em 0 0' },
+			_('After creating the zone, draw your region on the map and press Save & Apply. Until a region is drawn, every server is blocked (except your whitelist).'));
+		function kind(value, text) {
+			var b = E('input', { 'type': 'radio', 'name': 'lf-nz-region', 'class': 'lf-nz-' + value, 'change': function() { around = value === 'place'; store('newRegion', value); showKind(); } });
+			b.checked = around === (value === 'place');
+			return E('label', {}, [ b, E('span', {}, text) ]);
+		}
+		function showKind() {
+			pick.node.style.display = around ? '' : 'none';
+			later.style.display = around ? 'none' : '';
+		}
+		var kinds = E('div', { 'class': 'lf-loc-kind' }, [ kind('place', _('A circle around a location')), kind('draw', _('I will draw it on the map')) ]);
+		showKind();
 		ui.showModal(_('New zone'), [
 			E('p', {}, _('A zone is one game on one of your devices. Pick the game to fill in its ports - or "Any game" if it is not listed.')),
 			row(_('Game'), [ game, gameInfo ]),
@@ -8767,12 +9953,10 @@ return view.extend({
 					_('Lets every server through for a moment when the game tests many data centres at once (0 = off).')),
 				burstHint
 			]),
-			E('p', { 'style': 'font-size:90%;opacity:.8' },
-				_('After creating the zone, draw your region on the map and press Save & Apply. Until a region is drawn, every server is blocked (except your whitelist).')),
-			firstHome || '',
+			row(_('Region'), [ kinds, pick.node, later ]),
 			error,
 			E('div', { 'class': 'right' }, [
-				E('button', { 'class': 'cbi-button', 'click': ui.hideModal }, _('Cancel')), ' ',
+				leaveButton(_('Cancel')), ' ',
 				E('button', {
 					'class': 'cbi-button cbi-button-positive important',
 					'click': function() {
@@ -8791,6 +9975,8 @@ return view.extend({
 						var bn = parseInt(burst.value || '0', 10), bo = parseInt(burstOpen.value || '20', 10);
 						if (!isFinite(bn) || bn < 0 || bn > 10000 || !isFinite(bo) || bo < 1 || bo > 3600)
 							return (error.textContent = _('Open for server tests: 0-10000 servers and 1-3600 seconds.'));
+						if (around && pick.problem())
+							return (error.textContent = pick.problem());
 
 						var sid = createZone(uci, {
 							label: label, device: dev, proto: proto.value,
@@ -8806,7 +9992,11 @@ return view.extend({
 						ui.hideModal();
 						self.refreshZoneSelect();
 						self.showZone(sid);
-						if (!firstHome || !firstHome.querySelector('input').checked || !self.placeHomeCircle())
+						if (around) {
+							pick.apply();
+							self.placeCircle(pick.place(), pick.km());
+						}
+						else
 							self.setDrawMode('circle');
 						self.stage(true);
 					}
@@ -8821,19 +10011,36 @@ return view.extend({
 		window.clearTimeout(this.stageTimer);
 		Object.keys(this.dirty).forEach(function(zone) { self.writeRegions(zone); });
 		this.dirty = {};
-		return (this.saveChain || Promise.resolve()).then(function() {
-			return uci.save();
+		var saved = (this.saveChain || Promise.resolve()).then(function() {
+			return self.saveUci();
 		}).then(function(r) {
 			self.saving = false;
-			self.pendingApply = false;
+			/* (the router's answer, not a guess: after "Save" alone the changes still wait for
+			   Save & Apply - which loads the page anew when it is through) */
+			if (typeof uci.changes === 'function')
+				L.resolveDefault(uci.changes(), null).then(function(c) {
+					if (c && !self.saving)
+						self.pendingApply = !!(c.lobbyfence && c.lobbyfence.length);
+					self.updateNotice();
+				});
 			return r;
+		}, function(err) {
+			self.saving = false;
+			self.updateNotice();
+			throw err;
 		});
+		/* (the next change waits for this save too: two at once sent the same things twice) */
+		this.saveChain = saved.catch(function() {});
+		return saved;
 	},
 
-	/* "Reset": throw away the saved-but-not-applied LobbyFence changes */
+	/* "Reset": throw away the saved-but-not-applied LobbyFence changes (after a save
+	   that is still under way: it would put its change back) */
 	handleReset: function() {
 		window.clearTimeout(this.stageTimer);
-		return L.resolveDefault(callRevert('lobbyfence'), null).then(function() {
+		return Promise.resolve(this.saveChain).then(function() {
+			return L.resolveDefault(callRevert('lobbyfence'), null);
+		}).then(function() {
 			window.location.reload();
 		});
 	}

@@ -29,6 +29,12 @@
 # some firmware (Asus) runs scripts with umask 0
 umask 022
 
+# the SSH window a command was typed in can close: that ends nothing half way (a
+# restart would leave LobbyFence off), and not the learning loop started there.
+# Asus's shell has no job control, so all of it gets the window's SIGHUP - and its
+# BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
+trap '' HUP
+
 LF_HOME="${LF_HOME:-/data/lobbyfence}"
 export LF_HOME
 # settings of this gateway's own (LF_LAN_IF=br5, ...): lines NAME=value
@@ -135,7 +141,11 @@ daemon_stop() {
 		kill "$p" 2>/dev/null
 		# it saves the learned servers on the way out
 		n=0
-		while loop_is "$p" && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
+		# (looked at every fifth of a second, where the router can wait so short a time; 30 s at most)
+		while loop_is "$p" && [ "$n" -lt 150 ]; do
+			usleep 200000 2>/dev/null || sleep 0.2 2>/dev/null || { sleep 1; n=$((n + 4)); }
+			n=$((n + 1))
+		done
 		if loop_is "$p" && kill -9 "$p" 2>/dev/null && [ -n "$request" ]; then
 			echo "$request KILL" > "$LF_RUN/daemon.request"
 		fi
@@ -221,9 +231,13 @@ web_ours() { # pid
 }
 
 web_pids() {
-	local d
-	for d in /proc/[0-9]*; do
-		web_ours "${d#/proc/}" && echo "${d#/proc/}"
+	local f p
+	# (one look for the name through every program's command line, then the exact
+	# check on those few: asking about each program by itself took a gateway with
+	# a few hundred of them a second every time - ten seconds in every update)
+	for f in $(grep -l lighttpd /proc/[0-9]*/cmdline 2>/dev/null); do
+		p="${f#/proc/}"; p="${p%/cmdline}"
+		web_ours "$p" && echo "$p"
 	done
 }
 
@@ -502,7 +516,7 @@ debug_extra() {
 	echo "after a firmware update: $(ls /persistent/dpkg/*/packages/lobbyfence-boot_*.deb 2>/dev/null | tr '\n' ' ' | grep . || \
 		echo "no boot package in /persistent ($( . /etc/os-release 2>/dev/null; c="${VERSION_CODENAME:-}"
 		if [ ! -d /persistent/dpkg ]; then echo 'no /persistent/dpkg on this firmware'
-		elif ! command -v dpkg-deb >/dev/null 2>&1; then echo 'no dpkg-deb'
+		elif ! have dpkg-deb; then echo 'no dpkg-deb'
 		else echo "folders: $(ls /persistent/dpkg 2>/dev/null | tr '\n' ' ')- this firmware: ${c:-?}"; fi))")"
 	echo "cron: $(cat "$CROND/lobbyfence" 2>/dev/null || echo none)"
 	echo "LAN: ${LF_LAN_IF:-br0} $(lan_ip)"

@@ -40,10 +40,12 @@ LF_PROC_CONFIG="${LF_PROC_CONFIG:-/proc/config.gz}"
 # the netem module for this router: the firmware's own if it has one, else
 # the one LobbyFence carries for exactly this model and kernel (none: empty)
 merlin_netem_ko() {
-	local k m
-	k="$(uname -r 2>/dev/null)"
+	local k="$KREL" m
 	if [ -n "$LF_NETEM_KO_ENV" ]; then [ -f "$LF_NETEM_KO_ENV" ] && echo "$LF_NETEM_KO_ENV"; return; fi
 	[ -f "/lib/modules/$k/kernel/net/sched/sch_netem.ko" ] && { echo "/lib/modules/$k/kernel/net/sched/sch_netem.ko"; return; }
+	# (none for this kernel at all: the model makes no difference then - this runs with every command)
+	set -- "$LF_NETEM_DIR"/*-"$k"/sch_netem.ko
+	[ -f "$1" ] || return
 	# the model's name: productid, or odmpid (the name some models are sold under)
 	for m in "$(nvram get productid 2>/dev/null)" "$(nvram get odmpid 2>/dev/null)"; do
 		m="$(echo "$m" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')"
@@ -123,7 +125,7 @@ skiplog_ok() { # 4|6
 }
 # the flow cache is on (the firmware turns it off itself for some of its features)
 fc_on() { have "$FC" && [ "$(nvram get fc_disable 2>/dev/null)" != 1 ]; }
-accel_skip_ok() { [ "$(cat "$LF_RUN/target.4.SKIPLOG" 2>/dev/null)" = 1 ]; }
+accel_skip_ok() { local r=""; read -r r 2>/dev/null < "$LF_RUN/target.4.SKIPLOG"; [ "$r" = 1 ]; }
 
 fw_prepare() {
 	local f
@@ -140,25 +142,22 @@ fw_mangle_extra() { # family
 	[ "$LAG_SUPPORTED" = 1 ] && [ -n "$LAG_ZONES" ] || return 0
 	ipt_target_ok "$f" "$(lag_queue_target $LAG_QBASE)" || \
 		{ [ "$NETEM_HAVE" = 1 ] && ipt_target_ok "$f" "$(lag_class_target 1)" mangle; } || return 0
-	echo ":LF_LAG - [0:0]"
+	o ":LF_LAG - [0:0]"
 	for zn in $LAG_ZONES; do
 		z="${zn%%:*}"; n="${zn#*:}"; c="LF_${z}"
 		zone_load "$z"
-		echo ":${c}_lo$f - [0:0]"; echo ":${c}_li$f - [0:0]"; echo ":${c}_q - [0:0]"
+		o ":${c}_lo$f - [0:0]"; o ":${c}_li$f - [0:0]"; o ":${c}_q - [0:0]"
 		# the devices on the zone's ports, then each type that has ports of its own
 		for g in "" $Z_GROUPS; do
 			zone_group "$g"
-			[ -n "$g" ] && { echo ":${c}_${G_TAG}lo$f - [0:0]"; echo ":${c}_${G_TAG}li$f - [0:0]"; }
+			[ -n "$g" ] && { o ":${c}_${G_TAG}lo$f - [0:0]"; o ":${c}_${G_TAG}li$f - [0:0]"; }
 			# uploads (from the device) and / or downloads (to it)
-			ipt_dev_rules LF_LAG "${c}_${G_TAG}lo$f" "${c}_${G_TAG}li$f" "$f" | case "$Z_LAG_DIR" in
-				down) grep -v -- "-j ${c}_${G_TAG}lo$f\$";;
-				up) grep -v -- "-j ${c}_${G_TAG}li$f\$";;
-				*) cat;;
-			esac
+			ipt_dev_rules LF_LAG "${c}_${G_TAG}lo$f" "${c}_${G_TAG}li$f" "$f" "$Z_LAG_DIR"
 			ipt_port_rules "${c}_${G_TAG}lo$f" "${c}_${G_TAG}li$f" "${c}_q" "${c}_q"
 		done
-		echo "-A ${c}_q -j $(lag_target "$n")"
+		o "-A ${c}_q -j $(lag_target "$n")"
 	done
+	o_flush
 	MANGLE_HOOKS="$MANGLE_HOOKS FORWARD:LF_LAG"
 }
 
@@ -444,10 +443,10 @@ ipt_lag_check() {
 # 2 s, and at least once a learning pass (/tmp without access times)
 LIVE_AT=""
 fw_tick() {
-	local f="$LF_RUN/web/live.json" a t
-	[ -d "$LF_RUN/web" ] || return 0
+	local f="$LF_RUN/web/live.json" a t r
 	a="$(ls -leu "$f" 2>/dev/null)"
-	t="$(date +%s)"
+	[ -n "$a" ] || [ -d "$LF_RUN/web" ] || return 0
+	read -r t r 2>/dev/null < /proc/uptime; t="${t%%.*}"
 	[ -n "$a" ] && [ "$a" = "$LIVE_SEEN" ] && [ $((t - ${LIVE_AT:-0})) -lt "$G_INTERVAL" ] && return 0
 	do_live > "$f.tmp" 2>/dev/null && mv "$f.tmp" "$f"
 	LIVE_SEEN="$(ls -leu "$f" 2>/dev/null)"
@@ -479,14 +478,19 @@ fw_diag() {
 }
 
 fw_status_json() {
+	local sup=false off=false skip=false ct=false kind="" why="" v6
+	[ "$LAG_SUPPORTED" = 1 ] && sup=true
+	accel_skip_ok && skip=true
 	# "offload": the flow cache is on and the game's connections can't be kept out of it
-	printf '"platform":"merlin","lag_supported":%s,"offload":%s,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)" \
-		"$(fc_on && ! accel_skip_ok && echo true || echo false)"
+	[ "$skip" = false ] && fc_on && off=true
+	read -r kind 2>/dev/null < "$LF_RUN/lag.kind"
+	[ -n "$kind" ] || { kind=nfqueue; [ "$NETEM_HAVE" = 1 ] && kind=netem; }
 	# "lag_why": why lf-lagd carries the lag although this router has netem (busy: QoS)
-	printf '"kernel":"%s","lag_step":%s,"lag_kind":"%s","netem":"%s","lag_why":"%s",' "$(uname -r 2>/dev/null)" "$(lag_timer_step)" \
-		"$(cat "$LF_RUN/lag.kind" 2>/dev/null || { [ "$NETEM_HAVE" = 1 ] && echo netem || echo nfqueue; })" \
-		"$(netem_state)" "$(head -n 1 "$LF_RUN/lag.why" 2>/dev/null | tr -cd 'a-z')"
-	printf '"ipv6":"%s",' "$(if [ -f "$LF_RUN/v6.off" ]; then echo off; elif ! fw_v6; then echo none; elif [ -f "$LF_RUN/v6.noset" ]; then echo no-learning; else echo on; fi)"
-	printf '"accel_skip":%s,"conntrack":%s,"tc":true,"pkg":"",' "$(accel_skip_ok && echo true || echo false)" \
-		"$(have conntrack && echo true || echo false)"
+	read -r why 2>/dev/null < "$LF_RUN/lag.why"
+	case "$why" in *[!a-z]*) why="$(printf '%s' "$why" | tr -cd 'a-z')";; esac
+	if [ -f "$LF_RUN/v6.off" ]; then v6=off; elif ! fw_v6; then v6=none
+	elif [ -f "$LF_RUN/v6.noset" ]; then v6=no-learning; else v6=on; fi
+	have conntrack && ct=true
+	printf '"platform":"merlin","lag_supported":%s,"offload":%s,"kernel":"%s","lag_step":%s,"lag_kind":"%s","netem":"%s","lag_why":"%s","ipv6":"%s","accel_skip":%s,"conntrack":%s,"tc":true,"pkg":"",' \
+		"$sup" "$off" "$KREL" "$(lag_timer_step)" "$kind" "$(netem_state)" "$why" "$v6" "$skip" "$ct"
 }

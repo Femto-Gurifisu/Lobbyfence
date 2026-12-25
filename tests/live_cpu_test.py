@@ -74,7 +74,9 @@ for fw in sys.argv[3:] or ["ipt", "merlin", "ddwrt", "unifi", "nft"]:
         assert all((z["packets"], z["blocked"], z["opened"], z["open_left"]) == (32, 5, 2, 8) for z in rows)
         assert rows[0]["active"] == rows[0]["rate"] == rows[7]["active"] == rows[7]["rate"] == {}
         v4, v6 = "8.8.8.8", "2606:4700:4700::1111"
-        assert [z["rate"][v4] for z in rows[1:6]] == [-1, -1, 6, 4, -1], rows
+        # (20 -> 1 packets: the firewall's own counter started over; in the connection
+        # list, one of the server's connections was left out - its last rate stands in)
+        assert [z["rate"][v4] for z in rows[1:6]] == [-1, -1, 6, 4, -1 if fw == "nft" else 4], rows
         assert rows[4]["active"] == {v4: 2, v6: 4} and rows[6]["rate"] == {v6: -1}, rows
         scans = (wd / "scans").read_text().splitlines()
         if fw != "nft":

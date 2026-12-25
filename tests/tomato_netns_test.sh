@@ -111,6 +111,31 @@ st "z=d['zones'][0]; assert z['blocked'] > 0 and z['packets'] > 0, z" && pass "m
 lf cycle
 expect "no repeated lookups" 1 "$(wc -l < "$W/geo_calls.log" | tr -d ' ')"
 
+# --- 2b. a learning pass between "settings saved" and "reload": the new zone's sets are not in the
+# firewall yet. That was "ipset rejected ... the second set does not exist" (shown on the page, sent
+# as a report) - and ipset stops at that line: the zones after it went without their servers
+cp "$LF_HOME/lobbyfence.conf" "$W/conf.keep"
+awk -v q="'" '/^config zone/ && !d { d = 1; print "config zone " q "late" q "\n\toption enabled " q "1" q "\n\tlist device " q "192.168.1.201" q
+	print "\tlist device " q "aa:bb:cc:dd:ee:77" q "\n\tlist remote_port " q "9998" q "\n" } { print }' "$W/conf.keep" > "$LF_HOME/lobbyfence.conf"
+ips flush lf_game_in4; rm -f "$LF_RUN/sets.last" "$LF_RUN/last_error"; : > "$LF_RUN/sets.force"
+lf cycle
+[ ! -s "$LF_RUN/last_error" ] && ! grep -q "ipset rejected" "$LF_RUN/log" && pass "a new zone saved, its rules not loaded yet: the learning pass says nothing" \
+	|| fail "a new zone before its reload: $(cat "$LF_RUN/last_error" 2>/dev/null)"
+ips test lf_game_in4 45.10.0.1 2>/dev/null && pass "...the zone after it has its servers all the same" || fail "lf_game_in4 left empty"
+ips list -n lf_late_in4 >/dev/null 2>&1 && fail "sets of the new zone made by a learning pass" || pass "...and nothing was made for the new one"
+[ -f "$LF_RUN/sets.force" ] && ! ls "$LF_RUN" | grep -q "sets.names\|\.known" && pass "...the next pass writes it again, no file left over" || fail "sets.force missing or files left: $(ls "$LF_RUN" | tr '\n' ' ')"
+# no reload ever comes (killed half way, or it could not start): the pass builds the rules itself, after a minute
+lf cycle
+ips list -n lf_late_in4 >/dev/null 2>&1 && fail "rules built at once, without waiting for the reload" || pass "...no reload: waited for at first"
+echo "$(($(date +%s) - 61))" > "$LF_RUN/sets.wait"
+lf cycle
+ips list -n lf_late_in4 >/dev/null 2>&1 && [ ! -e "$LF_RUN/sets.wait" ] && inr "$W/bin/iptables" -n -L LF_late_o4 >/dev/null 2>&1 \
+	&& pass "...a minute later the learning pass puts them in place" || fail "the new zone never got its rules"
+lf cycle
+[ ! -s "$LF_RUN/last_error" ] && [ ! -f "$LF_RUN/sets.force" ] && pass "...and nothing is left to write again" || fail "still to be written: $(cat "$LF_RUN/last_error" 2>/dev/null)"
+cp "$W/conf.keep" "$LF_HOME/lobbyfence.conf"
+lf apply
+
 # --- 3. enforce / 4. strict
 cfg set lobbyfence.game.mode=enforce
 lf apply
@@ -279,8 +304,16 @@ lf cycle
 # --- 7f2. Save & Apply (reload) while the watchdog runs (seen on a real R7000: the
 # watchdog started a second loop in the moment the reload had stopped the first -
 # the reload then waited 30 s, stopped the new one by force, and that was a "crash")
-loops() { pgrep -f "$LF_HOME/bin/lobbyfence-main daemon" | wc -l | tr -d ' '; }
-rm -f "$LF_HOME/data/crash.log" "$LF_RUN/crash.log"; sed -i '/stopped unexpectedly/d' "$W/run.log"
+# (its own short-lived helpers - subshells - go by its name too: not counted)
+loops() {
+	c=0
+	for p in $(pgrep -f "$LF_HOME/bin/lobbyfence-main daemon"); do
+		pp="$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$p/stat" 2>/dev/null)"
+		[ -n "$pp" ] && ! tr '\0' ' ' 2>/dev/null < "/proc/$pp/cmdline" | grep -q "lobbyfence-main daemon" && c=$((c + 1))
+	done
+	echo "$c"
+}
+rm -f "$LF_HOME/data/crash.log" "$LF_RUN/crash.log"; sed -i '/unexpected stop/d' "$W/run.log"
 ( i=0; while [ $i -lt 400 ] && [ ! -f "$W/wd.stop" ]; do lf watchdog; i=$((i + 1)); done ) & wdp=$!
 t0=$(date +%s); lf reload; rc=$?; took=$(( $(date +%s) - t0 ))
 : > "$W/wd.stop"; wait $wdp; rm -f "$W/wd.stop"
@@ -288,7 +321,7 @@ sleep 1
 [ "$rc" = 0 ] && [ "$took" -lt 20 ] && pass "reload with the watchdog running alongside: done in ${took}s" || fail "reload took ${took}s (rc $rc)"
 [ "$(loops)" = 1 ] && inr kill -0 "$(cat "$LF_RUN/daemon.pid")" 2>/dev/null \
 	&& pass "...one learning loop, the one the pid file names" || fail "loops: $(loops), pid file $(cat "$LF_RUN/daemon.pid" 2>&1)"
-! grep -q "=== crash" "$LF_HOME/data/crash.log" "$LF_RUN/crash.log" 2>/dev/null && ! grep -q "stopped unexpectedly" "$W/run.log" \
+! grep -q "=== crash" "$LF_HOME/data/crash.log" "$LF_RUN/crash.log" 2>/dev/null && ! grep -q "unexpected stop" "$W/run.log" \
 	&& pass "...and nothing put on record as a crash" || fail "crash recorded: $(cat "$LF_HOME/data/crash.log" "$LF_RUN/crash.log" 2>/dev/null | head -5)"
 # the watchdog leaves a start / stop / reload alone while one is at work
 p0="$(cat "$LF_RUN/daemon.pid")"
@@ -305,6 +338,28 @@ inr timeout 15 env PATH="$TPATH" "$LF_HOME/lobbyfence" daemon </dev/null >/dev/n
 [ "$(loops)" = 1 ] && [ "$(cat "$LF_RUN/daemon.pid")" = "$p1" ] && inr kill -0 "$p1" 2>/dev/null \
 	&& pass "a second learning loop leaves at once (the first stays, and stays the one that gets stopped)" || fail "second loop: $(loops) loops, pid file $(cat "$LF_RUN/daemon.pid") (first $p1)"
 sed -i '/learning loop was not running/d' "$W/run.log"
+
+# an update on a full flash (the copy that fails is played here): nothing changes, and the filter goes on
+mkdir -p "$W/nocp"
+printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in *servers.txt.new) echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec %s cp "$@"\n' "$TOMATO_SH" > "$W/nocp/cp"
+chmod 755 "$W/nocp/cp"
+p0="$(cat "$LF_RUN/daemon.pid" 2>/dev/null)"
+out="$(inr env PATH="$W/nocp:$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 "$TOMATO_SH" sh "$HERE/../freshtomato/install.sh" 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "Nothing was changed: the version you have goes on running" && [ -z "$(find "$W/jffs" -name '*.new' -o -name .room)" ] \
+	&& pass "an update on a full flash says so and leaves nothing behind" || fail "full flash: rc $rc $out $(find "$W/jffs" -name '*.new')"
+[ -n "$p0" ] && [ "$(cat "$LF_RUN/daemon.pid" 2>/dev/null)" = "$p0" ] && inr kill -0 "$p0" 2>/dev/null && [ ! -e "$LF_RUN/stopped" ] && ipt -C FORWARD -j LF_FWD 2>/dev/null \
+	&& pass "...the learning loop and the rules go on as if nothing happened" || fail "after the refused update: loop $p0 -> $(cat "$LF_RUN/daemon.pid" 2>&1), $(ls "$LF_RUN" | grep stopped)"
+
+# "Always allow" on a full flash (a folder in the way of the new file plays it): refused, the settings as they were
+mkdir "$LF_HOME/lobbyfence.conf.tmp"; c0="$(md5sum < "$LF_HOME/lobbyfence.conf")"
+out="$(inr env PATH="$TPATH" "$LF_HOME/lobbyfence" allow game 9.9.9.9 2>&1)"; rc=$?
+rmdir "$LF_HOME/lobbyfence.conf.tmp"
+out2="$(inr env PATH="$TPATH" LF_CONF_RESERVE=999999999 "$LF_HOME/lobbyfence" block game 9.9.9.9 2>&1)"; rc2=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "could not be saved" && [ "$rc2" -ne 0 ] && echo "$out2" | grep -q "flash is full" && [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" = "$c0" ] \
+	&& ! ips test lf_game_fa4 9.9.9.9 2>/dev/null && ! ips test lf_game_fb4 9.9.9.9 2>/dev/null \
+	&& pass "Always allow / block on a full flash: refused with the reason, no setting lost" || fail "rule on a full flash: $rc $out / $rc2 $out2"
+lf allow game 9.9.9.9 >/dev/null && ips test lf_game_fa4 9.9.9.9 2>/dev/null && lf unlist game 9.9.9.9 >/dev/null && ! ips test lf_game_fa4 9.9.9.9 2>/dev/null \
+	&& [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" != x ] && pass "...with room it is saved, and taken off again" || fail "rule with room"
 
 # --- 7g. "Any mobile game" preset: TCP 443 + mobile game ports (a phone's game lobby on HTTPS)
 tprobe() { p="$1"; shift; inl python3 "$HERE/udp.py" tcpprobe "$p" "$@" | tr '\n' ' ' | sed 's/ $//'; }
@@ -335,6 +390,73 @@ out="$(lf list mob)"; echo "$out" | grep -q "80.20.0.1" && pass "list shows the 
 cfg delete lobbyfence.mob
 lf apply
 ! ipt -n -L LF_mob_o4 >/dev/null 2>&1 && expect "mobile zone removed: TCP 443 open again" "80.20.0.1 ok" "$(tprobe 443 80.20.0.1)" || fail "mob chains left"
+
+# --- 7h. a zone for UDP with server ports it filters over TCP too (a game that goes on over TCP: Marvel Rivals)
+cp "$W/jffs/etc/config/lobbyfence" "$W/conf.before-tcp" 2>/dev/null
+expect "a zone for UDP: the server is blocked over UDP, not over TCP" "80.20.0.1 blocked 80.20.0.1 ok" "$(probe 80.20.0.1) $(tprobe 8443 80.20.0.1)"
+cfg add_list lobbyfence.game.tcp_port=8400-8499
+lf apply || fail "apply with tcp_port"
+ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 8400:8499 -g LF_game_o4" && ipt -S LF_game_pi4 | grep -q -- "-p tcp -m multiport --sports 8400:8499 -g LF_game_i4" \
+	&& pass "tcp_port: a rule each way" || fail "tcp_port rules: $(ipt -S LF_game_po4; ipt -S LF_game_pi4)"
+lf cycle
+expect "...the server outside is blocked there too, the one inside works" "45.10.0.1 ok 80.20.0.1 blocked" "$(tprobe 8443 45.10.0.1 80.20.0.1)"
+expect "...other TCP ports are left alone" "80.20.0.1 ok" "$(tprobe 443 80.20.0.1)"
+expect "...UDP as before" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
+cfg delete lobbyfence.game.tcp_port
+lf apply
+expect "...taken out again: TCP is open" "80.20.0.1 ok" "$(tprobe 8443 80.20.0.1)"
+# relays (block_relays): a game that reaches its blocked server through an accelerator, on another high UDP port each time
+for s in 166.117.234.156 75.2.200.1; do inw $IP addr add $s/32 dev veth1; inr $IP route add $s/32 via 10.99.0.2; done
+inw python3 "$HERE/udp.py" serve_from 33237 & T3=$!
+inw python3 "$HERE/udp.py" serve 7500 & T4=$!
+inw python3 "$HERE/udp.py" tcpserve 33237 >/dev/null 2>&1 & T5=$!
+inw python3 "$HERE/udp.py" tcpserve 10201 >/dev/null 2>&1 & T6=$!
+sleep 0.5
+expect "relays: over TCP as well" "166.117.234.156 ok" "$(tprobe 33237 166.117.234.156)"
+expect "relays: left alone by a zone that doesn't block them" "166.117.234.156 ok" "$(probe_port 33237 166.117.234.156)"
+cfg set lobbyfence.game.block_relays=1
+lf apply || fail "apply with block_relays"
+expect "block_relays: blocked on any high UDP port" "166.117.234.156 blocked" "$(probe_port 33237 166.117.234.156)"
+expect "...not on a low one" "166.117.234.156 ok 80.20.0.1 ok" "$(probe_port 7500 166.117.234.156 80.20.0.1)"
+expect "...any other server on a high UDP port goes by its location, like on the zone's own ports" "80.20.0.1 blocked 45.10.0.1 ok" "$(probe_port 33237 80.20.0.1 45.10.0.1)"
+expect "...and on the zone's own ports" "166.117.234.156 blocked 45.10.0.1 ok" "$(probe 166.117.234.156 45.10.0.1)"
+expect "...over TCP too, on a port as high as theirs: the relays and the servers outside, not one the zone does not know" "166.117.234.156 blocked 80.20.0.1 blocked 45.10.0.1 ok 75.2.200.1 ok" "$(tprobe 33237 166.117.234.156 80.20.0.1 45.10.0.1 75.2.200.1)"
+expect "...a login or lobby on a lower one is left alone" "166.117.234.156 ok 80.20.0.1 ok" "$(tprobe 10201 166.117.234.156 80.20.0.1)"
+ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:65535 -m set --match-set lf_relay4 dst -g LF_game_o4" \
+	&& ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:65535 -m set --match-set lf_game_out4 dst -g LF_game_o4" \
+	&& ipt -S LF_game_po4 | grep -q -- "-p udp -m multiport --dports 10000:65535 -g LF_game_o4" && ! ip6t -S LF_game_po6 2>/dev/null | grep -q relay \
+	&& pass "...a rule each" || fail "relay rules: $(ipt -S LF_game_po4)"
+# (whose server it is shows only on the zone's own ports: one met on a high port is marked, until it is used on those)
+mark() { awk -v ip="$1" '$1 == ip { print ip, ($3 == "" ? "-" : $3) }' "$W/run/state/game.ips"; }
+sed -i '/^75\.2\.200\.1 /d' "$W/run/state/game.ips"; probe_port 33237 75.2.200.1 > /dev/null
+expect "a server on a high port: its packets are counted too" "yes" "$(lf diag | awk '$1 == "75.2.200.1" && NF == 3 { print ($3 ~ /^[1-9][0-9]*$/ ? "yes" : $3); exit }')"
+lf cycle; a="$(mark 75.2.200.1), $(mark 45.10.0.1)"
+probe 75.2.200.1 > /dev/null; lf cycle
+[ "$a, $(mark 75.2.200.1)" = "75.2.200.1 any, 45.10.0.1 -, 75.2.200.1 -" ] && pass "a server met on a high port only is marked (never sent as the game's) - until the game uses it on the zone's own ports" \
+	|| fail "marks: $a, $(mark 75.2.200.1): $(inr "$IPSET" list lf_game_own4)"
+cfg delete lobbyfence.game.block_relays
+lf apply
+inr "$IPSET" list lf_game_own4 > /dev/null 2>&1 && fail "the set of a zone that blocked relays is left over" || pass "...its set is gone with it"
+expect "...switched off again" "166.117.234.156 ok" "$(probe_port 33237 166.117.234.156)"
+kill $T3 $T4 $T5 $T6 2>/dev/null
+for s in 166.117.234.156 75.2.200.1; do inr $IP route del $s/32 via 10.99.0.2; inw $IP addr del $s/32 dev veth1; done
+# the data centres' networks (networks.txt): a strict zone lets a new server in one inside its region through from the first packet
+cp "$LF_HOME/share/networks.txt" "$W/networks.real"; cp "$LF_HOME/lobbyfence.conf" "$W/conf.before-dc"
+printf 'lobbyfence-networks 1\n@1 50.1 8.7 DE\n@2 40.71 -74.01 US\n45.12 0/24:1 1/24:2\n' > "$LF_HOME/share/networks.txt"
+rm -f "$LF_RUN/game.nets"
+for s in 45.12.0.1 45.12.1.1; do inw $IP addr add $s/32 dev veth1; inr $IP route add $s/32 via 10.99.0.2; done
+cfg set lobbyfence.game.strict=1; cfg set lobbyfence.game.mode=enforce
+lf apply || fail "apply with the data centres' networks"
+expect "data centres: a new server in one inside the region gets through at once, one outside does not" "45.12.0.1 ok 45.12.1.1 blocked 45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.12.0.1 45.12.1.1 45.10.0.1 80.20.0.1)"
+lf cycle
+grep -q "located 2 server address(es) by their data centre's network (no lookup)" "$LF_RUN/log" && ips test lf_game_in4 45.12.0.1 2>/dev/null && ips test lf_game_out4 45.12.1.1 2>/dev/null \
+	&& pass "...and both are placed by it, without a lookup" || fail "placed by network: $(tail -4 "$LF_RUN/log")"
+[ "$(ips list lf_game_dc4 | grep -c '^45')" = 1 ] && pass "...its list holds the region's only" || fail "dc4: $(ips list lf_game_dc4)"
+cfg set lobbyfence.game.strict=0; lf apply
+ips list -n | grep -q '^lf_game_dc4' && fail "a zone that is not strict has the list" || pass "...no list in a zone that is not strict"
+for s in 45.12.0.1 45.12.1.1; do inr $IP route del $s/32 via 10.99.0.2; inw $IP addr del $s/32 dev veth1; done
+cp "$W/networks.real" "$LF_HOME/share/networks.txt"; cp "$W/conf.before-dc" "$LF_HOME/lobbyfence.conf"; rm -f "$LF_RUN/game.nets"
+lf apply
 
 # --- 8. FreshTomato rebuilds its firewall (iptables-restore of its own rules)
 printf '*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -m state --state RELATED,ESTABLISHED -j ACCEPT\nCOMMIT\n*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\nCOMMIT\n' > "$W/tomato-fw.rules"
@@ -536,7 +658,7 @@ out="$(cgi "$TOKEN" "exec export")"
 python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d['code']==0 and '\nlobbyfence-servers 1\n' in d['stdout'], d" "$out" \
 	&& pass "CGI: servers file download" || fail "CGI export: $(echo "$out" | head -c 300)"
 out="$(cgi "$TOKEN" "exec builtin-servers")"
-python3 -c "import json,sys; d=json.loads(sys.argv[1]); o=d['stdout']; assert d['code']==0 and o.startswith('lobbyfence-builtin 1') and '\ngame apex Apex Legends\n' in o and '\ngame cod Call of Duty series\n' in o and sum(1 for l in o.splitlines() if l[:1].isdigit()) > 100, d" "$out" \
+printf '%s' "$out" | python3 -c "import json,sys; d=json.loads(sys.stdin.read()); o=d['stdout']; assert d['code']==0 and o.startswith('lobbyfence-builtin 1') and '\ngame apex Apex Legends\n' in o and '\ngame cod Call of Duty series\n' in o and sum(1 for l in o.splitlines() if l[:1].isdigit()) > 100, d" \
 	&& pass "CGI: the servers LobbyFence comes with (for the Servers file window)" || fail "CGI builtin-servers: $(echo "$out" | head -c 300)"
 # sending found servers once a day: the page may see the state and switch it, nothing more
 out="$(cgi "$TOKEN" "exec share-servers status")"
@@ -655,6 +777,18 @@ expect "IPv4 still filtered" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1
 lf6 status >/dev/null
 st "assert d['ipv6']=='no-learning', d['ipv6']" && pass "status.json says IPv6 runs without learning" || fail "ipv6 status: $(cat "$LF_RUN/status.json" | head -c 200)"
 grep -q "ip6tables can't add servers to ipsets" "$W/run.log" && pass "explained in the system log" || fail "no log line"
+# ... and a zone that blocks relays learns its IPv6 servers from the connection list on its own ports and on the
+# high ones (that can be a relay's), and tells the two apart
+cfg add_list lobbyfence.game.device=fd00:1::100; cfg set lobbyfence.game.block_relays=1
+lf6 apply
+for x in "udp 17 2a00:1450::7 3074" "udp 17 2a00:1450::8 30000" "udp 17 2a00:1450::9 9000" "tcp 6 2a00:1450::a 30000"; do
+	set -- $x
+	echo "ipv6     10 $1      $2 29 src=fd00:0001:0000:0000:0000:0000:0000:0100 dst=$3 sport=50000 dport=$4 packets=120 bytes=9000 src=$3 dst=fd00:0001:0000:0000:0000:0000:0000:0100 sport=$4 dport=50000 packets=100 bytes=8000 mark=0 use=2"
+done > "$W/ct6.txt"
+inr env PATH="$TPATH" LF_CONNTRACK="$W/ct6.txt" LF_IPV6=1 LF_IP6T="$W/bin/fake-ip6tables" LF_IP6T_RESTORE="$W/bin/fake-ip6tables-restore" "$LF_HOME/lobbyfence" cycle 2>>"$W/stderr.log"
+expect "IPv6 servers from the connection list: on the zone's port, on a high port (marked), no others" "2a00:1450::7 2a00:1450::8 any" \
+	"$(awk '/^2a00:1450::[789a]/ { printf "%s%s%s", s, $1, ($3 == "any" ? " any" : ""); s = " " }' "$LF_RUN/state/game.ips")"
+cfg del_list lobbyfence.game.device=fd00:1::100; cfg delete lobbyfence.game.block_relays
 touch "$W/v6.reject"; rm -f "$LF_RUN/v6.noset"
 lf6 apply && pass "ip6tables refusing everything: apply still succeeds" || fail "apply failed with IPv6 broken"
 lf6 status >/dev/null
@@ -716,8 +850,11 @@ ips test lf_game_out4 80.20.0.1 2>/dev/null && pass "after a reboot the .init ho
 expect "filtering right after the reboot" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
 
 # --- 13. zone removed / disabled
+: > "$LF_RUN/1st.nets"; : > "$LF_RUN/1st.capped"
 cfg delete lobbyfence.1st
 lf apply
+left="$(ls "$LF_RUN" "$LF_RUN/state" "$LF_HOME/data/zones" | grep '1st')"
+[ -z "$left" ] && pass "deleted zone's files gone, in memory as well" || fail "deleted zone's files left: $left"
 ipt -n -L LF_1st_o4 >/dev/null 2>&1 && fail "deleted zone's chains left" || pass "deleted zone's chains removed"
 ips list -n | grep -q "^lf_1st_" && fail "deleted zone's sets left" || pass "deleted zone's sets removed"
 cfg set lobbyfence.globals.enabled=0

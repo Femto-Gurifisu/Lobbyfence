@@ -12,11 +12,14 @@ nothing that was sent is kept anywhere.
   tools/sync-servers.py responses.csv   the form's answers (every answer in it)
   tools/sync-servers.py FILE...         servers files too (.txt), "-" = stdin
   tools/sync-servers.py --dry-run ...   only report what would be added
+  tools/sync-servers.py --game cod ...  only this game's servers (several: --game cod --game apex)
 
 Only servers for listed games ("Any game", Custom and Minecraft never; for a
 peer-to-peer game only its own servers - login, matchmaking), inside the data-centre networks of files/usr/share/lobbyfence/server-networks.txt, with a
 sane location, are taken - so no player's own address gets into the list. An
-address already listed for that game is left as it is. Run
+address already listed for that game is left as it is, and one listed for another
+game is left out when this game has no server in that network: games share ports,
+and the zone was set to one while the device played the other. Run
 python3 tests/safety_static.py afterwards, then commit.
 """
 import csv
@@ -75,6 +78,15 @@ def read_list():
     return lines, have, end
 
 
+def elsewhere(have):
+    """address -> the games that list it, and game -> the networks (first two numbers) its servers are in"""
+    listed, near = {}, {}
+    for g, ip in have:
+        listed.setdefault(ip, set()).add(g)
+        near.setdefault(g, set()).add(tuple(ip.split(".")[:2]))
+    return listed, near
+
+
 def parse(text, ok_games, nets, now):
     """[(game, line)] that pass every check, and a list of reasons for what didn't"""
     rows, skipped, g = [], [], None
@@ -128,12 +140,20 @@ def answers(name, text):
 
 
 def main(argv):
+    argv, only = list(argv), []
+    while "--game" in argv:
+        i = argv.index("--game")
+        only += argv[i + 1:i + 2]
+        del argv[i:i + 2]
     dry = "--dry-run" in argv
     files = [a for a in argv if not a.startswith("--")]
     if not files:
         print(__doc__.strip())
         return 2
     ok_games, nets, now = games(), networks(), int(time.time())
+    wrong = [g for g in only if g not in ok_games]
+    if wrong:
+        sys.exit("not a listed game: " + ", ".join(wrong) + " - one of: " + " ".join(sorted(ok_games)))
     sources = []
     for f in files:
         sources += answers(f, sys.stdin.read() if f == "-" else pathlib.Path(f).read_text(encoding="utf-8-sig", errors="replace"))
@@ -142,13 +162,22 @@ def main(argv):
         return 0
 
     lines, have, end = read_list()
+    listed, near = elsewhere(have)
     new = {}            # game -> [lines]
+    others = {}         # (--game) game -> how many of the others' lines
     for name, text in sources:
         rows, skipped = parse(text, ok_games, nets, now)
         added = 0
         for g, row in rows:
-            key = (g, row.split()[0])
+            if only and g not in only:
+                others[g] = others.get(g, 0) + 1
+                continue
+            ip = row.split()[0]
+            key = (g, ip)
             if key in have:
+                continue
+            if ip in listed and g in near and tuple(ip.split(".")[:2]) not in near[g]:
+                skipped.append(f"{ip} ({g}): listed for {', '.join(sorted(listed[ip]))}, and {g} has no server in that network")
                 continue
             have.add(key)
             new.setdefault(g, []).append(row)
@@ -159,6 +188,8 @@ def main(argv):
         if len(skipped) > 20:
             print(f"   ... and {len(skipped) - 20} more")
 
+    if others:
+        print("  other games, not added (--game): " + ", ".join(f"{g} {n}" for g, n in sorted(others.items())))
     total = sum(len(v) for v in new.values())
     for g, rows in sorted(new.items()):
         print(f"  {g}: +{len(rows)}")

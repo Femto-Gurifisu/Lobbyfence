@@ -236,9 +236,17 @@ def main():
             touch(cdp, page, "touchStart", [(v[0], v[1])]); page.wait_for_timeout(900); touch(cdp, page, "touchEnd", []); page.wait_for_timeout(700)
             q2 = page.evaluate(pos)
             check("phone: holding a corner removes it", len(q2["v"]) == 3, q2)
+            if page.locator(".lf-prompt button").count():    # (the question about straight edges lies over a corner)
+                page.locator(".lf-prompt button").last.click(); page.wait_for_timeout(300)
+            low = max(c[1] for c in q2["v"]) - 700    # (a corner can lie below the screen: bring it up to where a finger reaches it)
+            if low > 0:
+                page.evaluate("d => window.scrollBy({ top: d, behavior: 'instant' })", low); page.wait_for_timeout(300)
+                q2 = page.evaluate(pos)
             v = min(q2["v"], key=lambda c: c[0])      # (away from the zoom buttons at the right)
             touch(cdp, page, "touchStart", [(v[0], v[1])]); page.wait_for_timeout(900); touch(cdp, page, "touchEnd", []); page.wait_for_timeout(700)
             check("phone: ...but a polygon keeps at least 3 corners (and says so)", len(page.evaluate(pos)["v"]) == 3 and "at least 3 corners" in page.locator("body").inner_text(), page.evaluate(pos))
+            if low > 0:
+                page.evaluate("d => window.scrollBy({ top: -d, behavior: 'instant' })", low); page.wait_for_timeout(300)
 
         # ------------------------------------------------ drawing a polygon with taps
         npoly = page.evaluate("() => { const n = [...document.querySelectorAll('.lf-mapwrap *')].find(e => e.lfMap); return n.lfMap.getSource('lf-circles').serialize().data.features.filter(f => f.properties.kind === 'polygon').length; }")

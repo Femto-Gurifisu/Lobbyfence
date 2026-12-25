@@ -51,7 +51,7 @@ echo "1900000000 $LANMAC 192.168.1.100 <img_src=x_onerror=window.__xss=1>Console
 # FreshTomato's tomato.js, as the router serves it: LobbyFence adds its menu entry
 # (built the way FreshTomato's www/Makefile does it: blanks squeezed, then
 # minified with the uglifyjs from FreshTomato's own tree - one long line)
-mkdir -p "$W/www"; cp "$FTWWW/tomato.css" "$W/www/"
+mkdir -p "$W/www"; cp "$FTWWW"/*.css "$W/www/"      # (tomato.css and the color schemes)
 sed '/^\/\*\s*$/,/\*\//! { s/^\s\+//; s/\s\+$//; /^\/\/ --\+\s*/d; /^$/d }' < "$FTWWW/tomato.js" > "$W/www/tomato.sq.js"
 node "$FTWWW/tools/lib/node_modules/uglify-js/bin/uglifyjs" "$W/www/tomato.sq.js" -c -o "$W/www/tomato.js" 2>/dev/null
 grep -q '\["About","about.asp"\]' "$W/www/tomato.js" && [ "$(wc -l < "$W/www/tomato.js")" -le 2 ] \

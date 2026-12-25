@@ -13,7 +13,8 @@
 #   geojson   addresses -> JSON array for a batch lookup
 #   georesp   batch lookup response -> geo cache lines            (-v now)
 #   classify  <geo cache> <zone list> -> "ip state lat lon cc lastseen"
-#                                       (-v circles, polygons, countries)
+#                                       (-v circles, polygons, countries; -v nowhere: networks without a
+#                                       place, "unloc"; -v relays: always blocked ones, "relay")
 #   elements  classify output -> nft commands refreshing in/out sets (-v t, p)
 #   prune     <all zone ips> <geo cache> -> de-duplicated, referenced cache
 #   expires   `nft list set` output -> longest remaining timeout in seconds
@@ -24,10 +25,12 @@
 #   shared_merge   <imported locations> <new lines> -> merged, one per game and address (-v statf)
 #   shared_hit     <addresses> <known locations...> -> geo cache lines for those found (the first file with one wins)
 #   ct_ports       /proc/net/nf_conntrack -> "<proto>/<server port> <servers> <packets> <in the zone's ports 1|0>"
-#                  (-v devs, lp rp pp; devices on their type's own ports: -v gdev, gports;
-#                  -v bygroup=1: each type's ports apart, lines starting with the type or "-")
-#   ports_merge    tally + ct_ports of this pass -> tally "<proto>/<port> <servers> <packets> <first> <last> <passes>" (-v now)
-#   ports_show     tally -> tally lines + " <in the zone's ports 1|0>" (-v lp rp pp)
+#                  (-v devs, proto, tcp, lp rp pp; devices on their type's own ports: -v gdev, gports;
+#                  -v bygroup=1: each type's ports apart, lines starting with the type or "-";
+#                  -v zlist: the zone's servers, zstrict, zallow, zblock: which ones it blocks)
+#   ports_merge    tally + ct_ports of this pass -> tally "<proto>/<port> <servers> <packets> <first> <last>
+#                  <passes> <total>[ <when a blocked server was still reached on it>]" (-v now)
+#   ports_show     tally -> tally lines + " <in the zone's ports 1|0>" (-v proto, tcp, lp rp pp)
 #   clean_ips, clean_cache, clean_ports
 #                  saved zone list / geo cache / ports tally -> damaged lines left out (-v now, statf)
 #   maskmac        debug report -> MAC addresses partly hidden, cut at -v max bytes
@@ -332,7 +335,7 @@ function ipset_emit(s,   i, nm, tmp) {
 
 BEGIN {
 	if (op == "georesp") RS = "}"
-	if (op == "classify") {
+	if (op == "classify" || op == "places") {
 		parse_region()
 		# the previous result for the same region: a server whose location is
 		# unchanged keeps its verdict without the geometry being redone
@@ -395,7 +398,9 @@ function nft_emit(   key, b, covered) {
 		covered = 0
 		for (b in nft_lengths)
 			if (b + 1 < length(key) && (substr(key, 1, b + 1) in nft_entries)) { covered = 1; break }
-		if (!covered) print nft_family, nft_entries[key]
+		if (covered) continue
+		if (op == "addr_split") as_add(nft_family, nft_entries[key])
+		else print nft_family, nft_entries[key]
 	}
 }
 op == "addrs" {
@@ -405,6 +410,38 @@ op == "addrs" {
 		f = fam(x)
 		if (nft_family && f == nft_family) { nft_prefix(x); continue }
 		print (f == "" ? "bad" : f), (f == "" ? $i : x)
+	}
+	next
+}
+
+# ----------------------------------------------------------- addr_split
+# Every address among the tokens once, sorted, as a list "a, b, c": one kind (-v only=4|6|mac),
+# or all three as shell assignments (-v vars=1: G_DEV4, G_DEV6, G_MACS). -v nft=1: subnets that
+# lie in one another collapsed (see nft_prefix). Or as they come, IPv4 and IPv6: one per line
+# (-v only=ip), "a","b" (-v only=json). What is no address goes to the file -v badf, one per line.
+function as_add(k, x) { if (!((k, x) in as_seen)) { as_seen[k, x] = 1; as[k, ++as_c[k]] = x } }
+function as_list(k,   i, j, v, n) {
+	n = as_c[k] + 0
+	# (sorted while it is short: the firewall doesn't need it, people and tests like it)
+	if (n <= 300)
+		for (i = 2; i <= n; i++) {
+			v = as[k, i]
+			for (j = i - 1; j >= 1 && (as[k, j] "") > (v ""); j--) as[k, j + 1] = as[k, j]
+			as[k, j + 1] = v
+		}
+	for (i = 1; i <= n; i++) printf "%s%s", (i > 1 ? ", " : ""), as[k, i]
+	return n
+}
+op == "addr_split" {
+	for (i = 1; i <= NF; i++) {
+		if (is_mac($i)) { as_add("mac", norm_mac($i)); continue }
+		x = norm_addr($i)
+		f = fam(x)
+		if (f == "") { if (badf != "") print $i > badf }
+		else if (only == "ip") print x
+		else if (only == "json") printf "%s\"%s\"", (as_j++ ? "," : ""), x
+		else if (nft) as_tok[f, ++as_n[f]] = x
+		else as_add(f, x)
 	}
 	next
 }
@@ -465,8 +502,13 @@ op == "harvest" {
 }
 
 # ---------------------------------------------------------------- merge
+# A zone's server: "<address> <last seen> [any]" - "any": not seen on its game's own ports
+# yet, but where the zone looks at others too (to block relays: at every high port). It can
+# be another program's - voice chat, a launcher - and is never sent as the game's.
+# (-v ownf: for such a zone, a file with the servers its devices used on its own ports lately.
+# Without it the zone looks at its own ports only)
 op == "merge" && FILENAME == ARGV[1] {
-	if ($1 != "" && !($1 in ls)) { ord[++no] = $1; ls[$1] = $2 + 0; if (ls[$1] > newest) newest = ls[$1] }
+	if ($1 != "" && !($1 in ls)) { ord[++no] = $1; ls[$1] = $2 + 0; if ($3 == "any") mg_any[$1] = 1; if (ls[$1] > newest) newest = ls[$1] }
 	next
 }
 # (-v unset=1: the router's clock is not set yet - just after a boot, Asus
@@ -475,7 +517,14 @@ op == "merge" && FILENAME == ARGV[1] {
 # is right, and forgotten by the next merge)
 op == "merge" {
 	if ($1 == "") next
+	if (ownf != "" && !mg_read) {
+		mg_read = 1
+		while ((getline l < ownf) > 0) mg_own[l] = 1
+		close(ownf)
+	}
 	mt = (unset && newest > now) ? newest : now
+	if (ownf == "" || ($1 in mg_own)) delete mg_any[$1]
+	else if (!($1 in ls)) mg_any[$1] = 1
 	if (!($1 in ls)) { ord[++no] = $1; ls[$1] = mt; added++ }
 	else if (ls[$1] < mt) { touched++; ls[$1] = mt }
 	else if (!unset) ls[$1] = mt
@@ -492,7 +541,7 @@ op == "clean_ips" {
 	if ($0 ~ /^[ \t]*$/) next
 	if (!is_public_host($1) || ($1 in seen)) { bad++; next }
 	seen[$1] = 1
-	print $1, ($2 ~ /^[0-9]+$/ ? $2 : now)
+	print $1, ($2 ~ /^[0-9]+$/ ? $2 : now) ($3 == "any" ? " any" : "")
 	next
 }
 op == "clean_cache" {
@@ -694,7 +743,7 @@ op == "pending" && FILENAME == ARGV[1] {
 op == "pending" {
 	if ($1 != "" && !(($1 in known) && known[$1]) && !($1 in seen)) {
 		seen[$1] = 1
-		print $1
+		if (!is_nowhere($1)) print $1
 	}
 	next
 }
@@ -735,6 +784,9 @@ op == "classify" {
 	if ($1 == "") next
 	ip = $1; ts = ($2 == "" ? 0 : $2)
 	ccount["all"]++
+	# (a relay counts among the servers outside: blocked)
+	if (is_relay(ip)) { ccount["out"]++; print ip, "relay", "-", "-", "--", ts; next }
+	if (is_nowhere(ip)) { ccount["unloc"]++; print ip, "unloc", "-", "-", "--", ts; next }
 	if (!(ip in glat)) { ccount["pending"]++; print ip, "pending", "-", "-", "--", ts; next }
 	if (glat[ip] == "-") { ccount["unloc"]++; print ip, "unloc", "-", "-", "--", ts; next }
 	k = glat[ip] SUBSEP glon[ip] SUBSEP gcc[ip]
@@ -749,6 +801,13 @@ op == "classify" {
 	# which servers are allowed / blocked (no timestamps): lets the caller skip
 	# the firewall update when this has not changed
 	if (statef != "") print ip, v > statef
+	next
+}
+
+# ---------------------------------------------------------------- places
+# networks.txt's places ("@<number> <latitude> <longitude> <country>") inside the region
+op == "places" {
+	if (substr($1, 1, 1) == "@" && inside($2 + 0, $3 + 0, $4)) print substr($1, 2)
 	next
 }
 
@@ -777,6 +836,10 @@ op == "devices" {
 	if (!is_mac($2)) next
 	m = norm_mac($2)
 	if (m == "00:00:00:00:00:00" || m == "ff:ff:ff:ff:ff:ff") next
+	if ($1 == "notlan") {
+		if (!(m in nolan)) { nolan[m] = 1; nlord[++nnl] = m }
+		next
+	}
 	if (!(m in dseen)) { dseen[m] = 1; dord[++nd] = m }
 	if ($1 == "lease" && $4 != "" && $4 != "*") {
 		h = $4; gsub(/[^A-Za-z0-9._ -]/, "", h); dhost[m] = h
@@ -838,7 +901,7 @@ op == "ages" {
 		if (epk < 0 && (ip in agep)) epk = agep[ip]
 		age = (left < 0) ? 0 : window - left
 		if (age < 0) age = 0
-		printf "%s %d %d\n", ip, int(age + 0.5), epk
+		printf "%s %d %.0f\n", ip, int(age + 0.5), epk
 	}
 	next
 }
@@ -893,7 +956,7 @@ op == "ipset_ages" {
 	for (i = 2; i < NF; i++) if ($i == "timeout") left = $(i + 1) + 0
 	age = (left < 0) ? 0 : window - left
 	if (age < 0) age = 0
-	printf "%s %d %d\n", ip, int(age + 0.5), (ip in pkts) ? pkts[ip] : -1
+	printf "%s %d %.0f\n", ip, int(age + 0.5), (ip in pkts) ? pkts[ip] : -1
 	next
 }
 
@@ -978,6 +1041,64 @@ function dev_ports(t, dp, sp) {
 	if (t != "" && (t in ghas)) return ports_match(dp, sp, glp[t], grp[t], gpp[t])
 	return game_ports(dp, sp)
 }
+# does the zone filter a connection? Its ports, over its protocol (-v proto) - or over
+# TCP one of the server ports it filters there as well (-v tcp), or over UDP any high
+# port, when it blocks relays (-v relayport: from which on, "<over UDP> <over TCP>")
+function zone_ports(t, pr, dp, sp) {
+	if (pr == "tcp" && tcp != "" && in_ports(sp, tcp)) return 1
+	if (pr == "udp" && relay_port(pr, sp)) return 1
+	if (proto != "" && proto != "both" && pr != proto) return 0
+	return dev_ports(t, dp, sp)
+}
+function relay_port(pr, sp) {
+	return relayport != "" && split(relayport, rpt, " ") == 2 && sp + 0 >= rpt[pr == "tcp" ? 2 : 1] + 0
+}
+# an address that is nowhere (-v nowhere: networks of /16 or smaller): an accelerator's, which
+# answers from the nearest of its entries all over the world - whatever a geolocation service
+# says, where the game's server is it can't tell
+function is_nowhere(ip) { return nets_hit("nowhere", nowhere, ip) }
+# ...and one of the relays the zone always blocks (-v relays: the same kind of networks)
+function is_relay(ip) { return nets_hit("relays", relays, ip) }
+# is an address in one of many networks? Those that start with the same two numbers are
+# looked at only (so a list is of /16 or smaller ones; k: its name)
+function nets_hit(k, list, ip,   n, t, i, o) {
+	if (list == "") return 0
+	if (!(k in nhread)) {
+		nhread[k] = 1
+		n = split(list, t, /[ ,;]+/)
+		for (i = 1; i <= n; i++) if (split(t[i], o, ".") == 4) nhnet[k, o[1] "." o[2]] = nhnet[k, o[1] "." o[2]] " " t[i]
+	}
+	return split(ip, o, ".") == 4 && ((k, o[1] "." o[2]) in nhnet) && in_nets(ip, nhnet[k, o[1] "." o[2]])
+}
+# is an address in a list of addresses and networks? (IPv6: the address itself only)
+function in_nets(ip, list,   n, t, i, k, b, a) {
+	n = split(list, t, /[ ,;]+/)
+	for (i = 1; i <= n; i++) {
+		if (t[i] == "") continue
+		if (t[i] == ip) return 1
+		k = index(t[i], "/")
+		if (!k || index(ip, ":") || (a = ip4n(substr(t[i], 1, k - 1))) < 0) continue
+		b = 2 ^ (32 - dec(substr(t[i], k + 1)))
+		if (int(ip4n(ip) / b) == int(a / b)) return 1
+	}
+	return 0
+}
+# what the zone makes of a server (-v zlist: the zone's list, "<server> in|out|pending|unloc ...";
+# read when it is first asked for)
+function zone_server(ip,   l, a) {
+	if (zlist != "" && !zsread) {
+		zsread = 1
+		while ((getline l < zlist) > 0) { split(l, a, " "); zstate[a[1]] = a[2] }
+		close(zlist)
+	}
+	return (ip in zstate) ? zstate[ip] : ""
+}
+# ...and does it block it? (-v zblocks: it blocks at all; -v zstrict; -v zallow, zblock:
+# its lists set by hand)
+function zone_blocks(ip,   st) {
+	if (!(zblocks + 0) || (st = zone_server(ip)) == "" || in_nets(ip, zallow)) return 0
+	return in_nets(ip, zblock) || st == "out" || st == "relay" || (zstrict + 0 && st != "in")
+}
 # ---- the server ports a zone's device used, over time ("Ports seen"): a
 # game's real ports, so a zone can be narrowed to them
 function port_line_ok() {
@@ -988,11 +1109,14 @@ function port_line_ok() {
 function port_total() {
 	return (NF >= 7 && $7 ~ /^[0-9]+$/) ? $7 + 0 : $3 + 0
 }
+# when the game last went on with a server the zone blocks, on this port, which it
+# doesn't filter (the 8th field, for such a port only)
+function port_around() { return (NF >= 8 && $8 ~ /^[0-9]+$/) ? $8 + 0 : 0 }
 function port_ok(n) {      # web, DNS, time, mDNS / SSDP: never a game's server port
 	return n >= 1 && n <= 65535 && n != 53 && n != 80 && n != 123 && n != 443 && n != 853 && n != 1900 && n != 5353
 }
 op == "clean_ports" {
-	if (port_line_ok()) print $1, $2, $3, $4, $5, $6, port_total()
+	if (port_line_ok()) print $1, $2, $3, $4, $5, $6, port_total() (port_around() ? " " port_around() : "")
 	else if ($0 != "") bad++
 	next
 }
@@ -1000,10 +1124,14 @@ op == "ports_merge" && FILENAME == ARGV[1] {
 	if (!port_line_ok()) next
 	if (!($1 in tpv)) tpo[++tnpo] = $1
 	tpv[$1] = 1; tps[$1] = $2; tpk[$1] = $3; tpf[$1] = $4; tpl[$1] = $5; tpn[$1] = $6; tpt[$1] = port_total()
+	tpa[$1] = port_around()
 	next
 }
 op == "ports_merge" {
 	if ($1 !~ /^(udp|tcp)\/[0-9]+$/ || !port_ok(substr($1, 5) + 0) || $2 !~ /^[0-9]+$/) next
+	# (a port not in the list yet, with nothing sent on it since the pass before: what is left
+	# of a connection from before the list was cleared, or the zone's game changed)
+	if (!($1 in tpv) && $5 == "0") next
 	if (!($1 in tpv)) { tpo[++tnpo] = $1; tpv[$1] = 1; tps[$1] = 0; tpk[$1] = 0; tpf[$1] = now; tpn[$1] = 0; tpt[$1] = 0 }
 	if ($2 + 0 > tps[$1]) tps[$1] = $2 + 0
 	# peak: the most in one pass; total: the packets sent since the pass before, added up
@@ -1011,12 +1139,22 @@ op == "ports_merge" {
 	if ($5 ~ /^[0-9]+$/) tpt[$1] += $5
 	if (tpl[$1] != now) tpn[$1]++
 	tpl[$1] = now
+	if ($6 == "1") tpa[$1] = now
 	next
 }
 op == "ports_show" {
 	if (!port_line_ok()) next
-	print $1, $2, $3, $4, $5, $6, game_ports(-1, substr($1, 5) + 0), port_total()
+	i = zone_ports("", substr($1, 1, 3), -1, substr($1, 5) + 0) || relay_port(substr($1, 1, 3), substr($1, 5) + 0)
+	print $1, $2, $3, $4, $5, $6, i, port_total() (!i && port_around() ? " " port_around() : "")
 	next
+}
+# Ports seen: each connection's packet count at the pass before, and until when
+# the router keeps the connection at least (-v ctlast)
+function ct_before(   l, a, n) {
+	if (ctlast == "" || cread) return
+	cread = 1
+	while ((getline l < ctlast) > 0) if ((n = split(l, a, " ")) == 2 || n == 3) { cprev[a[1]] = a[2] + 0; cend[a[1]] = a[3] + 0 }
+	close(ctlast)
 }
 (op == "ct_packets" || op == "ct_ports") && FNR == 1 && NR == 1 {
 	while ((getline l < devs) > 0) if (l != "") ctdev[(index(l, ":") ? v6_norm(l) : l)] = 1
@@ -1029,15 +1167,13 @@ op == "ports_show" {
 	}
 	ng = split(gports, gpl, ";")
 	for (i = 1; i <= ng; i++) if (split(gpl[i], gq, "|") == 4) { glp[gq[1]] = gq[2]; grp[gq[1]] = gq[3]; gpp[gq[1]] = gq[4]; ghas[gq[1]] = 1 }
-	# (Ports seen: each connection's packet count at the pass before - -v ctlast)
-	if (ctlast != "") {
-		while ((getline ctl < ctlast) > 0) if (split(ctl, ctla, " ") == 2) cprev[ctla[1]] = ctla[2] + 0
-		close(ctlast)
-	}
+	ct_before()
 }
 op == "ct_packets" || op == "ct_ports" {
-	if (proto != "" && proto != "both" && $3 != proto) next
-	if (proto == "both" && $3 != "udp" && $3 != "tcp") next
+	if (proto != "" && $3 != "udp" && $3 != "tcp") next
+	# (a zone for UDP: its TCP connections on the ports it filters there too; for the ports
+	# seen also others, see there)
+	if (proto != "" && proto != "both" && $3 != proto && !($3 == "udp" && relayport != "") && ($3 != "tcp" || (op == "ct_packets" && tcp == ""))) next
 	k = 0; split("", ctsrc); split("", ctdst); split("", ctpk); split("", ctsp); split("", ctdp)
 	for (i = 1; i <= NF; i++) {
 		if (substr($i, 1, 4) == "src=") { k++; ctsrc[k] = substr($i, 5); if (index(ctsrc[k], ":")) ctsrc[k] = v6_norm(ctsrc[k]) }
@@ -1058,21 +1194,35 @@ op == "ct_packets" || op == "ct_ports" {
 	if (op == "ct_ports") {
 		# every port the device talks to servers on - which of them the zone's ports
 		# (its type's own ones) cover
+		# - or, when it blocks relays, over TCP on a high port to a server it blocks
+		here = zone_ports(gt, $3, ctsp[d], ctdp[d]) || ($3 == "tcp" && relay_port($3, ctdp[d]) && (is_relay(sv) || zone_blocks(sv)))
+		# Over TCP a zone for UDP lists the ports of its own servers only: a game that is
+		# blocked over UDP can go on over TCP with the same server (Marvel Rivals does).
+		# Its login, lobby and chat are on other servers. (-v tcpall: all but the web's)
+		if (!here && proto == "udp" && $3 == "tcp" && (!port_ok(ctdp[d] + 0) || (!tcpall && zone_server(sv) == ""))) next
 		pk = (bygroup ? (gt == "" ? "-" : gt) " " : "") $3 "/" ctdp[d]
-		if (!(pk in cpn)) { pord[++npt] = pk; cpk[pk] = -1; cpin[pk] = dev_ports(gt, ctsp[d], ctdp[d]) }
-		if (!((pk, sv) in cpsv)) { cpsv[pk, sv] = 1; cpn[pk]++ }
+		if (!(pk in cpn)) { pord[++npt] = pk; cpk[pk] = -1; cpin[pk] = here }
+		if (!((pk, sv) in cpsv)) {
+			cpsv[pk, sv] = 1; cpn[pk]++
+			# a server the zone blocks, still reached on a port it doesn't filter
+			if (!here && port_ok(ctdp[d] + 0) && zone_blocks(sv)) cpb[pk, sv] = 1
+		}
 		if (d in ctpk) {
 			cpk[pk] = (cpk[pk] < 0 ? 0 : cpk[pk]) + ctpk[d]
 			# the packets sent since the pass before (-v ctnext: where this pass's counts go)
 			if (ctnext != "") {
 				ck = $3 "|" ctsrc[1] "|" ctsp[1] "|" ctdst[1] "|" ctdp[1]
-				cdel[pk] += (ck in cprev && ctpk[d] >= cprev[ck]) ? ctpk[d] - cprev[ck] : ctpk[d]
-				print ck, ctpk[d] > ctnext
+				i = (ck in cprev && ctpk[d] >= cprev[ck]) ? ctpk[d] - cprev[ck] : ctpk[d]
+				cdel[pk] += i
+				if ((pk, sv) in cpb) cbdel[pk] += i
+				# ($5: the seconds it lives on without another packet)
+				cnow[ck] = 1; left = ($5 ~ /^[0-9]+$/) ? $5 + 0 : 120
+				print ck, ctpk[d], now + (left < 300 ? left : 300) > ctnext
 			}
 		}
 		next
 	}
-	if (!dev_ports(gt, ctsp[d], ctdp[d])) next
+	if (!zone_ports(gt, $3, ctsp[d], ctdp[d])) next
 	if (!(sv in ctp)) { cord[++nct] = sv; ctp[sv] = -1 }
 	if (d in ctpk) ctp[sv] = (ctp[sv] < 0 ? 0 : ctp[sv]) + ctpk[d]
 	next
@@ -1104,17 +1254,26 @@ op == "ipt_counts" {
 # ("... own" for the ones this router found itself, kept after a zone changed game).
 function ex_add(g, line,   ip) {
 	ip = line; sub(/ .*/, "", ip)
-	if ((g SUBSEP ip) in exs) return
+	if (((g SUBSEP ip) in exs) || is_nowhere(ip) || (g == "marvelrivals" && is_relay(ip))) return
 	exs[g SUBSEP ip] = 1
 	if (!(g in exn)) { exo[++nexo] = g; exn[g] = 0 }
 	exl[g, ++exn[g]] = line
 }
-# a zone's server already known under some other game than g (and not under g itself)
+# a zone's server already known under some other game than g (and not under g itself - or
+# as one that wasn't confirmed as g's until now: "<g>_allports")
 function ex_elsewhere(g, line,   ip, k) {
 	ip = line; sub(/ .*/, "", ip)
 	k = ex_known[ip]
 	if (k == "" || index(k, " " g " ")) return 0
-	return 1
+	gsub(" " substr(g, 1, 20) "_allports ", "", k)
+	return k != ""
+}
+# "<game>_allports" -> the game's own list ("": it is one)
+function ex_game(g) { return (g ~ /_allports$/) ? substr(g, 1, length(g) - 9) : "" }
+# is this one, in such a list, in the game's own as well by now?
+function ex_confirmed(g, line,   ip) {
+	ip = line; sub(/ .*/, "", ip); g = ex_game(g)
+	return g != "" && (((g SUBSEP ip) in exs) || ((g SUBSEP ip) in ex_bi))
 }
 # a server of a game for the export, saying where it came from: a servers file imported
 # here ("imported" - also once the device has played on it, or when this router had found
@@ -1151,6 +1310,7 @@ op == "export" && FILENAME == ARGV[4] {
 	if (NF >= 6 && $6 ~ /^[a-z0-9_]+$/ && is_public_host($1) && is_num($2) && is_num($3)) {
 		ex_sg[++ex_sn] = $6; ex_sl[ex_sn] = $1 " " $2 " " $3 " " $4 " " $5
 		if ($7 != "own") ex_imp[$6 SUBSEP $1] = 1
+		else ex_own[ex_sn] = $1
 		ex_known[$1] = ex_known[$1] " " $6 " "
 	}
 	next
@@ -1158,7 +1318,11 @@ op == "export" && FILENAME == ARGV[4] {
 op == "export" {
 	sub(/\r$/, "")
 	if ($1 == "game") ex_bg = $2
-	else if (ex_bg != "" && $1 ~ /^[0-9]/) { ex_bi[ex_bg SUBSEP $1] = 1; ex_known[$1] = ex_known[$1] " " ex_bg " " }
+	else if (ex_bg != "" && $1 ~ /^[0-9]/) {
+		ex_bi[ex_bg SUBSEP $1] = 1
+		ex_known[$1] = ex_known[$1] " " ex_bg " "
+		ex_bk[$1] = ex_bk[$1] " " ex_bg " "
+	}
 	next
 }
 op == "shared_in" {
@@ -1269,6 +1433,20 @@ op == "share_enc" {
 
 END {
 	if (op == "addrs" && nft_family) nft_emit()
+	if (op == "addr_split") {
+		for (f = 4; f <= 6; f += 2)
+			if (as_n[f]) {
+				nft_family = f
+				split("", nft_entries); split("", nft_lengths)
+				for (i = 1; i <= as_n[f]; i++) nft_prefix(as_tok[f, i])
+				nft_emit()
+			}
+		if (vars) {
+			printf "G_DEV4='"; as_list(4)
+			printf "'\nG_DEV6='"; as_list(6)
+			printf "'\nG_MACS='"; as_list("mac"); print "'"
+		} else if (only == 4 || only == 6 || only == "mac") { if (as_list(only)) print "" }
+	}
 	if (op == "classify" && countf != "")
 		printf "%d %d %d %d %d\n", ccount["all"], ccount["in"], ccount["out"], ccount["pending"], ccount["unloc"] > countf
 	if (op == "merge") {
@@ -1302,7 +1480,7 @@ END {
 				if (ls[ip] == zcut - 1 && zfill > 0) zfill--
 				else continue
 			}
-			print ip, ls[ip]
+			print ip, ls[ip] ((ip in mg_any) ? " any" : "")
 		}
 		if (statf != "") print (added + 0), (touched + 0), (expired + 0), (dropped + 0) > statf
 	} else if (op == "geojson") {
@@ -1316,11 +1494,16 @@ END {
 	} else if (op == "prune") {
 		for (i = 1; i <= np; i++) print row[pord[i]]
 	} else if (op == "devices") {
+		# (the MACs that are no device on the LAN go with the first device: a page
+		# kept by the browser from an older version just doesn't look at them)
+		for (i = 1; i <= nnl; i++) if (!(nlord[i] in dseen)) nl = (nl == "" ? "" : nl ",") "\"" nlord[i] "\""
 		printf "["
 		for (i = 1; i <= nd; i++) {
 			m = dord[i]
 			if (d4[m] == "" && d6[m] == "" && !(m in dhost)) continue
-			printf "%s{\"mac\":\"%s\",\"name\":\"%s\",\"ipv4\":[%s],\"ipv6\":[%s]}", (nout++ ? "," : ""), m, dhost[m], d4[m], d6[m]
+			printf "%s{\"mac\":\"%s\",\"name\":\"%s\",\"ipv4\":[%s],\"ipv6\":[%s]%s}", (nout ? "," : ""), m, dhost[m], d4[m], d6[m], \
+				(nl == "" || nout ? "" : ",\"notlan\":[" nl "]")
+			nout++
 		}
 		print "]"
 	} else if (op == "expires" || op == "ipset_expires") {
@@ -1334,11 +1517,31 @@ END {
 		for (i = 1; i <= nct; i++) print cord[i], ctp[cord[i]]
 	} else if (op == "ports_merge") {
 		# forgotten after 30 days unused
-		for (i = 1; i <= tnpo; i++) if (now - tpl[tpo[i]] < 2592000) print tpo[i], tps[tpo[i]], tpk[tpo[i]], tpf[tpo[i]], tpl[tpo[i]], tpn[tpo[i]], tpt[tpo[i]]
+		for (i = 1; i <= tnpo; i++) if (now - tpl[tpo[i]] < 2592000) print tpo[i], tps[tpo[i]], tpk[tpo[i]], tpf[tpo[i]], tpl[tpo[i]], tpn[tpo[i]], tpt[tpo[i]] (tpa[tpo[i]] > 0 ? " " tpa[tpo[i]] : "")
 	} else if (op == "ct_ports") {
+		# Linux 4.9 to 6.17 leave a connection out of the list for every expired one
+		# they meet while it is read. One that is missing though its time isn't up is
+		# such a case: its count is kept, or the next pass would add all of it again.
+		if (ctnext != "") {
+			ct_before()
+			for (ck in cprev) if (!(ck in cnow) && cend[ck] > now + 0) print ck, cprev[ck], cend[ck] > ctnext
+		}
 		for (i = 1; i <= npt; i++)
-			if (ctnext != "") print pord[i], cpn[pord[i]], cpk[pord[i]], cpin[pord[i]], (cpk[pord[i]] < 0 ? -1 : cdel[pord[i]] + 0)
+			# (the last field, 1: real game traffic with a server the zone blocks went on
+			# there in this pass - 50 packets or more)
+			if (ctnext != "") print pord[i], cpn[pord[i]], cpk[pord[i]], cpin[pord[i]], (cpk[pord[i]] < 0 ? -1 : cdel[pord[i]] + 0) (cbdel[pord[i]] >= 50 ? " 1" : "")
 			else print pord[i], cpn[pord[i]], cpk[pord[i]], cpin[pord[i]]
+		# (those ports for the map page, busiest first, five at most)
+		s = ""
+		for (n = 0; aroundf != "" && n < 5; n++) {
+			k = ""
+			for (i = 1; i <= npt; i++) if (cbdel[pord[i]] >= 50 && (k == "" || cbdel[pord[i]] > cbdel[k])) k = pord[i]
+			if (k == "") break
+			cbdel[k] = 0
+			i = k; sub(/^[^ ]+ /, "", i)
+			if (!index(s " ", " " i " ")) s = s " " i
+		}
+		if (s != "") print now s > aroundf
 	} else if (op == "ipt_counts") {
 		for (i = 1; i <= nic; i++) print iord[i], icnt[iord[i]]
 	} else if (op == "clean_ips" || op == "clean_cache" || op == "clean_ports") {
@@ -1348,9 +1551,20 @@ END {
 		# ones no zone has now - each game and address once. A zone's server already
 		# filed under another game (kept, imported or in the list LobbyFence comes
 		# with) stays that game's: games can share ports, and a zone set to one
-		# game can pick up another game's servers while the device plays that.
-		for (i = 1; i <= ex_zn; i++) if (!ex_elsewhere(ex_zg[i], ex_zl[i])) ex_put(ex_zg[i], ex_zl[i])
-		for (i = 1; i <= ex_sn; i++) ex_put(ex_sg[i], ex_sl[i])
+		# game can pick up another game's servers while the device plays that. The same
+		# for one kept from such a zone: the list LobbyFence comes with knows better.
+		# (the games' own lists, then the ones not confirmed: a server is in one of the two)
+		for (n = 0; n <= 1; n++) {
+			for (i = 1; i <= ex_zn; i++) {
+				if ((ex_game(ex_zg[i]) != "") != n || (n && ex_confirmed(ex_zg[i], ex_zl[i]))) continue
+				if (!ex_elsewhere(ex_zg[i], ex_zl[i])) ex_put(ex_zg[i], ex_zl[i])
+			}
+			for (i = 1; i <= ex_sn; i++) {
+				if ((ex_game(ex_sg[i]) != "") != n || (n && ex_confirmed(ex_sg[i], ex_sl[i]))) continue
+				if ((i in ex_own) && (ex_own[i] in ex_bk) && !index(ex_bk[ex_own[i]], " " ex_sg[i] " ")) continue
+				ex_put(ex_sg[i], ex_sl[i])
+			}
+		}
 		print "# LobbyFence servers - each game's servers and where they are, so another"
 		print "# router can import them and skip looking them up (LobbyFence -> Servers file)."
 		if (when != "") print "# exported " when

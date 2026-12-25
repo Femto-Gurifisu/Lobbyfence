@@ -4,7 +4,8 @@
 # FreshTomato's web server runs this (as /ext/cgi-bin/lobbyfence.cgi) only for
 # logged-in users; on DD-WRT LobbyFence's own small web server runs it
 # (through cgi-bin/lobbyfence.cgi, which sets LF_TOKEN_FILE). The POST body
-# comes on stdin:
+# comes on stdin. (FreshTomato 2026.6 and newer want the page's token in the address
+# too, "?_http_id=...", before they run it at all.)
 #
 #   line 1   the page's token (FreshTomato: nvram http_id; DD-WRT: the token
 #            in LF_TOKEN_FILE) - stops other web sites and other people on
@@ -152,25 +153,41 @@ case "$cmd" in
 		if [ -f "$STAGED" ]; then f="$STAGED"; st=true; else f="$CONF"; st=false; fi
 		printf '{"staged":%s,"text":"' "$st"; [ -f "$f" ] && jstr < "$f"; printf '"}\n';;
 	stage)
-		# the rest of the body is the whole configuration: cleaned, then kept
-		# aside until "apply" (like LuCI's Save)
-		awk -v mode=normalize -f "$CONF_AWK" > "$STAGED.new" || fail "could not read the configuration"
-		[ -f "$CONF" ] && awk -v mode=normalize -f "$CONF_AWK" "$CONF" > "$LF_RUN/live.norm"
-		if [ -f "$LF_RUN/live.norm" ] && cmp -s "$STAGED.new" "$LF_RUN/live.norm"; then
-			rm -f "$STAGED.new" "$STAGED"
+		# the rest of the body is the whole configuration ("stage <its bytes>"):
+		# cleaned, then kept aside until "apply" (like LuCI's Save). By way of the
+		# shell's memory: with the RAM disk full, awk writes a part or nothing
+		# and still says that it worked
+		new="$(cat; echo "#lf-all")"; new="${new%"#lf-all"}"
+		case "$1" in
+			''|*[!0-9]*) ;;
+			*) [ "$(printf '%s' "$new" | wc -c)" -ge "$1" ] || fail "the changes did not arrive complete - try again";;
+		esac
+		new="$(printf '%s' "$new" | awk -v mode=normalize -f "$CONF_AWK" && echo "#lf-all")"
+		case "$new" in *"#lf-all") ;; *) fail "could not read the configuration";; esac
+		if [ -f "$CONF" ] && [ "$new" = "$(awk -v mode=normalize -f "$CONF_AWK" "$CONF" && echo "#lf-all")" ]; then
+			rm -f "$STAGED"
 			st=false
 		else
-			mv "$STAGED.new" "$STAGED"
+			new="${new%"#lf-all"}"
+			printf '%s' "$new" 2>/dev/null > "$STAGED.new" && printf '%s' "$new" | cmp -s - "$STAGED.new" && mv "$STAGED.new" "$STAGED" || {
+				rm -f "$STAGED.new"
+				fail "could not keep the changes - is the router's memory (/tmp) full?"
+			}
 			st=true
 		fi
-		rm -f "$LF_RUN/live.norm"
 		printf '{"ok":true,"staged":%s}\n' "$st";;
 	revert)
 		rm -f "$STAGED"
 		printf '{"ok":true}\n';;
 	apply)
 		if [ -f "$STAGED" ]; then
-			cp "$STAGED" "$CONF.new" && mv "$CONF.new" "$CONF" && rm -f "$STAGED" || fail "could not save the configuration"
+			# (onto the flash for good before it takes the old one's place: a power cut must not leave an empty file)
+			cp "$STAGED" "$CONF.new" 2>/dev/null && cmp -s "$STAGED" "$CONF.new" && \
+				{ if type fsync >/dev/null 2>&1; then fsync "$CONF.new"; elif sync --help 2>&1 | grep -q FILE; then sync "$CONF.new"; fi 2>/dev/null; true; } && \
+				mv "$CONF.new" "$CONF" && rm -f "$STAGED" || {
+				rm -f "$CONF.new"
+				fail "could not save the settings - is the router's flash full? Nothing was changed"
+			}
 		fi
 		run "$LF" reload;;
 	running)

@@ -234,7 +234,7 @@ def main():
         full_urls = []
         def nominatim_full(route):
             full_urls.append(route.request.url)
-            body = [{"lat": "42.4089", "lon": "-71.0035", "display_name": "252, Revere Beach Parkway, Revere, Massachusetts, 02151, United States"}]
+            body = [{"lat": "41.8789", "lon": "-87.6359", "display_name": "233, South Wacker Drive, Chicago, Illinois, 60606, United States"}]
             route.fulfill(content_type="application/json", body=json.dumps(body), headers={"Access-Control-Allow-Origin": "*"})
         page.route("https://nominatim.openstreetmap.org/search*", nominatim_full)
         page.route("https://tiles.openfreemap.org/styles/positron",
@@ -298,6 +298,46 @@ def main():
         check("explicit GitHub compromise warning and version, install disabled", go.is_disabled()
               and "1.1.0 Test 2 → 1.10.0" in page.locator("#modal").inner_text()
               and "Do not update if you suspect GitHub" in page.locator("#modal").inner_text())
+        # What's new: the releases after the installed one up to the offered one, as text
+        notes = {"list": [], "status": 200}
+
+        def releases(route):
+            route.fulfill(status=notes["status"], content_type="application/json", body=json.dumps(notes["list"]), headers={"Access-Control-Allow-Origin": "*"})
+        page.route("https://api.github.com/repos/*/*/releases?per_page=10", releases)
+
+        def rel(v, body, **more):
+            return dict({"tag_name": "v" + v, "draft": False, "prerelease": False, "body": body}, **more)
+        head = "What LobbyFence is.\\n\\n## Download\\n\\n| a | b |\\n|---|---|\\n\\n".replace("\\n", "\n")
+        notes["list"] = [
+            rel("1.11.0", "## What's new\n- not offered yet"), rel("1.9.0", head + "## What's new in 1.9.0\n\nOlder one."),
+            rel("1.10.0", head + "## What's new in 1.10.0\n\n### Map\n\n- **Bold** and `co<b>de` and *slanted* 2 * 3\n  goes on\n- [a link](https://example.org/x) [bad](javascript:alert(1))\n"
+                "\nA paragraph <img src=x onerror=window.__pwned=1> <script>window.__pwned=1</script>![pic](https://example.org/p.png)\n\n| t | u |\n\n```\n## not a heading\n```\n\n## Install\n\nssh line"),
+            rel("1.10.0-rc1", "## What's new\nrc"), rel("1.9.5", "## What's new\nbeta", prerelease=True), rel("1.1.0", "## What's new\ninstalled"), None, {"tag_name": 5}]
+        close.click()
+        ask.click()
+        nt = page.locator("#modal .lf-notes-text")
+        page.wait_for_selector(".lf-notes-text h4")
+        check("What's new: every release from the installed to the offered one, the newest first, nothing else",
+              nt.locator("h4").all_inner_texts() == ["LobbyFence 1.10.0", "LobbyFence 1.9.0"], nt.inner_text())
+        check("...only their What's new part", "Older one." in nt.inner_text() and not any(x in nt.inner_text() for x in ("Download", "ssh line", "What LobbyFence is", "installed", "beta")), nt.inner_text())
+        check("...headings, lists, bold, code and links shown as such", page.evaluate("""(() => { const q = s => [...document.querySelectorAll('.lf-notes-text ' + s)].map(e => e.textContent);
+            return [q('h5'), q('li').length, q('strong'), q('code'), q('em'), q('pre')]; })()""") == [["Map"], 2, ["Bold"], ["co<b>de"], ["slanted"], ["## not a heading\n"]], nt.inner_html())
+        check("...a list item's next line belongs to it", "2 * 3 goes on" in nt.locator("li").first.inner_text())
+        check("...no HTML, pictures or scripts from them, links only to https", page.evaluate("""(() => { const d = document.querySelector('.lf-notes-text');
+            return [!window.__pwned, d.querySelectorAll('img,script,b,table').length, [...d.querySelectorAll('a')].map(a => a.href + a.rel)]; })()""")
+              == [True, 0, ["https://example.org/xnoopener noreferrer"]], nt.inner_html())
+        check("...the install button waits for the tick as before", go.is_disabled())
+        for bad in ("status", "list", "body"):
+            close.click()
+            keep = notes["list"]
+            notes.update({"status": {"status": 403}, "list": {"list": {"message": "rate limit"}}, "body": {"list": [rel("1.10.0", None)]}}[bad])
+            ask.click()
+            page.wait_for_function("document.querySelector('.lf-notes-text') && document.querySelector('.lf-notes-text').style.display === 'none'")
+            page.locator(".lf-update-ack").check()
+            check("no notes (%s): the link to the release page instead, updating works all the same" % bad,
+                  page.locator("#modal .lf-notes a").get_attribute("href") == "https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest" and go.is_enabled())
+            notes.update({"status": 200, "list": keep})
+        errors[:] = [e for e in errors if "status of 403" not in e]      # (GitHub's refusal above is the test's own)
         close.click()
         check("cancel without installation", page.evaluate("window.__updates.every(s => s === 'update check')"))
         ask.click()
@@ -328,6 +368,7 @@ def main():
         check("starts fitted to the whole world", calls(page, "fitBounds") == [world])
         check("Fit button shows it is active", "lf-on" in page.locator("button", has_text="Fit").get_attribute("class"))
         check("welcome card shown", page.get_by_text("Welcome to LobbyFence").is_visible())
+        check("no zone yet: no ports to share either", page.locator(".lf-serversbtn").count() == 1 and page.locator(".lf-shareportsbtn").count() == 0)
         check("welcome: what it can and can't do", page.get_by_text("What it can do").is_visible() and page.get_by_text("What it can't do").is_visible()
               and page.locator(".lf-wyes li").count() >= 4 and page.locator(".lf-wno li").count() >= 4)
         check("welcome: created by Darkness", page.get_by_text("Created by Darkness").is_visible())
@@ -420,9 +461,17 @@ def main():
         game.select_option("minecraft")
         check("Minecraft: Java (TCP 25565) and Bedrock (UDP 19132-19133), both protocols",
               ports.input_value() == "19132-19133 25565" and proto.input_value() == "both", ports.input_value())
-        game.select_option("marvelrivals")
-        check("Marvel Rivals: every UDP port until its ports are known - and says so",
+        game.select_option("arcraiders")
+        check("ARC Raiders: every UDP port until its ports are known - and says so",
               ports.input_value() == "1024-65535" and modal.get_by_text("match ports not known yet", exact=False).is_visible())
+        game.select_option("marvelrivals")
+        check("Marvel Rivals on a device nobody has measured yet: every UDP port, over TCP its own - and says so",
+              ports.input_value() == "1024-65535" and modal.get_by_text("over TCP too: 7700-7799, 8800-8899", exact=False).is_visible()
+              and modal.get_by_text("not measured yet", exact=False).is_visible(), modal.inner_text()[:700])
+        platform.select_option("ps")
+        check("...on a PlayStation the ports seen in matches", ports.input_value() == "7700-7799 9900-9999"
+              and modal.get_by_text("and relays are blocked", exact=False).is_visible(), ports.input_value())
+        platform.select_option("switch")
         game.select_option("sf6")
         check("Street Fighter 6: Capcom's match ports on either side, open for server tests off",
               ports.input_value() == "30840-30859 30870-30879" and modal.get_by_text("Game ports (either side)").is_visible()
@@ -885,6 +934,12 @@ def main():
               panel.get_by_text("Asking the router…").count() == 1 and panel.get_by_text("Not running").count() == 0
               and panel.get_by_role("button", name="Start LobbyFence").count() == 0 and panel.get_by_text("API not used yet").count() == 0)
         page.evaluate("window.view.statusKnown = true; window.view.renderStatus()")
+        page.evaluate("window.__sv = window.view.servers; window.view.servers = []; window.view.serversOf = null; window.view.renderServers()")
+        check("...and its server list: not \"No allowed servers learned yet\" while it is still being read",
+              page.locator(".lf-empty").all_inner_texts() == ["Asking the router…"], page.locator(".lf-empty").all_inner_texts())
+        page.evaluate("window.view.serversOf = window.view.zone; window.view.renderServers()")
+        check("...once it is there and empty, that", "No allowed servers learned yet" in page.locator(".lf-empty").inner_text(), page.locator(".lf-empty").all_inner_texts())
+        page.evaluate("window.view.servers = window.__sv; window.view.renderServers()")
         tabs = page.locator(".lf-tab").all_inner_texts()
         check("tabs count allowed / blocked / unknown", [t.split()[-1] for t in tabs] == ["1", "2", "1"], tabs)
         check("allowed list shows the inside server", page.locator(".lf-row .lf-ip").all_inner_texts() == ["45.10.0.1"])
@@ -1016,9 +1071,14 @@ def main():
         page.locator(".lf-search select").first.select_option("")
         check("all countries again", page.evaluate("window.__map.getSource('lf-servers').data.features.length") == 3)
 
-        # ---- 5a++++. home by ZIP code or place name
-        page.get_by_role("button", name="Home").click()
+        # ---- 5a++++. home by ZIP code or place name (View > Home location)
         hm = page.locator("#modal")
+
+        def home_window():
+            page.evaluate("view.toggleViewMenu(true)")
+            page.locator(".lf-menu .lf-mbtn").click()
+        check("no Home button in the toolbar any more: it is in View", page.locator(".lf-bar > button", has_text="Home").count() == 0)
+        home_window()
         hm.locator("input.cbi-input-text").press_sequentially("10", delay=30)
         page.wait_for_timeout(500)
         check("needs 3 characters before suggesting", hm.get_by_text("Keep typing").is_visible() and not geo_urls)
@@ -1037,28 +1097,28 @@ def main():
         check("map flies home", page.evaluate("window.__map.calls.slice(-1)[0][0]") == "flyTo")
         page.locator(".lf-tab", has_text="Blocked").click()
         check("servers show their distance from home", panel.get_by_text("km from home", exact=False).count() >= 1)
-        page.get_by_role("button", name="Home").click()
+        home_window()
         hm.locator("input.cbi-input-text").fill("Madrid")
         page.wait_for_function("document.querySelector('#modal').innerText.includes('Pick your location')")
         check("place names are suggested too", "q=Madrid" in geo_urls[-1], geo_urls[-1])
         check("typing never uses the full address service", not full_urls, full_urls)
-        hm.locator("input.cbi-input-text").fill("252 Revere Beach Parkway")
+        hm.locator("input.cbi-input-text").fill("233 South Wacker Drive")
         hm.locator("input.cbi-input-text").press("Enter")
-        page.wait_for_function("document.querySelector('#modal').innerText.includes('Revere Beach Parkway, Revere')")
-        check("Enter looks up the exact street address", len(full_urls) == 1 and "q=252%20Revere%20Beach%20Parkway" in full_urls[-1], full_urls)
+        page.wait_for_function("document.querySelector('#modal').innerText.includes('South Wacker Drive, Chicago')")
+        check("Enter looks up the exact street address", len(full_urls) == 1 and "q=233%20South%20Wacker%20Drive" in full_urls[-1], full_urls)
         first = hm.locator(".lf-suggest").first.inner_text()
-        check("the exact address is listed first", first.startswith("252, Revere Beach Parkway"), first)
+        check("the exact address is listed first", first.startswith("233, South Wacker Drive"), first)
         hm.locator(".lf-suggest").first.click()
         page.wait_for_timeout(600)
-        check("street address saved as home", page.evaluate("window.__saved.globals.home") == "42.40890,-71.00350")
-        page.get_by_role("button", name="Home").click()
+        check("street address saved as home", page.evaluate("window.__saved.globals.home") == "41.87890,-87.63590")
+        home_window()
         hm.get_by_role("button", name="Remove home").click()
         page.wait_for_timeout(600)
         check("home can be removed", page.evaluate("window.__saved.globals.home") is None
               and page.evaluate("window.__map.getSource('lf-home').data.features.length") == 0)
         # the home pin clicked: Delete removes it (Escape only closes its popup; typing never removes it)
         def pin_popup():
-            page.evaluate("window.view.setHome(42.4089, -71.0035, 'Revere')")
+            page.evaluate("window.view.setHome(41.8789, -87.6359, 'Chicago')")
             page.wait_for_timeout(300)
             page.evaluate("window.__map.fire('click', { originalEvent: {} }, 'lf-home')")
             page.wait_for_timeout(200)
@@ -1078,6 +1138,24 @@ def main():
         page.keyboard.press("Backspace")
         page.wait_for_timeout(600)
         check("...Backspace too (Mac keyboards)", page.evaluate("window.__map.getSource('lf-home').data.features.length") == 0)
+        # the pin hidden: the distances stay; View shows it again
+        page.evaluate("window.view.setHome(41.8789, -87.6359, 'Chicago')")
+        page.evaluate("window.__map.fire('click', { originalEvent: {} }, 'lf-home')")
+        page.locator("#fake-popup").get_by_role("button", name="Hide pin").click()
+        page.wait_for_timeout(600)
+        check("Hide pin: no pin on the map, home and the distances stay",
+              page.evaluate("[window.__map.getSource('lf-home').data.features.length, __saved.globals.home, __saved.globals.home_pin]") == [0, "41.87890,-87.63590", "0"]
+              and panel.get_by_text("km from home", exact=False).count() >= 1 and page.locator("#fake-popup").count() == 0)
+        page.evaluate("view.toggleViewMenu(true)")
+        hp = page.locator(".lf-menu label", has_text="Home pin").locator("input")
+        check("View > Home pin follows it", not hp.is_checked())
+        hp.check()
+        page.wait_for_timeout(600)
+        check("...and shows the pin again", page.evaluate("window.__map.getSource('lf-home').data.features.length") == 1 and page.evaluate("__saved.globals.home_pin") is None)
+        page.evaluate("view.toggleViewMenu(false); view.setHome(null)")
+        page.wait_for_timeout(600)
+        check("no home: no Home pin in View", page.evaluate("(view.toggleViewMenu(true), document.querySelector('.lf-menu').innerText.includes('Home pin'))") is False)
+        page.evaluate("view.toggleViewMenu(false)")
         page.locator(".lf-search select").last.select_option("active")
 
         # ---- 5a++. whitelist / blacklist manager
@@ -1124,65 +1202,113 @@ def main():
         check("blacklist tab", lm.get_by_text("Always blocked, even inside your region.").is_visible())
         lm.get_by_role("button", name="Close").click()
         check("panel summary updated", panel.get_by_text("Whitelist: 2 · Blacklist: 0").is_visible())
-        # A home search optionally adds a circle only in the active zone.
+        # Add circle: a spot on the map as always, or around a place found by name - only in the active zone.
         original = "50.1109,8.6821,800"
         centered = "40.7506,-73.9971,500"
-        def pick_zip():
-            hm.locator("input.cbi-input-text").fill("10001")
+        bar = page.locator(".lf-prompt")
+        add = page.locator(".lf-b-draw").first
+
+        def around():
+            add.click()
+            bar.get_by_role("button", name="Around a location…").click()
+
+        def pick(q="10001"):
+            hm.locator(".lf-place").fill(q)
             hm.locator(".lf-suggest").first.click()
-            page.wait_for_function("window.__saved && window.__saved.globals.home === '40.75060,-73.99710' && !window.view.saving")
-        def open_home():
-            page.locator(".lf-bar").get_by_role("button", name="Home", exact=True).click()
-        include = hm.locator(".lf-home-circle")
+
+        def put():
+            hm.locator(".lf-loc-add").click()
+            page.wait_for_function("!document.getElementById('modal') && !view.saving")
         second = {".name": "other", ".type": "zone", "label": "Other", "circle": ["10,20,123"]}
         boot(page, dict(cfg, other=second), files, services)
-        open_home()
-        check("add a circle defaults off and shows the active zone", not include.is_checked()
-              and "Game" in include.locator("..").inner_text() and "500 km" in include.locator("..").inner_text())
-        include.check()
-        check("checking a preference does not edit a region", page.evaluate("view.circles.game.length === 1 && !view.saving"))
-        pick_zip()
-        check("ZIP result selects a 500 km circle and keeps both existing zones intact",
-              page.evaluate("[__saved.game.circle, __saved.other.circle, view.selected, view.drawMode]") ==
-              [[original, centered], ["10,20,123"], {"kind": "circle", "idx": 1}, None])
+        add.click()
+        check("Add circle: the map waits for a tap, a bar offers a location; no home, no Around home",
+              page.evaluate("view.drawMode") == "circle" and bar.is_visible() and bar.get_by_role("button", name="Around home").count() == 0)
+        page.evaluate("window.__map.userClick(5, 45)")
+        check("a tap on the map still places the circle, the bar goes", page.evaluate("[view.circles.game.length, view.drawMode]") == [2, None] and bar.count() == 0)
+        boot(page, dict(cfg, other=second), files, services)
+        add.click()
+        page.keyboard.press("Escape")
+        check("Escape: placing stops and the bar goes", bar.count() == 0 and page.evaluate("view.drawMode") is None)
+        add.click()
+        page.locator(".lf-b-draw").last.click()
+        check("Draw polygon instead: the bar goes", bar.count() == 0 and page.evaluate("view.drawMode") == "polygon")
+        page.keyboard.press("Escape")
+        around()
+        check("Around a location: a window, the map no longer waits", hm.locator(".lf-place").is_visible() and page.evaluate("view.drawMode") is None and bar.count() == 0)
+        hm.locator(".lf-loc-add").click()
+        check("no place chosen: says so, adds nothing", "Pick a location first" in hm.inner_text() and page.evaluate("view.circles.game.length") == 1)
+        pick()
+        check("a place chosen: its name, 500 km, nothing saved as home unless ticked",
+              "10001, Manhattan" in hm.locator(".lf-loc-place").inner_text() and hm.locator(".lf-loc-size").input_value() == "500"
+              and not hm.locator(".lf-loc-save").is_checked() and not hm.locator(".lf-loc-pin").is_checked())
+        hm.locator(".lf-loc-size").fill("0")
+        hm.locator(".lf-loc-add").click()
+        check("a circle needs a size", "Enter the size" in hm.inner_text())
+        hm.locator(".lf-loc-size").fill("500")
+        put()
+        check("the circle around the place: selected, both existing zones intact, no home saved",
+              page.evaluate("[__saved.game.circle, __saved.other.circle, view.selected, view.drawMode, __saved.globals.home || null]") ==
+              [[original, centered], ["10,20,123"], {"kind": "circle", "idx": 1}, None, None])
         check("the map fits the circle and the change is staged", page.evaluate("view.pendingApply && __map.calls.slice(-1)[0][0] === 'fitBounds'"))
-        saved_home = page.evaluate("window.__saved")
-        saved_home["game"]["circle"][1] = "40.7506,-73.9971,240"
-        boot(page, saved_home, files, services, clear_storage=False)
-        open_home()
-        check("home circle preference remembered after reload", include.is_checked())
-        pick_zip()
-        check("repeating a ZIP keeps a resized circle without duplication",
-              page.evaluate("view.circles.game.length === 2 && view.circles.game[1].r === 240 && view.selected.idx === 1"))
-        open_home()
-        include.uncheck()
-        hm.locator("input.cbi-input-text").fill("Revere")
-        hm.locator("input.cbi-input-text").press("Enter")
-        hm.get_by_role("button", name="252, Revere Beach Parkway", exact=False).click()
-        page.wait_for_function("window.__saved.globals.home === '42.40890,-71.00350'")
-        check("turning it off keeps address lookup pin-only", page.evaluate("view.circles.game.length === 2"))
-        open_home()
-        check("off is remembered too", not include.is_checked())
-        hm.locator(".lf-home-add").click()
-        page.wait_for_function("window.__saved.game.circle.length === 3")
-        check("one-off add uses the saved pin without another search",
-              page.evaluate("__saved.game.circle[2]") == "42.4089,-71.0035,500")
-        open_home()
-        hm.get_by_role("button", name="Remove home").click()
-        page.wait_for_function("!window.__saved.globals.home")
-        check("removing a home pin leaves the zone circles alone", page.evaluate("__saved.game.circle.length") == 3)
+        around()
+        pick()
+        hm.locator(".lf-loc-pin").check()
+        check("a pin needs the place saved: ticked along", hm.locator(".lf-loc-save").is_checked())
+        hm.locator(".lf-loc-save").uncheck()
+        check("...and not saved: no pin", not hm.locator(".lf-loc-pin").is_checked())
+        hm.locator(".lf-loc-save").check()
+        hm.locator(".lf-loc-size").fill("240")
+        put()
+        check("the same place again: its circle gets the new size, no second one; home saved, without a pin",
+              page.evaluate("[__saved.game.circle, __saved.globals.home, __saved.globals.home_pin, __map.getSource('lf-home').data.features.length]")
+              == [[original, "40.7506,-73.9971,240"], "40.75060,-73.99710", "0", 0])
+        around()
+        check("home known: offered as the place, no question about saving it", hm.locator(".lf-loc-place").inner_text().startswith("Home · 10001")
+              and not hm.locator(".lf-loc-save").is_visible() and not hm.locator(".lf-loc-pin").is_checked())
+        hm.locator(".lf-loc-change").click()
+        hm.locator(".lf-place").fill("Chicago")
+        hm.locator(".lf-place").press("Enter")
+        hm.get_by_role("button", name="233, South Wacker Drive", exact=False).click()
+        hm.locator(".lf-loc-size").fill("100")
+        put()
+        check("another place: its circle, home stays where it was", page.evaluate("[__saved.game.circle.length, __saved.globals.home]") == [3, "40.75060,-73.99710"])
+        page.evaluate("view.circles.game = view.circles.game.slice(0, 1); view.select(null); view.regionsChanged()")
+        add.click()
+        bar.get_by_role("button", name="Around home").click()
+        page.wait_for_function("!view.saving")
+        check("Around home: a 500 km circle there in one click", page.evaluate("__saved.game.circle") == [original, centered] and bar.count() == 0)
+        page.evaluate("view.circles.game[1].r = 240; view.regionsChanged()")
+        add.click()
+        bar.get_by_role("button", name="Around home").click()
+        page.wait_for_function("!view.saving")
+        check("...again: selects it and keeps its size", page.evaluate("[__saved.game.circle, view.selected]") == [[original, "40.7506,-73.9971,240"], {"kind": "circle", "idx": 1}])
+        page.evaluate("view.setHome(null)")
+        page.wait_for_function("!window.__saved.globals.home && !view.saving")
+        check("removing home leaves the zone circles alone", page.evaluate("__saved.game.circle.length") == 2)
+        # New zone: the region right there, or drawn afterwards
         boot(page, fresh)
-        open_home()
-        include.check()
-        pick_zip()
-        check("before the first zone, the ZIP only saves a pin", page.evaluate("!view.zone && Object.keys(__saved).length === 1"))
         page.get_by_role("button", name="Create your first zone").click()
-        check("first zone shows the saved circle choice", include.is_checked())
+        check("first zone, no home: drawing it is preset", hm.locator(".lf-nz-draw").is_checked() and not hm.locator(".lf-loc").is_visible())
         hm.locator("input").first.fill("192.168.1.50")
+        hm.locator(".lf-nz-place").check()
         hm.get_by_role("button", name="Create zone").click()
-        page.wait_for_function("view.zone && window.__saved[view.zone]", timeout=5000)
-        check("first zone starts at the saved pin with no second placement needed",
-              page.evaluate("[__saved[view.zone].circle, view.drawMode]") == [[centered], None])
+        check("a circle around a location, none chosen: says so, no zone yet", "Pick a location first" in hm.inner_text() and page.evaluate("!view.zone"))
+        pick()
+        hm.locator(".lf-loc-pin").check()
+        hm.get_by_role("button", name="Create zone").click()
+        page.wait_for_function("view.zone && window.__saved && window.__saved[view.zone]", timeout=5000)
+        check("the zone starts with its circle, home and pin saved, nothing left to place",
+              page.evaluate("[__saved[view.zone].circle, view.drawMode, __saved.globals.home, __saved.globals.home_pin || null]") == [[centered], None, "40.75060,-73.99710", None])
+        page.get_by_role("button", name="New zone…").click()
+        check("the next zone: around home preset", hm.locator(".lf-nz-place").is_checked() and hm.locator(".lf-loc-place").inner_text().startswith("Home · 10001"))
+        hm.locator(".lf-nz-draw").check()
+        hm.locator("input").first.fill("192.168.1.51")
+        n_zones = page.evaluate("Object.keys(uciState).length")
+        hm.get_by_role("button", name="Create zone").click()
+        page.wait_for_timeout(300)
+        check("drawing it instead: the map waits for the circle", page.evaluate("[Object.keys(uciState).length, view.drawMode, view.circles[view.zone].length]") == [n_zones + 1, "circle", 0])
+        page.keyboard.press("Escape")
 
         # Display preferences never rewrite a radius. Number boxes edit the
         # existing shape in place while the field is still focused.
@@ -1207,9 +1333,12 @@ def main():
         mi.click()
         check("unit changes preserve the exact region without staging anything",
               page.evaluate("view.circles.game[0].r === 800 && !window.__saves && !view.saving"))
-        open_home()
-        check("Home radius follows preference", "311 mi" in include.locator("..").inner_text())
-        hm.get_by_role("button", name="Close", exact=True).click()
+        around()
+        check("the radius offered follows the preference", hm.locator(".lf-loc-size").input_value() == "311" and "mi" in hm.locator(".lf-loc").inner_text())
+        n0 = page.evaluate("view.circles.game.length")
+        put()
+        check("miles typed, kilometres stored", page.evaluate("[view.circles.game.length, Math.round(view.circles.game.slice(-1)[0].r)]") == [n0 + 1, 501])
+        page.evaluate("view.circles.game.pop(); view.select(null)")
         boot(page, dist_cfg, files, services, clear_storage=False)
         check("miles remembered after reload", mi.get_attribute("aria-pressed") == "true" and rad.input_value() == "497")
         page.locator(".lf-crow .lf-num").click()
@@ -1278,6 +1407,9 @@ def main():
         check("blocking an inside server moves it to Blocked", [t.split()[-1] for t in tabs] == ["0", "3", "1"], tabs)
         page.evaluate("window.__map.fire('click', {features:[{properties:{state:'out',cc:'US',ips:'80.20.0.1 80.20.0.2',manual:''},geometry:{coordinates:[-74,40.71]}}]}, 'lf-servers')")
         check("a dot with several servers offers allow-all", page.locator("#fake-popup").get_by_role("button", name="Allow all 2").is_visible())
+        page.keyboard.press("Escape")
+        check("Escape closes a server's card", page.locator("#fake-popup").count() == 0 and page.evaluate("window.view.popup") is None)
+        page.evaluate("window.__map.fire('click', {features:[{properties:{state:'out',cc:'US',ips:'80.20.0.1 80.20.0.2',manual:''},geometry:{coordinates:[-74,40.71]}}]}, 'lf-servers')")
         if SHOTS:
             page.evaluate("Object.assign(document.getElementById('fake-popup').style, {position:'absolute', left:'260px', top:'220px', zIndex: 4})")
             page.locator("#fake-popup").evaluate("n => n.parentNode.classList.add('maplibregl-popup-content')")
@@ -1428,8 +1560,8 @@ def main():
               ticked == {"10200": True, "10600": True, "27019": True, "27054": True, "30500": False}, ticked)
         check("...the window says what the ticks mean", "inside the zone's server ports now" in pm.locator(".lf-ports-help").inner_text(),
               pm.locator(".lf-ports-help").inner_text())
-        check("...and using them as they are keeps the zone's ports", "become: 10200-10299, 10600-10699, 27000-27099" in pm.locator(".lf-ports-preview").inner_text(),
-              pm.locator(".lf-ports-preview").inner_text())
+        check("...and with nothing changed there is nothing to use: the zone's ports stay", pm.locator(".lf-ports-preview").inner_text() == "The zone's server ports stay as they are."
+              and pm.locator(".lf-ports-use").is_disabled() and not pm.locator(".lf-ports-keep").is_visible(), pm.locator(".lf-ports-preview").inner_text())
         # "All": every port at once - or none
         allb = pm.locator(".lf-ports-all")
         check("the All box shows a part-ticked list as part-ticked", allb.evaluate("c => c.indeterminate") and not allb.is_checked())
@@ -1444,6 +1576,149 @@ def main():
         page.locator(".lf-ports-pick[value='10200']").check()
         check("...one ticked by hand: the All box is part-ticked again", allb.evaluate("c => c.indeterminate"))
         page.locator("#modal").get_by_role("button", name="Cancel").click()
+
+        # the zone's ports that were not seen yet stay, unless they are unticked: after one match only one
+        # of a game's port ranges has been seen, and with that one alone the next match was not filtered
+        page.evaluate("z => { window.__zone0 = JSON.stringify(uciState[z]); }", zid)
+        def seen_with(zone, out):
+            page.evaluate("""([z, s, t]) => { Object.keys(uciState[z]).forEach(k => { if (/port|^game$|^platform$|^device_type$/.test(k)) delete uciState[z][k]; });
+                Object.assign(uciState[z], s); window.__execResult = { code: 0, stdout: t }; window.view.renderStatus(); }""", [zid, zone, out])
+            page.locator(".lf-portsseen").click()
+            page.wait_for_function("document.querySelector('.lf-ports-pick, .lf-ports-empty')")
+        prev, use, keep, intro = (pm.locator(".lf-ports-" + x) for x in ("preview", "use", "keep", "intro"))
+        seen_with({"remote_port": ["10200-10299", "10600-10699", "27000-27099"]}, "udp/10200 1 900 100 200 5 1 900\nudp/30500 1 900 100 200 3 1 900\n")
+        check("a zone's ports not seen yet: kept, and named", keep.is_checked() and "not seen so far: 10600-10699, 27000-27099" in pm.locator(".lf-ports-keeprow").inner_text()
+              and "stay as they are" in prev.inner_text() and use.is_disabled(), [pm.locator(".lf-ports-keeprow").inner_text(), prev.inner_text()])
+        page.locator(".lf-ports-pick[value='30500']").check()
+        check("...a port ticked is added to them", prev.inner_text().endswith("become: 10200-10299, 10600-10699, 27000-27099, 30500-30599") and use.is_enabled(), prev.inner_text())
+        page.locator(".lf-ports-pick[value='10200']").uncheck()
+        check("...one unticked is left out", prev.inner_text().endswith("become: 10600-10699, 27000-27099, 30500-30599"), prev.inner_text())
+        keep.uncheck()
+        check("...not kept: only the ticked ones", prev.inner_text().endswith("become: 30500-30599"), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+
+        FN_PC = ["9000-9199", "10500-10599", "15000-15199", "22200-22299", "30300-30399", "32900-32999", "35000-35099", "36800-36899", "39200-39299", "45100-45199"]
+        one_match = "udp/9048 1 7000 100 200 28 1 16280\nudp/15048 1 3000 100 200 28 1 7837\nudp/22222 89 60 100 200 31 1 337\nudp/42811 1 300 100 200 24 1 535\n"
+        seen_with({"game": "fortnite", "platform": "pc", "remote_port": FN_PC}, one_match)
+        check("a game preset after one match: nothing to set, it has the game's ports already", "nothing you need to set here" in intro.inner_text() and "all known ports of Fortnite" in intro.inner_text()
+              and "stay as they are" in prev.inner_text() and use.is_disabled(), [intro.inner_text(), prev.inner_text()])
+        page.locator(".lf-ports-pick[value='42811']").check()
+        use.click()
+        rp = page.evaluate("z => uciState[z].remote_port", zid)
+        check("...a missing one ticked: added to all of them", rp == FN_PC[:9] + ["42800-42899", "45100-45199"], rp)
+        seen_with({"game": "fortnite", "platform": "pc", "remote_port": rp}, one_match)
+        check("...and next time they are still all there", "all known ports of Fortnite" in intro.inner_text() and use.is_disabled(), intro.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with({"game": "valorant", "platform": "pc", "remote_port": ["7000-8000", "8180-8181"]}, "udp/7123 1 900 100 200 5 1 900\nudp/8181 1 900 100 200 5 1 900\n")
+        check("...blocks of 100 don't widen what the zone has", "stay as they are" in prev.inner_text() and use.is_disabled(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with({"game": "valorant", "platform": "pc", "remote_port": ["7000-8000", "8180-8181"]}, "udp/7123 1 900 100 200 5 1 900\nudp/8183 1 900 100 200 5 1 900\n")
+        check("...and another port next to the zone's, not ticked, takes none away", "stay as they are" in prev.inner_text() and use.is_disabled(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+
+        seen_with({"game": "cod", "platform": "ps", "port": ["3074-3079"]}, "udp/44998 4 900 100 200 16 1 12751\nudp/3074 2 60 100 200 21 1 113\n")
+        check("Call of Duty goes by the port on the device: said so, nothing ticked, nothing to use", "goes by the game's port on your device (3074-3079)" in intro.inner_text()
+              and page.locator(".lf-ports-pick:checked").count() == 0 and use.is_disabled() and prev.inner_text() == "" and not keep.is_visible(), [intro.inner_text(), prev.inner_text()])
+        page.evaluate("window.ui.hideModal()")
+        lacks = pm.locator(".lf-ports-lacks")
+        def known(zone):      # -> is it offered, and what the zone has after a press
+            seen_with(zone, one_match)
+            said = lacks.inner_text() if lacks.is_visible() else ""
+            if said:
+                pm.locator(".lf-ports-known").click()
+            page.evaluate("window.ui.hideModal()")
+            return said, page.evaluate("z => [uciState[z].port || null, uciState[z].remote_port || null]", zid)
+        got = known({"game": "fortnite", "platform": "pc", "remote_port": ["9000-9099", "15000-15099", "22200-22299"]})
+        check("Fortnite with the ports of one match only: said, and one press brings the known ones back",
+              "leaves out some of the known ports of Fortnite" in got[0] and "Server ports: 9000-9199, 10500-10599" in got[0] and got[1] == [None, FN_PC], got)
+        got = known({"game": "fortnite", "platform": "pc", "remote_port": ["9000-9099", "42800-42899"]})
+        check("...a port added by hand stays", got[1] == [None, FN_PC[:9] + ["42800-42899", "45100-45199"]], got)
+        got = known({"game": "cod", "platform": "ps", "remote_port": ["44900-44999"]})
+        check("...Call of Duty on server ports goes back to the port on the device", "Ports (either side): 3074-3079" in got[0] and got[1] == [["3074-3079"], None], got)
+        offered = [known(z)[0] for z in ({"game": "fortnite", "platform": "pc", "remote_port": FN_PC}, {"game": "cod", "platform": "ps", "port": ["3074-3079"]},
+                                         {"game": "overwatch", "platform": "xbox", "remote_port": ["26500-26599"]}, {"remote_port": ["7777"]})]
+        check("...not offered where nothing is missing, where the game's own range is a wide one, or for a zone's own ports", offered == ["", "", "", ""], offered)
+
+        # a game that goes on over TCP with a server that is blocked over UDP (Marvel Rivals): the table says so
+        around = pm.locator(".lf-ports-around")
+        MR = {"game": "marvelrivals", "platform": "ps", "proto": "udp", "remote_port": ["7700-7799", "9900-9999"], "block_relays": "1"}
+        MRROWS = "udp/7788 1 31612 100 200 20 1 31612\nudp/9991 7 35 100 200 7 1 45\ntcp/7791 1 61352 100 200 9 0 61352 190\n"
+        setting = lambda: page.evaluate("z => [uciState[z].port || null, uciState[z].remote_port || null, uciState[z].tcp_port || null]", zid)
+        seen_with({"game": "", "platform": "ps", "proto": "udp", "remote_port": ["7700-7799", "9900-9999"]}, MRROWS)
+        check("a server the zone blocks is still reached over TCP: said, with the port", around.is_visible() and "doesn't filter: TCP 7791." in around.inner_text()
+              and "Use these ports, then Save & Apply" in around.inner_text(), around.inner_text() if around.is_visible() else "not shown")
+        check("...its row says it too, and starts ticked", page.locator(".lf-ports-gets").count() == 1 and page.locator(".lf-ports-pick[value='7791']").is_checked()
+              and "gets around the zone" in page.locator(".lf-ports-list tr", has_text="tcp/7791").inner_text(), page.locator(".lf-ports-list").inner_text())
+        check("...the zone's own ports stay, only TCP is added", prev.inner_text() == "The zone's server ports stay as they are. Over TCP it also filters: 7700-7799" and use.is_enabled(), prev.inner_text())
+        page.locator(".lf-ports-pick[value='7791']").uncheck()
+        check("...unticked: nothing to use", prev.inner_text() == "The zone's server ports stay as they are." and use.is_disabled(), prev.inner_text())
+        page.locator(".lf-ports-pick[value='7791']").check()
+        use.click()
+        check("...used: filtered over TCP too", setting() == [None, ["7700-7799", "9900-9999"], ["7700-7799"]], setting())
+        seen_with(dict(MR, tcp_port=["7700-7799", "8800-8899"]), MRROWS.replace(" 0 61352 190", " 1 61352"))
+        check("...next time it is one of the zone's ports, nothing gets around", not around.is_visible() and page.locator(".lf-ports-pick[value='7791']").is_checked() and use.is_disabled()
+              and prev.inner_text() == "The zone's server ports stay as they are. Over TCP it also filters: 7700-7799, 8800-8899" and "all known ports of Marvel Rivals" in intro.inner_text(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with(dict(MR, tcp_port=["7700-7799"]), MRROWS.replace(" 0 61352 190", " 1 61352"))
+        page.evaluate("window.ui.hideModal()")
+        # against relays: a high port is checked whatever the zone's ports are - said, and never ticked by itself
+        HIGH = "udp/40338 1 20341 100 200 20 1 20341\ntcp/33288 1 586 100 200 3 1 586\nudp/5502 1 900 100 200 3 0 900\n"
+        seen_with(dict(MR, tcp_port=["7700-7799", "8800-8899"]), MRROWS.replace(" 0 61352 190", " 1 61352") + HIGH)
+        said = page.locator(".lf-ports-high")
+        check("a zone that blocks relays: the high ports are checked too - said, not ticked", said.count() == 2 and said.first.inner_text() == "a relay's port - checked too"
+              and not page.locator(".lf-ports-pick[value='40338']").is_checked() and not page.locator(".lf-ports-pick[value='33288']").is_checked()
+              and page.locator(".lf-ports-pick[value='7788']").is_checked() and use.is_disabled(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with(dict(MR, platform="pc", remote_port=["1024-65535"], tcp_port=["7700-7799", "8800-8899"]), MRROWS.replace(" 0 61352 190", " 1 61352") + HIGH)
+        check("...nor when the zone has every port: the ones to narrow it to are the game's own", said.count() == 2 and not page.locator(".lf-ports-pick[value='40338']").is_checked()
+              and page.locator(".lf-ports-pick[value='7788']").is_checked() and "40300" not in prev.inner_text(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with(dict(MR, block_relays=None, tcp_port=["7700-7799", "8800-8899"]), MRROWS.replace(" 0 61352 190", " 1 61352") + HIGH)
+        check("...another zone: nothing of that", said.count() == 0)
+        page.evaluate("window.ui.hideModal()")
+        seen_with(dict(MR, tcp_port=["7700-7799"]), MRROWS.replace(" 0 61352 190", " 1 61352"))
+        page.locator(".lf-ports-pick[value='7791']").uncheck()
+        check("...and can be left out again", prev.inner_text() == "The zone's server ports stay as they are. Over TCP it also filters: none" and use.is_enabled(), prev.inner_text())
+        use.click()
+        check("...then it filters UDP only", setting() == [None, ["7700-7799", "9900-9999"], None], setting())
+        seen_with({"game": "cod", "platform": "ps", "proto": "udp", "port": ["3074-3079"]}, "udp/44998 4 900 100 200 16 1 12751\ntcp/44998 1 900 100 200 16 0 12751 190\n")
+        check("a zone that goes by the port on the device: the same", around.is_visible() and "stay as they are. Over TCP it also filters: 44900-44999" in prev.inner_text(), prev.inner_text())
+        use.click()
+        check("...and that port stays", setting() == [["3074-3079"], None, ["44900-44999"]], setting())
+        seen_with(dict(MR, proto="both"), MRROWS.replace(" 0 61352 190", " 1 61352"))
+        check("a zone for UDP and TCP has one list for both", prev.inner_text() == "The zone's server ports stay as they are." and page.locator(".lf-ports-pick[value='7791']").is_checked(), prev.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        seen_with(MR, "udp/7788 1 31612 100 200 20 1 31612\n")
+        check("an older Marvel Rivals zone without the TCP ports: said, and one press adds them", "leaves out some of the known ports of Marvel Rivals" in lacks.inner_text() and "TCP: 7700-7799, 8800-8899" in lacks.inner_text()
+              and "Server ports" not in lacks.inner_text(), lacks.inner_text())
+        pm.locator(".lf-ports-known").click()
+        page.evaluate("window.ui.hideModal()")
+        check("...added", setting() == [None, ["7700-7799", "9900-9999"], ["7700-7799", "8800-8899"]], setting())
+
+        # the same in the status panel, as the router saw it
+        st0 = page.evaluate("JSON.stringify(window.view.status)")
+        hint = page.locator(".lf-panel .lf-around")
+        page.evaluate("""z => { const v = window.view, s = v.status; v.dirty = {}; v.pendingApply = false; window.__un = v.unapplied; v.unapplied = () => false;
+            let e = s.zones.find(x => x.id === z); if (!e) s.zones.push(e = { id: z, enabled: true, mode: 'enforce' });
+            Object.assign(e, { enabled: true, around: { time: v.routerNow() - 40, ports: 'tcp/7791 udp/9999' } }); v.renderStatus(); }""", zid)
+        check("the status panel says when a game gets around the zone", hint.count() == 1 and "still reaches a blocked server on a port this zone doesn't filter: TCP 7791, UDP 9999." in hint.inner_text(), page.locator(".lf-panel").inner_text()[:600])
+        page.evaluate("window.__execResult = { code: 0, stdout: 'tcp/7791 1 61352 100 200 9 0 61352 190\\n' }")
+        hint.locator("a").click()
+        page.wait_for_function("document.querySelector('.lf-ports-pick')")
+        check("...with a way to block it: Ports…", around.is_visible())
+        page.evaluate("window.ui.hideModal()")
+        page.evaluate("z => { const v = window.view; v.status.zones.find(x => x.id === z).around.time = v.routerNow() - 3700; v.renderStatus(); }", zid)
+        check("...no longer once it is an hour ago", hint.count() == 0)
+        page.evaluate("z => { const v = window.view; v.status.zones.find(x => x.id === z).around.time = v.routerNow(); v.unapplied = () => true; v.renderStatus(); }", zid)
+        check("...nor while changes wait to be applied", hint.count() == 0)
+        page.evaluate("s => { const v = window.view; v.unapplied = window.__un; v.status = JSON.parse(s); v.renderStatus(); }", st0)
+
+        seen_with({"game": "cod", "platform": "ps", "port": ["3074-3079"]}, "")
+        check("...nothing seen yet: no advice to start from Any game", page.locator(".lf-ports-empty").inner_text() == "Nothing seen yet. Play a match with this zone switched on, then open this again.",
+              page.locator(".lf-ports-empty").inner_text())
+        page.evaluate("window.ui.hideModal()")
+        page.evaluate("z => { const s = uciState[z]; Object.keys(s).forEach(k => delete s[k]); Object.assign(s, JSON.parse(window.__zone0)); window.view.renderStatus(); }", zid)
+
         page.evaluate("window.__execResult = { code: 0, stdout: '' }")
         page.locator(".lf-portsseen").click()
         page.wait_for_function("document.querySelector('.lf-ports-empty')")
@@ -1496,6 +1771,265 @@ def main():
         page.evaluate("window.__poll()")
         page.wait_for_timeout(200)
 
+        # ---- 6a2. Share these ports…: anonymous, and only ports that are in use and tested
+        SHARE_ROWS = ("udp/26523 1 11804 657 949 13 1 28039\nudp/26512 1 9664 279 591 13 1 19328\nudp/26507 1 15287 21 1759 20 1 15359\n"
+                      "udp/26574 1 11059 1173 1530 17 1 11059\nudp/26592 1 2106 466 657 8 1 2941\nudp/40192 1 388 1405 1759 17 0 776\n")
+        page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; window.view.openWindow = (u) => { window.__opened = u; }; window.view.copyText = (t) => { window.__copied = t; return Promise.resolve(true); }; }", SHARE_ROWS)
+
+        # (what the map has: two data centres' servers, all seen within the last day of play)
+        SRV = [{"ip": "3.120.%d.9" % i, "state": "in", "lat": 50.11, "lon": 8.68, "cc": "DE", "ts": 1798012000 + i} for i in range(30)] + \
+              [{"ip": "35.192.%d.9" % i, "state": "out", "lat": 41.26, "lon": -95.86, "cc": "US", "ts": 1798012000 + i} for i in range(9)]
+        servers0 = page.evaluate("window.view.servers")
+
+        def share(servers=SRV, **opts):
+            """the zone as given, Ports… -> Share these ports…; -> what the page says and whether it can be sent"""
+            page.evaluate("s => { window.view.servers = s; }", servers)
+            page.evaluate("""([z, o]) => { const s = uciState[z]; window.__zone0 = window.__zone0 || JSON.stringify(s); Object.assign(s, JSON.parse(window.__zone0));
+                [ 'port', 'local_port', 'device_type', 'game', 'platform', 'remote_port_ps' ].forEach(k => delete s[k]); Object.assign(s, { label: "Sam's PS5" }, o);
+                window.view.dirty = {}; window.view.pendingApply = false; window.__opened = window.__copied = null; }""", [zid, opts])
+            page.evaluate("window.view.openPortsSeen()")
+            page.wait_for_function("document.querySelectorAll('.lf-ports-pick').length > 0")
+            page.locator(".lf-ports-shareopen").click()
+            return page.locator(".lf-ports-sharewarn").inner_text(), page.locator(".lf-ports-sharego").is_enabled(), page.locator(".lf-ports-sharetested").is_visible()
+
+        def close():
+            page.locator(".lf-ports-shareback").click()
+            page.locator("#modal").get_by_role("button", name="Cancel").click()
+
+        got = share(remote_port=["1024-65535"], game="any_udp")
+        first = page.locator(".lf-ports-share").inner_text().strip()
+        check("Share these ports: 'test them well' comes first, with what to do", first.startswith("Test them well before you share them.") and "at least 10 full matches" in first
+              and "wrong ports would break the filter for everyone" in first, first[:300])
+        check("...and how to tell the game's servers from other players and relays", all(t in first for t in ("other players (peers)", "relay servers that only pass the traffic on",
+              "Tick as few ports as possible", "Take your time", "Many single dots in different small towns", "near while the game shows a high ping", "leave out more ports and test again")), first)
+        check("...a zone on a wide range has nothing to share yet", "wide range" in got[0] and not got[1] and not got[2], got)
+        close()
+        got = share(remote_port=["26500-26599"], game="overwatch", platform="ps")
+        check("...nor one on the ports LobbyFence comes with", "already comes with these ports" in got[0] and not got[1] and not got[2], got)
+        close()
+        got = share(remote_port=["27000-27099"], game="overwatch", platform="ps")
+        check("...nor ports no match was seen on", "No match seen on these ports yet" in got[0] and not got[1] and not got[2], got)
+        close()
+        got = share(remote_port=["30800-30899"], game="sf6", platform="ps")
+        check("...nor a game played peer-to-peer: its ports show players", got[0].startswith("This game is played peer-to-peer") and not got[1] and not got[2], got)
+        close()
+        got = share(remote_port=["26500-26599", "40100-40199"], game="overwatch", platform="ps")
+        check("...a listed game's better ports can be shared: game and device are known, too little play is said", "only about 2" in got[0] and not got[1] and got[2]
+              and not page.locator(".lf-ports-sharegame").is_visible() and not page.locator(".lf-ports-sharetype").is_visible()
+              and page.locator(".lf-ports-sharewhat").inner_text() == "Overwatch · PlayStation · Server ports: 26500-26599, 40100-40199", [got, page.locator(".lf-ports-sharewhat").inner_text()])
+        check("...nothing else to say about ports with data-centre servers only", page.locator(".lf-ports-sharewarn p").count() == 1, got[0])
+        page.locator(".lf-ports-sharetested").check()
+        check("...only once it is ticked that they were tested", page.locator(".lf-ports-sharego").is_enabled())
+        page.evaluate("window.view.dirty = { x: 1 }")
+        page.wait_for_function("!document.querySelector('.lf-ports-sharetested').offsetParent", timeout=9000)   # (it looks again every 5 s)
+        check("...and not while changes wait to be applied", "Save & Apply your changes first" in page.locator(".lf-ports-sharewarn").inner_text() and page.locator(".lf-ports-sharego").is_disabled())
+        close()
+        # what looks wrong is said: a relay's port, Steam's relays, dots all over the place, far more ports than used
+        homes = [{"ip": "93.184.%d.7" % i, "state": "out", "lat": 44 + i, "lon": 5 + i, "cc": "FR", "ts": 1798012000 + i} for i in range(8)]
+        steam = [{"ip": "155.133.248.%d" % i, "state": "in", "lat": 50.11, "lon": 8.68, "cc": "DE", "ts": 1798012000 + i} for i in range(3)]
+        page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }", SHARE_ROWS + "udp/3478 1 60 657 949 13 1 280\n")
+        got = share(servers=SRV + homes + steam, remote_port=["3400-3499", "26000-29999"], game="any_udp", platform="ps")
+        said = page.locator(".lf-ports-sharewarn p").all_inner_texts()
+        check("...what looks wrong is said: a relay's port, Steam's relays, players' towns, more ports than needed", len(said) == 5 and "only about 2" in said[0]
+              and said[1].startswith("Used by relays and for direct connections between players") and "udp/3478" in said[1] and said[2].startswith("Steam relay servers on the map: 3.")
+              and said[3].startswith("8 addresses in 8 different towns") and said[4].startswith("The zone has 4,100 server ports, but only 6 of them"), said)
+        page.locator(".lf-ports-sharetested").check()
+        page.locator(".lf-ports-sharegame").fill("Star Racers 3")
+        check("...and the maintainer sees it too", "\nmap, last day of play: 50 addresses in 10 places - 42 in known data centres (3 Steam relays), 8 elsewhere in 8 places\n" in page.locator(".lf-ports-sharetext").input_value()
+              and "(4100 in all, 6 seen in use)" in page.locator(".lf-ports-sharetext").input_value(), page.locator(".lf-ports-sharetext").input_value()[:500])
+        close()
+        page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }", SHARE_ROWS)
+        page.evaluate("z => { Object.assign(uciState[z], { game: 'any_udp', remote_port: [ '26500-26599' ] }); window.view.openPortsSeen(); }", zid)
+        helps = page.locator(".lf-ports-help").inner_text()
+        page.locator("#modal").get_by_role("button", name="Cancel").click()
+        page.evaluate("z => { Object.assign(uciState[z], { game: 'sf6' }); window.view.openPortsSeen(); }", zid)
+        check("the Ports window says it as well - but for a peer-to-peer game", "other players (peers) or relay servers here" in helps and "other players (peers)" not in page.locator(".lf-ports-help").inner_text(), helps)
+        page.locator("#modal").get_by_role("button", name="Cancel").click()
+        got = share(remote_port=["26500-26599"], game="any_udp")
+        check("...Any game: which game and device is asked", not got[1] and page.locator(".lf-ports-sharegame").is_visible() and page.locator(".lf-ports-sharetype").is_visible(), got)
+        page.locator(".lf-ports-sharetested").check()
+        page.locator(".lf-ports-sharegame").fill("Star   Racers 3")
+        check("...both are needed", page.locator(".lf-ports-sharego").is_disabled())
+        page.locator(".lf-ports-sharetype").select_option("ps")
+        shown = page.locator(".lf-ports-sharetext").input_value()
+        page.locator(".lf-ports-sharego").click()
+        from urllib.parse import parse_qs, urlsplit
+        url = page.evaluate("window.__opened") or ""
+        form = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        check("...the form opens filled in: the tick and the text shown", url.startswith("https://docs.google.com/forms/d/e/") and "/viewform?usp=pp_url&" in url
+              and form.get("entry.2094726422") == "Yes, in at least 10 full matches: the filter worked and only game servers showed up - no other players, no relays" and form.get("entry.1433345048") == shown
+              and shown.startswith("lobbyfence-ports 1\ngame: Star Racers 3\ndevice: PlayStation\nports: UDP 26500-26599 (100 in all, 5 seen in use)\ntested: in at least 10 full matches"), [url[:120], form])
+        check("...and it is copied as well, in case the form is empty", page.evaluate("window.__copied") == shown and "press Submit there" in page.locator(".lf-ports-sharedone").inner_text())
+        own = page.evaluate("z => [].concat(uciState[z].device || [], uciState[z].circle || []).join(',')", zid)
+        text = form.get("entry.1433345048", "?")
+        check("...with no name, address, region or time in it", own and not any(x in text for x in own.split(",") if len(x) > 3) and "Sam" not in url
+              and not re.search(r"([0-9a-f]{2}:){5}|\d+\.\d+\.\d+\.\d+", text, re.I) and "1759" not in text, [own, text])
+        page.locator(".lf-ports-shareback").click()
+        check("...Back: the list again, its ticks as they were", page.locator(".lf-ports-pick").first.is_visible() and not page.locator(".lf-ports-share").is_visible()
+              and page.locator(".lf-ports-pick:checked").count() == 5, page.locator(".lf-ports-pick:checked").count())
+        page.locator("#modal").get_by_role("button", name="Cancel").click()
+        # (a PlayStation on ports of its own in a zone set up for a PC: the ports of the type picked at the top)
+        share(remote_port=["7700-7799"], remote_port_ps=["26500-26599"], game="apex", platform="pc", device=["192.168.1.10", "192.168.1.20"], device_type=["192.168.1.20=ps"])
+        page.locator(".lf-ports-shareback").click()
+        page.locator(".lf-ports-type").select_option("1")
+        page.locator(".lf-ports-shareopen").click()
+        check("...a device type with ports of its own: that type and its ports", page.locator(".lf-ports-sharewhat").inner_text() == "Apex Legends · PlayStation · Server ports: 26500-26599",
+              page.locator(".lf-ports-sharewhat").inner_text())
+        close()
+        page.evaluate("z => { const s = uciState[z]; Object.keys(s).forEach(k => delete s[k]); Object.assign(s, JSON.parse(window.__zone0)); window.view.dirty = {}; window.__execResult = null; }", zid)
+        page.evaluate("s => { window.view.servers = s; }", servers0)
+
+        # ---- 6a3. a press lasts a moment: a part of the page drawn anew by itself meanwhile (the router's answer, every
+        # 5 s) must not take the button away under the finger - the browser drops the click then
+        MARK, SAME = "s => { window.__old = document.querySelector(s); }", "s => document.querySelector(s) === window.__old"
+        PORTSBTN = ".lf-portsseen"
+
+        def centre(loc):
+            loc.scroll_into_view_if_needed()
+            b = loc.bounding_box()
+            return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+        def answer():
+            """the router's next answer: the panel and the server list are drawn anew"""
+            page.evaluate("async () => { window.view.drawnSig = null; await window.view.refresh(); }")
+
+        def opened():
+            n = page.locator("#modal .lf-ports-list").count()
+            page.evaluate("window.ui.hideModal()")
+            return n == 1
+
+        page.evaluate("t => { window.__execResult = { code: 0, stdout: t }; }", SHARE_ROWS)
+        page.evaluate(MARK, PORTSBTN)
+        answer()
+        check("nothing pressed: the panel is drawn anew at once", not page.evaluate(SAME, PORTSBTN))
+        x, y = centre(page.locator(PORTSBTN).first)
+        page.evaluate(MARK, PORTSBTN)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        answer()
+        page.wait_for_timeout(120)
+        held = page.evaluate(SAME, PORTSBTN)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        check("a button pressed while the panel is drawn anew: it stays, and the click counts", held and opened(), held)
+        check("...the panel catches up right after", not page.evaluate(SAME, PORTSBTN))
+        x, y = centre(page.locator(PORTSBTN).first)
+        page.evaluate(MARK, PORTSBTN)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        answer()
+        page.wait_for_timeout(3200)
+        late = not page.evaluate(SAME, PORTSBTN)
+        page.mouse.up()
+        page.wait_for_timeout(120)
+        page.evaluate("window.ui.hideModal()")
+        check("...held down for longer than 3 s: drawn all the same", late)
+        x, y = centre(page.locator(".lf-notice").first)
+        page.evaluate(MARK, PORTSBTN)
+        page.mouse.move(x, y)
+        page.mouse.down()
+        answer()
+        elsewhere = not page.evaluate(SAME, PORTSBTN)
+        page.mouse.up()
+        check("...a press elsewhere on the page holds nothing up", elsewhere)
+        # with a finger: the click comes a little after the release
+        cdp = page.context.new_cdp_session(page)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 1})
+        for when in ("while it is down", "between its release and the click"):
+            x, y = centre(page.locator(PORTSBTN).first)
+            page.evaluate(MARK, PORTSBTN)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            if when == "while it is down":
+                answer()
+            else:
+                page.evaluate("""() => document.addEventListener('pointerup', () => { window.__held = null; window.view.drawnSig = null;
+                    window.view.redrawPanel(); window.__held = document.querySelector('.lf-portsseen') === window.__old; }, { once: true })""")
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            page.wait_for_timeout(600)
+            held = when == "while it is down" or page.evaluate("window.__held")
+            check("...the same with a finger, the answer coming %s" % when, held and opened() and not page.evaluate(SAME, PORTSBTN), held)
+        cdp.send("Emulation.setTouchEmulationEnabled", {"enabled": False})
+        cdp.detach()
+        # the server list, and the ticks in the Ports window (read again every 5 s)
+        ROW = ".lf-list .lf-row"
+        page.evaluate("""z => { const v = window.view, f = '/tmp/lobbyfence/' + z + '.servers'; window.__was = [ v.range, v.tab, v.filter, v.ccFilter, window.__files[f] ];
+            window.__files[f] = '3.120.0.9 in 50.11 8.68 DE 1798012000\\n3.120.1.9 out 51.5 7.4 DE 1798012001\\n'; v.range = 'all'; v.filter = v.ccFilter = ''; v.serversRev = null; }""", zid)
+        answer()
+        for tab in ("in", "out", "unknown"):
+            page.evaluate("t => { window.view.tab = t; window.view.renderServers(); }", tab)
+            if page.locator(ROW).count():
+                break
+        if page.locator(ROW).count():
+            x, y = centre(page.locator(ROW).first)
+            page.evaluate(MARK, ROW)
+            page.mouse.move(x, y)
+            page.mouse.down()
+            answer()
+            held = page.evaluate(SAME, ROW)
+            page.mouse.up()
+            page.wait_for_timeout(200)
+            check("...a server in the list as well", held and page.locator("#fake-popup").count() == 1 and not page.evaluate(SAME, ROW), [held, page.locator("#fake-popup").count()])
+            page.evaluate("window.view.popup && window.view.popup.remove()")
+        else:
+            check("...a server in the list as well", False, "no server in the list to press")
+        page.evaluate("""z => { const v = window.view, w = window.__was, f = '/tmp/lobbyfence/' + z + '.servers'; v.range = w[0]; v.tab = w[1]; v.filter = w[2]; v.ccFilter = w[3];
+            if (w[4] == null) delete window.__files[f]; else window.__files[f] = w[4]; v.serversRev = null; }""", zid)
+        answer()
+        page.evaluate("window.view.openPortsSeen()")
+        page.wait_for_function("document.querySelectorAll('.lf-ports-pick').length > 0")
+        PICK = ".lf-ports-pick"
+        x, y = centre(page.locator(PICK).first)
+        was = page.locator(PICK).first.is_checked()
+        page.mouse.move(x, y)
+        n = page.evaluate("window.__execDelay = 700, window.__execs.filter(e => e[1] === 'ports').length")
+        page.wait_for_function("n => window.__execs.filter(e => e[1] === 'ports').length > n", arg=n, timeout=9000)
+        page.evaluate(MARK, PICK)
+        page.mouse.down()
+        page.wait_for_timeout(1000)
+        held = page.evaluate(SAME, PICK)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        check("...and a tick in the Ports window: it counts, and the list follows", held and not page.evaluate(SAME, PICK) and page.locator(PICK).first.is_checked() != was,
+              [held, was, page.locator(PICK).first.is_checked()])
+        page.evaluate("window.ui.hideModal()")
+
+        # ---- 6a4. Share ports… in the side panel: the window opens on that page - reading first
+        page.evaluate("""([z, t]) => { window.__zone1 = JSON.stringify(uciState[z]); const s = uciState[z]; [ 'port', 'local_port', 'device_type', 'platform' ].forEach(k => delete s[k]);
+            Object.assign(s, { game: 'any_udp', remote_port: [ '26500-26599' ] }); window.view.dirty = {}; window.view.pendingApply = false; window.__execDelay = 700;
+            window.__execResult = { code: 0, stdout: t }; window.view.renderStatus(); }""", [zid, SHARE_ROWS])
+        btn = page.locator(".lf-shareportsbtn")
+        check("Share ports… is in the side panel, next to Servers file…", btn.count() == 1 and btn.inner_text() == "Share ports…"
+              and page.evaluate("document.querySelector('.lf-shareportsbtn').previousElementSibling.classList.contains('lf-serversbtn')"))
+        boxes = page.evaluate("[...document.querySelectorAll('.lf-tools .lf-btn')].map(b => { const r = b.getBoundingClientRect(); return [ r.left, r.right, r.top, r.bottom ].map(Math.round); })")
+        row, own = page.evaluate("(() => { const r = document.querySelector('.lf-tools').getBoundingClientRect(); return [ r.left, r.right ].map(Math.round); })()"), boxes[-1]
+        last = [b for b in boxes[:-1] if b[2] == boxes[-2][2]]
+        check("...on a row of its own, as wide as the panel; the other tools fill theirs", abs(own[0] - row[0]) <= 1 and abs(own[1] - row[1]) <= 1 and own[2] >= max(b[3] for b in boxes[:-1])
+              and abs(last[0][0] - row[0]) <= 1 and abs(last[-1][1] - row[1]) <= 1, [row, boxes])
+        check("...with its icon", page.evaluate("(() => { const i = document.querySelector('.lf-shareportsbtn .lf-shareicon svg'), r = i && i.getBoundingClientRect(); return !!i && i.namespaceURI === 'http://www.w3.org/2000/svg' && r.width >= 11 && r.width <= 22; })()"))
+        btn.click()
+        page.wait_for_timeout(150)
+        warn = page.locator(".lf-ports-sharewarn")
+        check("...it opens the window on that page, the router's list still being read", page.locator(".lf-ports-share").is_visible() and not page.locator(".lf-ports-list").is_visible()
+              and warn.inner_text() == "Reading the ports the router has seen…" and "lf-bad" not in warn.get_attribute("class"), [warn.inner_text(), warn.get_attribute("class")])
+        page.wait_for_function("document.querySelector('.lf-ports-sharewarn').innerText.includes('min of play')", timeout=5000)
+        check("...then what there is to say about these ports", "lf-bad" in warn.get_attribute("class") and page.locator(".lf-ports-sharetested").is_visible(), warn.inner_text())
+        page.locator(".lf-ports-shareback").click()
+        check("...Back: the ports themselves", page.locator(".lf-ports-list").is_visible() and page.locator(PICK).count() == 6, page.locator(PICK).count())
+        page.evaluate("window.ui.hideModal()")
+        # a zone the router does not have yet (made, not applied)
+        page.evaluate("() => { window.__execDelay = 0; window.__execResult = { code: 1, stdout: '', stderr: 'lobbyfence: no such zone: overwatch\\n' }; window.view.openPortsSeen(); }")
+        page.wait_for_function("document.querySelector('.lf-ports-state').innerText !== ''")
+        NOTYET = "Press Save & Apply first - the router does not know this zone yet."
+        check("a zone the router does not have yet: what to do, not an error", page.locator(".lf-ports-state").inner_text() == NOTYET, page.locator(".lf-ports-state").inner_text())
+        page.locator(".lf-ports-shareopen").click()
+        check("...on the share page too", warn.inner_text() == NOTYET and page.locator(".lf-ports-sharego").is_disabled(), warn.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        page.evaluate("() => { window.__execResult = { code: 1, stdout: '', stderr: 'lobbyfence: out of memory\\n' }; window.view.openPortsSeen(true); }")
+        page.wait_for_function("!document.querySelector('.lf-ports-sharewarn').innerText.includes('Reading')")
+        check("...another problem is said as it is", warn.inner_text() == "Could not read them: out of memory", warn.inner_text())
+        page.evaluate("window.ui.hideModal()")
+        page.evaluate("z => { const s = uciState[z]; Object.keys(s).forEach(k => delete s[k]); Object.assign(s, JSON.parse(window.__zone1)); window.view.dirty = {}; window.__execResult = null; window.view.renderStatus(); }", zid)
+
         # ---- 6b. Devices…: a PC and a PlayStation in one zone, each on its own type's ports
         APEX_PC = ["7700-7799", "8100-8199", "9000-9099", "10000-10599", "10700-10899", "15000-15099", "22200-22299", "27000-27199", "49000-49099"]
         APEX_PS = ["1000-1099", "1900-1999", "3000-3199", "7700-7799", "8100-8199", "10000-10999", "27000-27199", "27500-27599", "34100-34199"]
@@ -1516,13 +2050,28 @@ def main():
         check("the status names the zone's device and its type (LuCI's host hints, kept in capitals: no request to the router)",
               page.locator(".lf-zonedevs").inner_text().startswith("Device:") and page.locator(".lf-zonedev").all_inner_texts() == ["Gaming PC (PC)"]
               and page.evaluate("window.__devAsked") == 0, [page.locator(".lf-zonedevs").inner_text(), page.evaluate("window.__devAsked")])
+        page.evaluate("window.__dl = window.view.devList; window.view.devList = []; window.view.renderStatus()")
+        check("...also when the page does not have the list (outside LuCI it comes only when a window needs it): the browser keeps the name",
+              page.locator(".lf-zonedev").all_inner_texts() == ["Gaming PC (PC)"], page.locator(".lf-zonedev").all_inner_texts())
+        page.evaluate("window.view.devList = window.__dl; window.view.renderStatus()")
         check("...and, pointed at, the ports it is filtered on",
               page.locator(".lf-zonedev").get_attribute("title") == "Server ports: " + ", ".join(APEX_PC), page.locator(".lf-zonedev").get_attribute("title"))
         page.evaluate("z => { uciState[z].device = [ '192.168.1.10' ]; window.view.renderStatus(); }", zid)
         check("a device given by its IP address is named too", page.locator(".lf-zonedev").all_inner_texts() == ["Gaming PC (PC)"],
               page.locator(".lf-zonedev").all_inner_texts())
+        # LuCI's list has more than devices: the router itself, its internet side, the ISP's gateway (GL.iNet offered them all)
+        page.evaluate("""() => { window.__devices[0].notlan = [ 'aa:bb:cc:dd:ee:f1', 'aa:bb:cc:dd:ee:f2', 'aa:bb:cc:dd:ee:f3' ];
+            window.__hints.push({ mac: 'AA:BB:CC:DD:EE:F1', name: 'console.gl-inet.com', ip: '192.168.8.1' }, { mac: 'AA:BB:CC:DD:EE:F2', ip: '198.51.100.7' },
+                { mac: 'AA:BB:CC:DD:EE:F3', ip: '198.51.100.1' }, { mac: 'AA:BB:CC:DD:EE:04', name: 'Switch with a fixed address', ip: '192.168.1.40' }); }""")
         page.locator(".lf-devsbtn").click()
         dm = page.locator("#modal")
+        page.wait_for_function("document.querySelectorAll('#modal .lf-devs-pick option').length > 2")
+        offered = page.evaluate("[...document.querySelectorAll('#modal .lf-devs-pick option')].map(o => o.textContent)")
+        check("the devices offered: not the router itself nor its internet side; one that only LuCI knows stays",
+              not [o for o in offered if "gl-inet" in o or "198.51.100" in o or "192.168.8.1" in o] and any("PS5" in o for o in offered) and any("Switch with a fixed address" in o for o in offered), offered)
+        page.locator("#modal button", has_text="Cancel").click()
+        page.evaluate("window.__hints.length = 1; delete window.__devices[0].notlan; window.__devAsked = 0")
+        page.locator(".lf-devsbtn").click()
         page.wait_for_function("document.querySelectorAll('#modal .lf-devs-pick option').length > 2")
         check("Devices… asks the router for its device list", page.evaluate("window.__devAsked") == 1)
         check("Devices… lists the zone's device with its type", dm.locator(".lf-devs-row").count() == 1
@@ -1622,8 +2171,10 @@ def main():
         ticked = page.evaluate("[...document.querySelectorAll('.lf-ports-pick')].map(c => c.checked)")
         check("...the PlayStation's own list, its own ports ticked", ticked == [True, True], ticked)
         page.locator(".lf-ports-pick[value='34150']").uncheck()
-        check("...and the preview says whose ports change", "server ports for PlayStation in this zone become: 1000-1099" in page.locator(".lf-ports-preview").inner_text(),
+        check("...and the preview says whose ports change", "server ports for PlayStation in this zone become: " + ", ".join(APEX_PS[:-1]) == page.locator(".lf-ports-preview").inner_text()[4:],
               page.locator(".lf-ports-preview").inner_text())
+        page.locator(".lf-ports-keep").uncheck()
+        check("...without the ones not seen so far", page.locator(".lf-ports-preview").inner_text() == "The server ports for PlayStation in this zone become: 1000-1099", page.locator(".lf-ports-preview").inner_text())
         page.locator(".lf-ports-use").click()
         z = page.evaluate("z => uciState[z]", zid)
         check("Use these ports: the PlayStation's ports, the PC's stay", z.get("remote_port_ps") == ["1000-1099"] and z.get("remote_port") == APEX_PC, z)
@@ -1847,7 +2398,18 @@ def main():
         check("no built-in list from the router: that part is just not shown",
               page.locator(".lf-builtin-game").count() == 0 and "Could not" not in page.locator(".lf-servers-state").inner_text())
         page.locator("#modal").get_by_role("button", name="Close").click()
-        # (what the router's builtin-servers gives: address and country, by game)
+        # (what the router's builtin-servers gives: how many in each country and the first ones, by game - and as it was
+        # before 1.5.2: address and country of every one, no counts)
+        page.evaluate("t => { window.__builtin = t; }", "lobbyfence-builtin 1\ngame cod Call of Duty series\ncount US 12000\ncount DE 34\n"
+                      + "".join("45.32.%d.%d US\n" % (i // 250, i % 250 + 1) for i in range(500)))
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelectorAll('.lf-builtin-game').length === 1")
+        big = page.locator("#modal .lf-builtin-game")
+        b0 = big.locator("summary").inner_text()
+        big.locator("summary").click()
+        check("a long list LobbyFence comes with: how many there are in all, the first 500, and how many more",
+              "12,034 server(s)" in b0 and "US 12000, DE 34" in b0 and big.locator("tr").count() == 501 and big.locator("p").inner_text() == "+11,534 more", [b0, big.locator("tr").count()])
+        page.locator("#modal").get_by_role("button", name="Close").click()
         page.evaluate("t => { window.__builtin = t; }", "lobbyfence-builtin 1\ngame apex Apex Legends\n3.67.124.64 DE\n"
                       "13.113.128.68 JP\n63.177.165.222 DE\ngame cod Call of Duty series\n45.32.7.134 US\n")
         page.get_by_role("button", name="Servers file…").click()
@@ -2106,6 +2668,30 @@ def main():
         page.get_by_role("button", name="Servers file…").click()
         page.wait_for_function("document.querySelector('.lf-servers-autorow') && document.querySelector('.lf-servers-autorow').style.display !== 'none'")
         check("...its own ports again: no notice", sm.locator(".lf-servers-unshared").count() == 0)
+        # one that blocks relays looks at every high port too: the servers it only saw there are in a list of their
+        # own and stay, the others go - so there is nothing to change, and no notice
+        sm.get_by_role("button", name="Close").click()
+        page.evaluate("""() => { uciState.game.block_relays = '1'; window.__execResult = { code: 0, stdout: 'lobbyfence-servers 1\\ngame apex Riley\\n45.77.0.9 51.5 -0.1 GB 1794416200\\n'
+            + 'game apex_allports Riley\\n45.77.0.10 51.5 -0.1 GB 1794416200\\n104.29.138.253 40.7 -74.1 US 1794416200\\n' }; }""")
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelectorAll('.lf-servers-game').length === 2")
+        games = sm.locator(".lf-servers-game")
+        check("a zone that blocks relays: no notice", sm.locator(".lf-servers-unshared").count() == 0)
+        check("...what it only saw on other ports is a list of its own, which says so",
+              games.nth(0).locator("summary strong").inner_text() == "Apex Legends" and games.nth(1).locator("summary strong").inner_text() == "Apex Legends - not confirmed"
+              and games.nth(0).locator(".lf-servers-unsure").count() == 0 and "never sent" in games.nth(1).locator(".lf-servers-unsure").text_content(),
+              games.locator("summary").all_inner_texts())
+        sm.locator(".lf-servers-share").click()
+        info = sm.locator(".lf-servers-shareinfo").inner_text()
+        check("...and only the game's own are sent", "1 server(s) for Apex Legends (1) will be sent" in info and "2 address(es) are left out" in info, info)
+        games.nth(1).locator("summary").click()
+        games.nth(1).locator(".lf-servers-remove").click()
+        check("...removing that list: it says which one, and which zones", "deletes the Apex Legends - not confirmed list" in sm.locator(".lf-servers-state").inner_text()
+              and "zones set to Apex Legends (" in sm.locator(".lf-servers-state").inner_text(), sm.locator(".lf-servers-state").inner_text())
+        sm.get_by_role("button", name="Close").click()
+        page.evaluate("t => { delete uciState.game.block_relays; window.__execResult = { code: 0, stdout: t }; }", share_src)
+        page.get_by_role("button", name="Servers file…").click()
+        page.wait_for_function("document.querySelector('.lf-servers-autorow') && document.querySelector('.lf-servers-autorow').style.display !== 'none'")
         row = sm.locator(".lf-servers-autorow")
         check("the once-a-day choice shows what was sent and what is waiting, off",
               not sm.locator(".lf-servers-auto").is_checked() and "sent 7 server(s)" in row.inner_text()
@@ -2146,6 +2732,9 @@ def main():
               and "3f9a1c2e" in rb.inner_text() and "no home location" in rb.inner_text(), rb.inner_text())
         page.locator("#modal .lf-reports-preview").click()
         page.wait_for_function("document.querySelector('#modal .lf-reports-text').style.display !== 'none'")
+        check("reports: what the text below is, on a line of its own right above it", page.locator("#modal .lf-reports-head").inner_text().startswith("This is what would be sent (")
+              and page.evaluate("document.querySelector('#modal .lf-reports-head').nextElementSibling === document.querySelector('#modal .lf-reports-text')")
+              and "would be sent" not in page.locator("#modal .lf-reports-state").inner_text(), page.locator("#modal .lf-reports-state").inner_text())
         check("See what is sent: the router's report, as it would go",
               page.locator("#modal .lf-reports-text").input_value().startswith("lobbyfence-report 1") and "reports preview" in page.evaluate("window.__repCalls"))
         page.locator("#modal .lf-reports-auto").uncheck()
@@ -2186,7 +2775,7 @@ def main():
         page.evaluate("window.__live = null")
         page.locator(".lf-search select").last.select_option("all")
         page.locator(".lf-tab", has_text="Allowed").click()
-        allowed = lambda: int(page.locator(".lf-tab[data-tab=in] .lf-muted").inner_text())
+        allowed = lambda: int(page.locator(".lf-tab[data-list=in] .lf-muted").inner_text())
         a0 = allowed()
         def more_servers(*ips):
             page.evaluate("t => { window.__files['/tmp/lobbyfence/game.servers'] += t; }",
@@ -2195,7 +2784,7 @@ def main():
         # (nobody clicks, LuCI's own refresh loop is paused: the page's own check every few seconds)
         page.evaluate("window.view.watchdogMs = 300")
         try:
-            page.wait_for_function(f"+document.querySelector('.lf-tab[data-tab=in] .lf-muted').innerText === {a0 + 2}", timeout=6000)
+            page.wait_for_function(f"+document.querySelector('.lf-tab[data-list=in] .lf-muted').innerText === {a0 + 2}", timeout=6000)
             ok = True
         except Exception:
             ok = False
@@ -2327,6 +2916,12 @@ def main():
         page.evaluate("window.view.refresh()")
         page.wait_for_timeout(300)
         check("refresh keeps what you're typing", box.input_value() == "12" and page.evaluate("document.activeElement.classList.contains('lf-lag-lag_delay')"))
+        # ...while the packet counts next to it go on
+        page.evaluate("window.view.live = { zones: { game: { packets: 98765, blocked: 43 } } }; window.view.redrawPanel()")
+        page.wait_for_timeout(200)
+        check("...and the packet counts go on meanwhile", page.locator(".lf-counts").inner_text() == "Game packets: 98,765 · Blocked: 43", page.locator(".lf-counts").inner_text())
+        check("...with the box still in use", box.input_value() == "12" and page.evaluate("document.activeElement.classList.contains('lf-lag-lag_delay')"))
+        page.evaluate("window.view.live = null")
         bs_box = page.locator(".lf-burst-burst_servers")
         bs_box.click(); bs_box.fill("3")
         page.evaluate("window.view.refresh()")
@@ -2373,6 +2968,21 @@ def main():
                 if (r.width && r.right > vw + 1 && !e.closest('.lf-mapwrap')) out.push(e.className || e.tagName); });
             return [document.documentElement.scrollWidth, vw, out.slice(0, 8)]; })()""")
         check("phone width: no sideways overflow", wide[0] <= wide[1] + 1 and not wide[2], wide)
+        bar = page.evaluate("""(() => { const w = document.querySelector('.lf-bar').getBoundingClientRect(), rows = {};
+            [...document.querySelectorAll('.lf-bar > *')].forEach(e => { const r = e.getBoundingClientRect(); if (r.width) (rows[Math.round(r.top)] = rows[Math.round(r.top)] || []).push([r.left, r.right, r.height]); });
+            return { n: Object.keys(rows).length, whole: Object.values(rows).every(a => Math.abs(a[0][0] - w.left) < 1 && Math.abs(a[a.length - 1][1] - w.right) < 1),
+                     tall: Object.values(rows).flat().every(a => a[2] >= 40) }; })()""")
+        check("phone width: the toolbar in four even rows, edge to edge, buttons a finger's size", bar == {"n": 4, "whole": True, "tall": True}, bar)
+        page.evaluate("window.view.setFull(true)")
+        page.wait_for_timeout(100)
+        fb = page.evaluate("""(() => { const b = document.querySelector('.lf-bar'), r = b.getBoundingClientRect(), f = document.querySelector('.lf-b-full').getBoundingClientRect(),
+            m = document.querySelector('.lf-mapwrap').getBoundingClientRect(); return { h: r.height, scrolls: b.scrollWidth > b.clientWidth, first: f.left - r.left, map: m.height / innerHeight }; })()""")
+        check("phone, full screen: one row of buttons to swipe, the way out first, the map with the room", fb["h"] < 50 and fb["scrolls"] and fb["first"] < 1 and fb["map"] > 0.4, fb)
+        page.evaluate("window.view.toggleViewMenu(true)")
+        mn = page.evaluate("""(() => { const e = document.querySelector('.lf-menu'), r = e.getBoundingClientRect(), i = document.elementFromPoint(r.left + 40, r.bottom - 20);
+            return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && e.contains(i); })()""")
+        check("phone, full screen: the View menu whole and on top", mn)
+        page.evaluate("window.view.toggleViewMenu(false); window.view.setFull(false)")
         if SHOTS:
             page.screenshot(path=str(SHOTS / "phone.png"), full_page=True)
         page.set_viewport_size({"width": 1400, "height": 900})
@@ -2413,12 +3023,23 @@ def main():
         files2 = dict(files, **{"/tmp/lobbyfence/status.json": json.dumps(quiet)})
         boot(page, cfg, files2, services)
         page.wait_for_function("document.querySelector('.lf-panel').innerText.includes('No game traffic')")
+        check("no traffic since the last start, but servers learned before: no alarm about the device or the ports",
+              panel.get_by_text("No game traffic since the last start or change", exact=False).is_visible() and panel.get_by_text("the ports are wrong", exact=False).count() == 0,
+              page.locator(".lf-panel").inner_text()[:600])
+        files2["/tmp/lobbyfence/game.servers"] = ""
+        boot(page, cfg, files2, services)
+        page.wait_for_function("document.querySelector('.lf-panel').innerText.includes('No game traffic')")
         check("diagnostic: no game traffic yet", panel.get_by_text("No game traffic from this device yet", exact=False).is_visible())
         check("diagnostic: device not seen", panel.get_by_text("Device not seen on the network", exact=False).is_visible())
         off = json.loads(json.dumps(status)); off.update(offload=True, conntrack=False)
         boot(page, cfg, dict(files, **{"/tmp/lobbyfence/status.json": json.dumps(off)}), services)
         page.wait_for_function("document.querySelector('.lf-panel').innerText.includes('Flow offloading is on')")
         check("flow offloading warning", panel.get_by_text("Turn it off under Network", exact=False).is_visible())
+        off.update(hnat=True)
+        boot(page, cfg, dict(files, **{"/tmp/lobbyfence/status.json": json.dumps(off)}), services)
+        page.wait_for_function("document.querySelector('.lf-panel').innerText.includes('hardware acceleration is on')")
+        check("GL.iNet's hardware acceleration, where the game can't be kept out of it: said so, not as OpenWrt's flow offloading",
+              panel.get_by_text("keep the game's connections out of it on this firmware", exact=False).first.is_visible() and "Flow offloading" not in page.locator(".lf-panel").inner_text())
         boot(page, cfg, files, services)
         page.wait_for_timeout(300)
         check("no offload warning normally", "Flow offloading" not in page.locator(".lf-panel").inner_text())
@@ -2560,8 +3181,9 @@ def main():
         check("real scrollbars: the panel did scroll with a scrollbar taking room", seen_bar)
         # Retro arcade on the globe: the drone orbits the world (placed by the page, no side-to-side
         # animation), and it is out of sight - and out of reach - while it is behind the globe
-        sp.evaluate("window.view.applyTheme('arcade'); window.view.setGlobe(true)")
+        sp.evaluate("window.__random = Math.random; Math.random = () => .4; window.view.applyTheme('arcade'); window.view.setGlobe(true)")
         sp.wait_for_timeout(400)
+        sp.evaluate("Math.random = window.__random")
         o = sp.evaluate("""() => { const d = document.querySelector('.lf-fx-ar-drone'), seen = new Set(), pos = new Set();
             return new Promise(res => { let n = 0; const t = setInterval(() => {
                 seen.add(d.classList.contains('lf-behind')); pos.add(d.style.transform);

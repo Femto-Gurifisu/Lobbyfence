@@ -3,7 +3,8 @@
 # own: a zone on a listed game that watches every server port (1024-65535 -
 # Battlefield's, PUBG's, THE FINALS' wide presets) finds other programs'
 # servers too (voice chat, launchers), so its finds are exported as
-# <game>_allports and never sent - like a zone on Any game. Also: a device
+# <game>_allports and never sent - like a zone on Any game. So are the ones a
+# zone that blocks relays only saw on other ports than its own. Also: a device
 # type with every port of its own, a zone with only device ports, and the
 # ports check itself. The real router script (dash, mawk / any awk).
 #   usage: share_allports_unit.sh <workdir> [shell]
@@ -83,7 +84,8 @@ LF_ZONE_MAXLEN=16
 FW_SETS="$W/run/sets.txt"
 fw_exists() { return 0; }
 fw_build() { :; }; fw_commit() { :; }; fw_post_apply() { :; }
-fw_zone_servers() { :; }; fw_zone_mip() { :; }; fw_load_sets() { :; }
+fw_zone_servers() { :; }; fw_zone_mip() { :; }; fw_load_sets() { :; }; fw_check() { :; }
+fw_seen() { cat "$W/seen.\$1" 2>/dev/null; }; fw_own() { cat "$W/own.\$1" 2>/dev/null; }
 fw_now() { :; }; fw_open_left() { echo 0; }; counters_load() { COUNTERS=""; }
 fw_status_json() { printf '"platform":"stub",'; }
 EOF
@@ -109,14 +111,64 @@ lf share-servers preview > "$W/preview.txt" 2>>"$W/err"
 grep -q '45.76.10.3' "$W/preview.txt" && ! grep -Eq '45[.]76[.]10[.][15] ' "$W/preview.txt" \
 	&& pass "a kept every-port list stays out of sharing" || fail "kept preview: $(cat "$W/preview.txt")"
 
+# A zone that blocks relays looks at every high port as well: what its devices used on the zone's own
+# ports is the game's, the rest is kept apart.
+sed "s/^config zone 'bf_own'/&\\n\\toption block_relays '1'/" "$W/lobbyfence.conf" > "$W/relays.conf"
+grep -q block_relays "$W/relays.conf" || fail "test setup: no zone that blocks relays"
+cp "$W/lobbyfence.conf" "$W/norelays.conf"; cp "$W/relays.conf" "$W/lobbyfence.conf"
+for i in 7 8 9 11; do echo "45.76.10.$i 40.71 -74.01 US $now" >> "$W/run/state/geo.cache"; done
+echo "45.76.10.7 $now" > "$W/run/state/bf_own.ips"; rm -f "$W/run/bf_own.merged"
+printf '45.76.10.8\n45.76.10.9\n45.76.10.11\n' > "$W/seen.bf_own"; echo 45.76.10.8 > "$W/own.bf_own"
+marks() { awk '{ printf "%s%s ", $1, ($3 != "" ? ":" $3 : "") }' "$W/run/state/bf_own.ips"; }
+sent() { lf share-servers preview 2>>"$W/err" | grep -o '^45[.]76[.]10[.][0-9]*' | sort -u | tr '\n' ' '; }
+lf cycle > "$W/cycle.out" 2>&1 || fail "cycle: $(cat "$W/cycle.out")"
+[ "$(marks)" = "45.76.10.7 45.76.10.8 45.76.10.9:any 45.76.10.11:any " ] \
+	&& pass "a zone that blocks relays: what it saw on other ports than its own is marked, what it knew before is not" || fail "marks: $(marks) $(cat "$W/cycle.out")"
+lf export > "$W/export.txt" 2>>"$W/err"
+sec battlefield | grep -qx 45.76.10.7 && sec battlefield | grep -qx 45.76.10.8 && ! sec battlefield | grep -Eq '45.76.10.(9|11)$' \
+	&& sec battlefield_allports | grep -qx 45.76.10.9 && sec battlefield_allports | grep -qx 45.76.10.11 && ! sec battlefield_allports | grep -Eq '45.76.10.[78]$' \
+	&& pass "...the marked ones are in a list of their own" || fail "relays, export: $(cat "$W/export.txt")"
+[ "$(sent)" = "45.76.10.3 45.76.10.7 45.76.10.8 " ] && pass "...and never sent; the others go" || fail "relays, sent: $(sent)"
+rm -f "$W/run/bf_own.merged"; echo 45.76.10.9 > "$W/own.bf_own"; echo 45.76.10.9 > "$W/seen.bf_own"; lf cycle > "$W/cycle.out" 2>&1
+[ "$(marks)" = "45.76.10.7 45.76.10.8 45.76.10.9 45.76.10.11:any " ] && [ "$(sent)" = "45.76.10.3 45.76.10.7 45.76.10.8 45.76.10.9 " ] \
+	&& pass "...one the game uses on the zone's own ports later on is the game's then" || fail "confirmed: $(marks) / $(sent)"
+lf debug 2>/dev/null | grep -q '^zone bf_own: 4 server address(es) learned (1 not seen on its own ports yet: never sent), ' && pass "...the report says how many are not" \
+	|| fail "report: $(lf debug 2>/dev/null | grep '^zone bf_own')"
+cp "$W/run/state/bf_own.ips" "$W/four.ips"
+# (a removed server's location goes as well)
+four() { cp "$W/four.ips" "$W/run/state/bf_own.ips"; for i in 7 8 9 11; do echo "45.76.10.$i 40.71 -74.01 US $now" >> "$W/run/state/geo.cache"; done; }
+lf remove-servers battlefield 45.76.10.7 45.76.10.11 > "$W/remove.out" 2>&1; a="$(marks)"
+lf remove-servers battlefield_allports 45.76.10.11 45.76.10.8 >> "$W/remove.out" 2>&1; b="$(marks)"
+four; lf remove-servers battlefield >> "$W/remove.out" 2>&1; c="$(marks)"
+four; lf remove-servers battlefield_allports >> "$W/remove.out" 2>&1; d="$(marks)"
+[ "$a|$b|$c|$d" = "45.76.10.8 45.76.10.9 45.76.10.11:any |45.76.10.8 45.76.10.9 |45.76.10.11:any |45.76.10.7 45.76.10.8 45.76.10.9 " ] \
+	&& pass "removing servers, or a list: only from that list" || fail "removed: $a|$b|$c|$d"
+four
+cp "$W/norelays.conf" "$W/lobbyfence.conf"
+[ "$(sent)" = "45.76.10.3 45.76.10.7 45.76.10.8 45.76.10.9 " ] && pass "relays no longer blocked: the marks stay" || fail "relays off: $(sent)"
+# (the zone gone, its finds are kept - in the same two lists)
+awk '$1 == "config" { skip = ($3 == "\047bf_own\047") } !skip' "$W/norelays.conf" > "$W/lobbyfence.conf"
+lf apply >> "$W/apply.out" 2>&1; lf export > "$W/export.txt" 2>>"$W/err"
+[ "$(sec battlefield | sort -t. -k4n | tr '\n' ' ')" = "45.76.10.7 45.76.10.8 45.76.10.9 " ] && sec battlefield_allports | grep -qx 45.76.10.11 && [ "$(sent)" = "45.76.10.3 45.76.10.7 45.76.10.8 45.76.10.9 " ] \
+	&& pass "the zone deleted: its finds are kept in the same two lists" || fail "kept: $(cat "$W/export.txt")"
+lf remove-servers battlefield > /dev/null 2>&1; lf remove-servers battlefield_allports > /dev/null 2>&1
+cp "$W/norelays.conf" "$W/lobbyfence.conf"
+rm -f "$W/run/state/bf_own.ips" "$W/seen.bf_own" "$W/own.bf_own"
+
 # Narrowing ports leaves the game and its learned servers in place.
 echo "45.76.10.6 $now" > "$W/run/state/cod_ps_all.ips"
 echo "45.76.10.6 40.71 -74.01 US $now" >> "$W/run/state/geo.cache"
 sed '/remote_port_ps/d' "$W/lobbyfence.conf" > "$W/next.conf"
 mv "$W/next.conf" "$W/lobbyfence.conf"
 lf apply >> "$W/apply.out" 2>&1 && lf export > "$W/export.txt" 2>>"$W/err"
-[ "$(sec apex)" = 45.76.10.6 ] && [ ! -f "$W/data/zones/cod_ps_all.allports" ] && [ ! -f "$W/data/zones/bf_all.allports" ] \
+[ "$(cut -d' ' -f1 "$W/run/state/cod_ps_all.ips")" = 45.76.10.6 ] && [ ! -f "$W/data/zones/cod_ps_all.allports" ] && [ ! -f "$W/data/zones/bf_all.allports" ] \
 	&& pass "narrowing ports keeps the zone's servers and clears the every-port note" || fail "narrowed: $(cat "$W/export.txt")"
+[ -z "$(sec apex)" ] && [ "$(sec apex_allports)" = 45.76.10.6 ] && ! lf share-servers preview | grep -q '45.76.10.6' \
+	&& pass "...they were found on any port: not sent" || fail "narrowed, sent: $(cat "$W/export.txt")"
+echo 45.76.10.6 > "$W/seen.cod_ps_all"; rm -f "$W/run/cod_ps_all.merged"; lf cycle > "$W/cycle.out" 2>&1; lf export > "$W/export.txt" 2>>"$W/err"
+[ "$(sec apex)" = 45.76.10.6 ] && [ -z "$(sec apex_allports)" ] && lf share-servers preview | grep -q '45.76.10.6' \
+	&& pass "...until the game uses them on its own ports" || fail "seen again: $(cat "$W/export.txt" "$W/cycle.out")"
+rm -f "$W/seen.cod_ps_all"
 
 # the ports check on its own (as the router script has it)
 sed -n '/^ports_cover_all()/,/^}/p' "$REPO/files/usr/sbin/lobbyfence" > "$W/pca.sh"

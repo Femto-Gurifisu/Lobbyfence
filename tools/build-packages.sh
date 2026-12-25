@@ -49,6 +49,7 @@ list() { # platform -> the package's files, one per line
 		asuswrt-merlin)
 			echo asuswrt-merlin/install.sh
 			installer_files asuswrt-merlin/install.sh
+			echo asuswrt-merlin/shell-test.sh
 			echo freshtomato/lobbyfence.conf
 			echo asuswrt-merlin/lagd/lf-lagd.c
 			echo asuswrt-merlin/lagd/build.sh

@@ -80,6 +80,7 @@ var LISTS = {
 	port: [ isPortRange, _('a port or range such as 3074 or 30000-45000') ],
 	remote_port: [ isPortRange, _('a port or range such as 3074 or 30000-45000') ],
 	local_port: [ isPortRange, _('a port or range such as 3074 or 30000-45000') ],
+	tcp_port: [ isPortRange, _('a port or range such as 3074 or 30000-45000') ],
 	country: [ function(s) { return /^[A-Za-z]{2}$/.test(s); }, _('a two-letter country code such as DE or US') ],
 	allow_ip: [ isAddr, _('an IPv4/IPv6 address or subnet') ],
 	block_ip: [ isAddr, _('an IPv4/IPv6 address or subnet') ]
@@ -138,6 +139,11 @@ return view.extend({
 		return uci.save();
 	},
 
+	handleReset: function() {
+		window.clearTimeout(this.timer);
+		return uci.revert().then(function() { window.location.reload(); });
+	},
+
 	/* one input bound to one option */
 	field: function(sid, f) {
 		var self = this, input, err = E('div', { 'class': 'lfs-err', 'style': 'display:none' }), v = uci.get('lobbyfence', sid, f.opt);
@@ -164,9 +170,13 @@ return view.extend({
 		}
 		else if (f.type === 'list') {
 			var rule = LISTS[f.opt];
+			/* as many lines as the list has (2 to 8) */
+			var fit = function() { input.rows = Math.min(8, Math.max(2, input.value.split('\n').length)); };
 			input = E('textarea', { 'class': 'cbi-input-textarea', 'data-opt': f.opt, 'placeholder': f.placeholder || _('one per line'), 'rows': 2 });
 			input.value = L.toArray(v).join('\n');
+			fit();
 			input.addEventListener('input', function() {
+				fit();
 				var items = input.value.split(/[\s,]+/).filter(function(x) { return x !== ''; }), wrong;
 				wrong = items.filter(function(x) { return !rule[0](x); });
 				if (wrong.length) { bad(_('"%s" is not %s').format(wrong[0], rule[1])); return; }
@@ -235,6 +245,10 @@ return view.extend({
 			{ opt: 'remote_port', label: _('Server ports'), type: 'list',
 			  help: _('Ports the game servers use. Without any ports, ALL traffic of the device is filtered.') },
 			{ opt: 'local_port', label: _('Device ports'), type: 'list' },
+			{ opt: 'tcp_port', label: _('Server ports over TCP too'), type: 'list',
+			  help: _('For a zone that filters UDP: server ports to filter over TCP as well. Some games go on over TCP when their server is blocked over UDP (Marvel Rivals: 7700-7799).') },
+			{ opt: 'block_relays', label: _('Block relays'), type: 'flag', def: false,
+			  help: _('Some games reach a blocked server through a relay, on another high port each time. This closes that way: the zone also checks every server on UDP ports from 10000 on by its location - also those of voice chats on its devices -, and always blocks relays that answer from all over the world. For Marvel Rivals this is on from the start.') },
 			{ opt: 'country', label: _('Allowed countries'), type: 'list', help: _('Servers in these countries are allowed in addition to the region on the map.') },
 			{ opt: 'allow_ip', label: _('Always allow'), type: 'list', help: _('Never blocked, e.g. login or matchmaking servers.') },
 			{ opt: 'block_ip', label: _('Always block'), type: 'list' },
@@ -264,7 +278,7 @@ return view.extend({
 					ui.showModal(_('Delete zone'), [
 						E('p', {}, [ _('Delete the zone "%s" and its learned servers?').format(s.label || sid) ]),
 						E('div', { 'class': 'right' }, [
-							E('button', { 'class': 'cbi-button', 'click': function() { ui.hideModal(); } }, [ _('Cancel') ]), ' ',
+							E('button', { 'class': 'cbi-button', 'data-modal-cancel': '1', 'click': function() { ui.hideModal(); } }, [ _('Cancel') ]), ' ',
 							E('button', { 'class': 'cbi-button cbi-button-negative important', 'click': function() {
 								ui.hideModal();
 								uci.remove('lobbyfence', sid);
@@ -296,7 +310,8 @@ return view.extend({
 			{ opt: 'interval', label: _('Learning interval (seconds)'), placeholder: '20', validate: intIn(15, 3600),
 			  help: _('How often newly seen servers are collected, located and filtered.') },
 			{ opt: 'log_blocked', label: _('Log blocked connections'), type: 'flag', def: false,
-			  help: _('A rate-limited line in the system log (Status > Logs) for blocked connection attempts.') },
+			  help: window.LF_PLATFORM === 'tomato' ? _('A rate-limited line in the system log (Status > Logs) for blocked connection attempts.')
+				: _('Writes a rate-limited line to the system log for every dropped connection attempt.') },
 			{ opt: 'geo_url', label: _('Geolocation service'), placeholder: 'http://ip-api.com/batch',
 			  help: _('Batch endpoint compatible with ip-api.com (free, HTTP only, non-commercial use).') },
 			{ opt: 'max_batches', label: _('Lookups per pass'), placeholder: '4', validate: intIn(1, 14),

@@ -49,23 +49,68 @@ config_foreach() {
 	return 0
 }
 
+# A file gets new contents: all of them, or it stays as it is (1). What the
+# command makes of the file goes by way of the shell's memory, and is compared.
+# (On a full flash BusyBox's awk and sed write nothing and still say that it
+# worked: the settings were empty then, with every zone gone.)
+flash_edit() { # file command [argument...]
+	local f="$1" new nl="
+"
+	shift
+	new="$("$@" < "$f" && echo "#lf-all")"
+	case "$new" in *"#lf-all") new="${new%"#lf-all"}"; new="${new%"$nl"}";; *) return 1;; esac
+	_flash_text 2>/dev/null > "$f.tmp" && _flash_text | cmp -s - "$f.tmp" && _flash_sync "$f.tmp" && mv "$f.tmp" "$f" && return 0
+	rm -f "$f.tmp"
+	return 1
+}
+# A new file's contents onto the flash for good, before it takes the old one's
+# place: on UBIFS (newer Asus routers) a power cut in the half minute after a
+# save left an empty file otherwise.
+_flash_sync() { # file
+	if type fsync >/dev/null 2>&1; then fsync "$1"; elif sync --help 2>&1 | grep -q FILE; then sync "$1"; fi 2>/dev/null
+	return 0
+}
+# (its $new, as a here-document: in Asuswrt-Merlin's shell "printf" and "[" are
+# programs, and a program takes no more than 128 KB)
+_flash_text() {
+	case "$new" in '') return 0;; esac
+	cat <<EOF
+$new
+EOF
+}
+
 # one edit, applied to the live file and to changes waiting on the web page
-_lf_conf_edit() { # op sec opt val
-	local f
+_lf_conf_both() { # command [argument...]
+	local f bad=0
 	for f in "$LF_CONF_FILE" "$LF_CONF_STAGED"; do
 		[ -f "$f" ] || continue
-		awk -v mode=edit -v op="$1" -v sec="$2" -v opt="$3" -v val="$4" -f "$LF_CONF_AWK" "$f" > "$f.tmp" && \
-			mv "$f.tmp" "$f"
+		flash_edit "$f" "$@" || bad=1
 	done
+	return "$bad"
+}
+_lf_conf_edit() { # op sec opt val
+	_lf_conf_both awk -v mode=edit -v op="$1" -v sec="$2" -v opt="$3" -v val="$4" -f "$LF_CONF_AWK"
+}
+# many of them, written once: the changes first, then the settings
+_lf_conf_batch() { # changes
+	{
+		cat <<EOF
+$1
+#lf-settings
+EOF
+		cat
+	} | awk -v mode=batch -f "$LF_CONF_AWK"
 }
 
 # uci [-q] get|set|add_list|del_list|delete|commit lobbyfence.<section>[.<option>][=<value>]
+# uci [-q] batch: lines "add_list|del_list lobbyfence.<section>.<option>=<value>"
 uci() {
 	local _q=0 _cmd _p _v _sec _opt _rest
 	[ "$1" = -q ] && { _q=1; shift; }
 	_cmd="$1"; _p="$2"
 	case "$_cmd" in
 		commit|changes|revert) return 0;;
+		batch) _lf_conf_both _lf_conf_batch "$(cat)"; return;;
 	esac
 	case "$_p" in *=*) _v="${_p#*=}"; _p="${_p%%=*}";; *) _v="";; esac
 	case "$_p" in lobbyfence.*) _rest="${_p#lobbyfence.}";; *) return 1;; esac

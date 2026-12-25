@@ -97,6 +97,7 @@ def main():
                         if act != "unlist":
                             rules[act].append(ip)
                     state.setdefault("execs", []).append(cmd)
+                    STATUS["zones"][0].update({k: list(rules[k]) for k in ("allow", "block")})   # (write_status)
                     res = {"code": 0, "stdout": json.dumps({"ok": True, "allow": rules["allow"], "block": rules["block"]})}
                 elif cmd[:1] == ["live"]:
                     res = {"code": 0, "stdout": json.dumps({"time": 1700000500, "zones": {"game": {"active": {}, "rate": {}, "active_window": 15, "packets": 10, "blocked": 1, "open_left": 0, "opened": 0}}})}
@@ -159,6 +160,8 @@ def main():
                 else:
                     route.fulfill(status=204, body="")
             pg.route("http://router.test/cgi-bin/luci/admin/uci/**", uci_http)
+            pg.route("http://router.test/cgi-bin/luci/admin/menu*", lambda r: r.fulfill(content_type="application/json", body=json.dumps({"children": {"admin": {"children": {
+                "services": {"title": "Services", "children": {"lobbyfence": {"title": "LobbyFence", "children": {"map": {"title": "Map"}, "zones": {"title": "Zones"}}}}}}}}})))
             pg.route("http://router.test/cgi-bin/cgi-exec*", lambda r: r.fulfill(status=200, body=""))   # LuCI's reachability probe
             def dist(route):
                 f = DIST / route.request.url.split("/dist/")[1].split("?")[0]
@@ -184,6 +187,57 @@ def main():
             return
         page.wait_for_function("document.querySelector('.lf-panel').innerText.includes('Running')", timeout=15000)
         check("real LuCI: router status shown (file read + service list through ubus)", "Game packets: 10" in page.locator(".lf-panel").inner_text())
+        # LuCI makes a tab bar of its own for elements with a "data-tab" when a page has loaded: an empty one, three
+        # grey stubs, stood above Allowed / Blocked / Unknown on a GL.iNet router
+        page.evaluate("() => L.require('ui').then(ui => ui.tabs.init())")
+        check("real LuCI: its own tab code leaves the lists' tabs alone", page.locator(".lf-app .lf-tab").count() == 3 and page.locator(".lf-app ul.cbi-tabmenu").count() == 0
+              and page.locator(".lf-app [data-tab-active]").count() == 0, page.locator(".lf-app ul.cbi-tabmenu").count())
+        # every released LuCI writes "null" for an empty item in a list of elements (E(..., [ x ? E(...) : null ])):
+        # no window and no part of the page may show such a word
+        stray = """() => { const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            while (w.nextNode()) { const n = w.currentNode, t = n.nodeValue.trim();
+                if (!n.parentElement.closest('script,style,textarea') && /^(null|undefined|NaN|false|true|\\[object \\w+\\])+$/.test(t)) out.push(n.parentElement.tagName + '.' + n.parentElement.className + ': ' + t); }
+            return out; }"""
+        windows = ["openUpdate()", "confirmForgetAll()", "openRuleDialog(v.servers[0])", "restoreEarlier()", "openDebug()", "openServersFile()", "openCircleAt()", "openHome()",
+                   "openLists('allow')", "openLists('block')", "confirmDeleteZone()", "openPortsSeen()", "openChangeGame()", "openDevices()", "openNewZone()"]
+        for title, problems in (("nothing recorded", None), ("a crash and an error recorded", {"crashes": 1, "crash_time": 1700000300, "error": "test", "error_time": 1700000300})):
+            if problems:
+                STATUS["problems"] = problems
+                page.evaluate("() => L.require('view.lobbyfence.map').then(v => v.refresh())")
+            found, opened = page.evaluate(stray), 0
+            for w in windows:
+                n = page.evaluate("""([ w, stray ]) => L.require('view.lobbyfence.map').then(v => { let r; try { r = (new Function('v', 'return v.' + w))(v); } catch (e) { return [ 'threw: ' + e.message ]; }
+                    return Promise.race([ Promise.resolve(r).catch(() => null), new Promise(ok => setTimeout(ok, 1500)) ]).then(() => new Promise(ok => setTimeout(ok, 150))).then(() => {
+                        const shown = document.body.classList.contains('modal-overlay-active'), bad = (0, eval)(stray)(); L.ui.hideModal(); return shown ? bad.concat('open') : bad; }); })""", [w, stray])
+                opened += "open" in n
+                found += [w + " -> " + x for x in n if x != "open"]
+            check(f"real LuCI: no window shows a stray 'null' or 'undefined' ({title})", not found, found)
+            check(f"real LuCI: ...and the windows did open ({title})", opened >= len(windows) - 1, f"{opened} of {len(windows)}")
+        STATUS.pop("problems", None)
+        page.evaluate("() => L.require('view.lobbyfence.map').then(v => v.refresh())")
+        # Escape in a window does what its Cancel / Close does and nothing else. LuCI 24.10 by itself presses the first
+        # button it finds in it: in the Home window "Show home" (in 1.5.1 "Add circle at home": a change of the zone)
+        page.evaluate("""() => L.require('view.lobbyfence.map').then(v => { const own = window.__own = {}; window.__did = [];
+            [ 'setHomePin', 'setHome', 'flyTo', 'setRule', 'deleteZone', 'forget', 'placeCircle', 'stage', 'setFull', 'select' ].forEach(n => { own[n] = v[n]; v[n] = function() { window.__did.push(n); }; });
+            own.home = v.home; own.homePin = v.homePin; v.home = () => ({ lat: 50.11, lon: 8.68, label: 'Home town' }); v.homePin = () => false; })""")
+        stays, closed = [], 0
+        for w in windows:
+            page.evaluate("""w => L.require('view.lobbyfence.map').then(v => { window.__did = []; try { const r = (new Function('v', 'return v.' + w))(v); if (r && r.catch) r.catch(() => {}); } catch (e) {} })""", w)
+            page.wait_for_timeout(200)
+            if not page.evaluate("document.body.classList.contains('modal-overlay-active')"):
+                continue
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
+            did = page.evaluate("[ document.body.classList.contains('modal-overlay-active'), window.__did ]")
+            if did[0] or [x for x in did[1] if x not in ("setHome",)] or "setHome" in did[1]:
+                stays.append([w, did])
+            closed += not did[0]
+            page.evaluate("() => L.ui.hideModal()")
+        page.evaluate("() => L.require('view.lobbyfence.map').then(v => { Object.keys(window.__own).forEach(n => { delete v[n]; if (v[n] !== window.__own[n]) v[n] = window.__own[n]; }); })")
+        check("real LuCI: Escape closes every window, and does nothing else", not stays and closed >= len(windows) - 1, [stays, closed])
+        gone = page.evaluate("""() => L.require('view.lobbyfence.map').then(v => { const s = v.servers, a = v.forgetButton.disabled; v.servers = []; v.renderServers();
+            const b = v.forgetButton.disabled; v.servers = s; v.renderServers(); return [ a, b, v.forgetButton.disabled, s.length > 0 ]; })""")
+        check("real LuCI: 'Clear' can be pressed only when there are servers to forget", gone == [False, True, False, True], gone)
         # the (possibly large) server list is only downloaded when its revision changes
         n0 = len(state.get("server_reads", []))
         page.evaluate("""() => L.require('view.lobbyfence.map').then(v => { window.__draws = 0; const d = v.drawServers;
@@ -259,24 +313,26 @@ def main():
         # home: type a ZIP, pick the suggestion -> saved and drawn as a pin on the real map
         def photon(route):
             route.fulfill(content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body=json.dumps({"type": "FeatureCollection", "features": [
-                {"geometry": {"coordinates": [-71.0, 42.41]}, "properties": {"postcode": "02151", "name": "<img src=x onerror=window.__xss=1>Revere", "city": "Revere", "state": "Massachusetts", "country": "United States"}}]}))
+                {"geometry": {"coordinates": [-87.64, 41.88]}, "properties": {"postcode": "60606", "name": "<img src=x onerror=window.__xss=1>Chicago", "city": "Chicago", "state": "Illinois", "country": "United States"}}]}))
         page.route("https://photon.komoot.io/**", photon)
         page.route("https://nominatim.openstreetmap.org/**", lambda r: r.fulfill(content_type="application/json", headers={"Access-Control-Allow-Origin": "*"}, body="[]"))
-        page.locator(".lf-bar").get_by_role("button", name="Home").click()
+        page.locator(".lf-bar").get_by_role("button", name="View").click()
+        page.locator(".lf-menu .lf-mbtn").click()
         hm = page.locator(".modal")
-        hm.locator("input.cbi-input-text").press_sequentially("02151", delay=40)
-        hm.get_by_role("button", name="02151", exact=False).first.click()
+        hm.locator("input.cbi-input-text").press_sequentially("60606", delay=40)
+        hm.get_by_role("button", name="60606", exact=False).first.click()
         page.wait_for_timeout(2500)
         g = {}
         for x in state["sets"]:
             if x.get("section") == "globals":
                 g.update(x.get("values", {}))
         check("real LuCI: text from the address search can't run code (shown as text)", page.evaluate("window.__xss") is None)
-        check("real LuCI: home saved to the router", g.get("home") == "42.41000,-71.00000" and "Revere" in g.get("home_label", ""), g)
+        check("real LuCI: home saved to the router", g.get("home") == "41.88000,-87.64000" and "Chicago" in g.get("home_label", ""), g)
         hasimg = page.evaluate("""() => L.require('view.lobbyfence.map').then(v => { const m = v.map;
             return !!(m && m.getLayer('lf-home') && m.hasImage(m.getLayoutProperty('lf-home', 'icon-image'))); })""")
         check("real LuCI: home pin drawn on the map", hasimg)
-        page.locator(".lf-bar").get_by_role("button", name="Home").click()
+        page.locator(".lf-bar").get_by_role("button", name="View").click()
+        page.locator(".lf-menu .lf-mbtn").click()
         page.wait_for_timeout(300)
         check("real LuCI: the odd name is displayed literally", page.locator(".modal").get_by_text("<img src=x", exact=False).count() >= 1 and page.evaluate("window.__xss") is None)
         page.keyboard.press("Escape")
@@ -368,6 +424,8 @@ def main():
               and any("<img src=x" in o for o in opts), opts)
         # the game list in LuCI's dialog: in the dialog's layer, on top, inside the window - and Escape
         # closes only the list (LuCI closes the whole dialog on Escape)
+        modal.locator("select").first.scroll_into_view_if_needed()   # (no theme here: the dialog can sit below the page, and scrolling closes the list)
+        page.wait_for_timeout(400)
         modal.locator("select").first.click()
         info = page.evaluate("""() => { const b = document.querySelector('.lf-pagelist'); if (!b) return null;
             const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + 30, r.top + 30);
@@ -472,6 +530,36 @@ def main():
               ok and all("/luci-static/lobbyfence/" in h for h in on) and menus != "none"
               and off == ["/luci-static/theme/app-icon.png", "/luci-static/theme/logo.png", "/luci-static/theme/manifest.json"], [on, menus, off])
         ph.close()
+
+        # a page zoomed to 80 %, a screen scaled to 125 %: the cards on the map stay on whole screen pixels while
+        # it is zoomed (between two pixels the browser, which moves them as pictures, shows their text blurred)
+        for scale in (0.8, 1.25):
+            zc = b.new_context(viewport={"width": 1600, "height": 1000}, device_scale_factor=scale)
+            zp = zc.new_page()
+            zp.on("pageerror", lambda e: errs.append(str(e)))
+            routes(zp)
+            zp.goto("http://router.test/cgi-bin/luci/admin/services/lobbyfence/map")
+            zp.wait_for_function("document.querySelector('.lf-app') && document.querySelector('.maplibregl-canvas')", timeout=30000)
+            zp.wait_for_function("document.querySelector('.lf-panel').innerText.includes('Running')", timeout=15000)
+            where = """sel => { const m = new DOMMatrixReadOnly(getComputedStyle(document.querySelector(sel)).transform), d = devicePixelRatio; return [ m.m41 * d, m.m42 * d ]; }"""
+            view = "f => L.require('view.lobbyfence.map').then(v => { %s; })"
+            box = zp.locator(".maplibregl-canvas").bounding_box()
+            for card, opener in ((".lf-server-popup", "v.map.jumpTo({ center: [ 9.4, 49.6 ], zoom: 3 }); v.openPopup([ 8.68, 50.11 ], [ '45.10.0.1' ], 'DE')"),
+                                 (".lf-homepop", "v.popup.remove(); v.setHome(50.11, 8.68, 'Test'); v.map.jumpTo({ center: [ 9.4, 49.6 ], zoom: 3 }); v.openHomePopup()")):
+                zp.evaluate(view % opener)
+                zp.wait_for_selector(card, timeout=5000)
+                zp.mouse.move(box["x"] + box["width"] * .4, box["y"] + box["height"] * .62)
+                seen = [zp.evaluate(where, card)]
+                for dy in (-120, -240, 120, -60, 360, -180):
+                    zp.mouse.wheel(0, dy)
+                    zp.wait_for_timeout(120)
+                    seen.append(zp.evaluate(where, card))    # (on the way)
+                    zp.wait_for_timeout(600)
+                    seen.append(zp.evaluate(where, card))    # (and when it stopped)
+                worst = max(abs(x - round(x)) for xy in seen for x in xy)
+                check(f"real LuCI at {round(scale * 100)} %: the {'server' if 'server' in card else 'home'} card stays on whole screen pixels while the map is zoomed (sharp text)",
+                      worst < 0.03 and len({tuple(map(round, xy)) for xy in seen}) > 6, [worst, seen[:4]])
+            zc.close()
 
         real = [e for e in errs if "favicon" not in e and "404" not in e]
         check("real LuCI: no JavaScript errors", not real, real[:4])

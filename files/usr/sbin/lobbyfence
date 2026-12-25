@@ -11,7 +11,13 @@
 # some firmware (Asus) runs scripts with umask 0
 umask 022
 
-LF_VERSION="1.5.1"
+# the SSH window a command was typed in can close: that ends nothing half way (a
+# restart would leave LobbyFence off), and not the learning loop started there.
+# Asus's shell has no job control, so all of it gets the window's SIGHUP - and its
+# BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
+trap '' HUP
+
+LF_VERSION="1.5.2"
 # Increment for each test package of this version. Leave empty for a release.
 LF_TEST_BUILD=""
 LF_DISPLAY_VERSION="$LF_VERSION${LF_TEST_BUILD:+ Test $LF_TEST_BUILD}"
@@ -65,6 +71,37 @@ REPORT_EVERY=604800
 REPORT_GAP=21600
 # seconds without packets from the device after which a server is no longer "active now"
 LF_NOW_TIMEOUT=15
+# Addresses that are nowhere: an accelerator's, which answer from the nearest of
+# its entries all over the world (anycast). Whatever a geolocation service says
+# (London, for these), where the server behind one is it can't tell - so they
+# count as "can't be located", and no lookup is spent on them.
+# Alibaba Cloud's Anycast EIP: Marvel Rivals has one for each of its servers.
+# (each network /16 or smaller)
+LF_NOWHERE="139.95.0.0/18"
+# Relays: the same kind of addresses, which a zone with "block_relays" always
+# blocks. With its server blocked over UDP and TCP, Marvel Rivals goes on through
+# one: at once through Alibaba Cloud's, after 20 seconds through Amazon's Global
+# Accelerator - there on another high port each time (UDP 46920, 33237, TCP 33288) -
+# and with those blocked through an ordinary server (UDP 40338, Alibaba Cloud).
+# So such a zone also checks every server on the UDP ports from LF_RELAY_PORT on, by
+# its location like those on its own ports. Lower ones are other games' (VALORANT's
+# servers, 7000-8000, are behind Amazon's accelerator as well - that is why these are
+# not simply nowhere for every zone). Over TCP, from LF_RELAY_TPORT on, it blocks
+# these and the servers it knows to be outside; any other is left alone: logins are
+# on such ports too (EA's on 42230), lobbies and chats on lower ones (Marvel Rivals'
+# on 10201 and 12101).
+# Amazon's as it publishes them (ip-ranges.json, service GLOBALACCELERATOR,
+# 2026-12-24; no game server on EC2 is in them).
+LF_RELAYS="$LF_NOWHERE
+1.178.172.0/23 1.179.14.0/23 1.179.60.0/23 3.2.4.0/23 3.2.8.0/21 3.2.48.0/21 3.2.56.0/22 3.2.60.0/23
+3.3.0.0/23 3.3.6.0/23 3.3.8.0/21 3.33.128.0/17 13.248.96.0/21 13.248.104.0/23 13.248.107.0/24 13.248.108.0/22
+13.248.112.0/20 13.248.128.0/17 15.197.0.0/19 15.197.32.0/21 15.197.64.0/19 15.197.128.0/17 23.238.128.0/17 24.110.0.0/21
+35.34.96.0/21 35.34.104.0/22 35.34.108.0/24 35.54.16.0/20 35.71.128.0/17 52.223.0.0/17 54.230.192.0/21 63.246.120.0/21
+66.182.96.0/20 75.2.0.0/17 76.223.0.0/17 76.223.169.0/24 93.77.128.0/19 99.77.188.0/23 99.77.190.0/24 99.82.156.0/22
+99.82.160.0/20 99.83.96.0/21 99.83.104.0/22 99.83.108.0/23 99.83.110.0/24 99.83.128.0/17 103.14.4.0/23 159.248.133.0/24
+166.117.0.0/16 192.157.72.0/23"
+LF_RELAY_PORT=10000
+LF_RELAY_TPORT=20000
 
 . "${LF_FUNCTIONS:-/lib/functions.sh}"
 LF_FW="${LF_FW:-nft}"
@@ -78,18 +115,26 @@ now() { date +%s; }
 
 # hundredths of a second since boot, without starting a program (the learning
 # pass times its steps with it)
-cs_now() {
+cs_now() { # VAR
 	local u r
-	read -r u r < /proc/uptime 2>/dev/null || { echo 0; return; }
+	read -r u r < /proc/uptime 2>/dev/null || u=0
 	case "$u" in *.??) u="${u%.*}${u#*.}";; *) u="${u%.*}00";; esac
 	while :; do case "$u" in 0?*) u="${u#0}";; *) break;; esac; done
-	echo "$u"
+	eval "$1=\$u"
 }
 
 # timestamps are only trusted once the clock has been set (NTP). Asus routers
 # start at 2024-01-01 until then (the limit used to be that very date); this
 # version did not exist before 2026
 clock_ok() { [ "$(now)" -gt 1767225600 ]; }
+# has the router been up for an hour? (yes when it can't be told)
+up_an_hour() {
+	local u r
+	read -r u r 2>/dev/null < "${LF_PROC_UPTIME:-/proc/uptime}" || return 0
+	u="${u%%.*}"
+	is_uint "$u" || return 0
+	[ "$u" -ge 3600 ]
+}
 
 log() {
 	local lvl="$1"; shift
@@ -142,6 +187,12 @@ lfawk() { local op="$1"; shift; awk -v op="$op" -f "$LF_AWK" "$@"; }
 # BusyBox builds, e.g. FreshTomato's)
 have() { type "$1" >/dev/null 2>&1; }
 
+# lines sorted by number, the largest first: by field $1, then by field $2. Not with
+# "sort -k": FreshTomato's sort takes the option and sorts by the whole line anyway
+largest_first() {
+	awk -v a="$1" -v b="${2:-$1}" '{ printf "%016.0f %016.0f %s\n", 1e15 - $a, 1e15 - $b, $0 }' | sort | cut -d' ' -f3-
+}
+
 is_uint() { case "$1" in ''|*[!0-9]*) return 1;; esac; return 0; }
 
 # is this pid a running LobbyFence learning loop? (a pid from a file can name
@@ -181,19 +232,27 @@ words_fix() {
 
 # (no < > either: some router web servers treat "<%" in a file as code)
 json_str() { printf '%s' "$1" | tr -d '"\\\000-\037<>'; }
+# the same into a variable, without starting a program for plain text: json_var VAR text
+json_var() {
+	local _j="$2"
+	case "$_j" in *[!A-Za-z0-9\ .,:\;_/@+=\(\)\'%#\&*!?-]*) _j="$(json_str "$_j")";; esac
+	eval "$1=\$_j"
+}
 
 # (always a number: a file removed between the test and the read counts 0, quietly)
 lines() { [ -f "$1" ] && { wc -l < "$1"; } 2>/dev/null | awk '{ n = $1 } END { print n + 0 }' || echo 0; }
 
 # The RAM folder is root's own: a link, or a folder someone else put in its
 # place in /tmp before LobbyFence started, is removed - never written through.
+DIRS_SEEN=""
 ensure_dirs() {
 	local o
+	[ -n "$DIRS_SEEN" ] && [ -d "$LF_STATE" ] && return 0
 	o="$(ls -ldn "$LF_RUN" 2>/dev/null | awk '{ print substr($1, 1, 1) $3 (substr($1, 6, 1) substr($1, 9, 1) ~ /w/ ? "w" : "") }')"
 	[ -z "$o" ] || [ "$o" = d0 ] || [ "$o" = d0w ] || rm -rf "$LF_RUN"
 	# (made before 1.4.8 where scripts run with umask 0: writable by every program, its files too)
 	[ "$o" = d0w ] && chmod -R go-w "$LF_RUN"
-	mkdir -p "$LF_RUN" "$LF_STATE"
+	mkdir -p "$LF_RUN" "$LF_STATE" && DIRS_SEEN=1 && ADDR_BAD="$LF_RUN/addr.bad.$$"
 }
 
 # lock_acquire [seconds]: waits for another LobbyFence command (90 s at most,
@@ -202,7 +261,8 @@ ensure_dirs() {
 # it starts again (with four times the limit as the end of all waiting).
 lock_acquire() {
 	local tries=0 total=0 pid was="-" max="${1:-90}"
-	ensure_dirs
+	# (every command that changes something comes by here, the learning loop with each pass)
+	DIRS_SEEN=""; ensure_dirs
 	while ! mkdir "$LF_RUN/lock" 2>/dev/null; do
 		pid="$(cat "$LF_RUN/lock/pid" 2>/dev/null)"
 		[ "$pid" = "$$" ] && return 0
@@ -250,7 +310,7 @@ lock_release() {
 # 30 seconds - uclient-fetch's and wget's -T only limit a silence, and curl's
 # --max-filesize doesn't stop every kind of answer.
 http_post() { # url body [header-file] -> response on stdout (headers to the file if the tool can)
-	local out="$LF_RUN/http.$$" pid n=0
+	local out="$LF_RUN/http.$$" pid guard
 	if have curl; then
 		curl -fsS -m 25 --max-filesize 1048576 ${3:+-D "$3"} --data-binary "$2" "$1" 2>/dev/null | dd bs=1024 count=1024 2>/dev/null
 		return 0
@@ -261,12 +321,19 @@ http_post() { # url body [header-file] -> response on stdout (headers to the fil
 		wget -q -T 25 -O - --post-data="$2" "$1" 2>/dev/null | dd bs=1024 count=1024 2>/dev/null > "$out" &
 	fi
 	pid=$!
-	while kill -0 "$pid" 2>/dev/null; do
-		[ "$n" -ge 30 ] && { kill "$pid" 2>/dev/null; break; }
-		sleep 1
-		n=$((n + 1))
-	done
+	# A small helper counts the 30 seconds, and the answer is taken the moment it
+	# is in. (Looking once a second whether it was there made every lookup a
+	# second longer, and Test API showed 1000 ms and more for a service that had
+	# answered in 60. A process of its own, not a part of this one: the routers
+	# know the learning loop by its command line.)
+	sh -c 'for a in 1 2 3 4 5 6; do for b in 1 2 3 4 5; do sleep 1; kill -0 "$1" 2>/dev/null || exit 0; done; done; kill "$1"' \
+		lf-guard "$pid" < /dev/null > /dev/null 2>&1 &
+	guard=$!
 	wait "$pid" 2>/dev/null
+	# (a signal this command catches ends "wait" before the answer is in)
+	while [ "$?" -gt 128 ] && kill -0 "$pid" 2>/dev/null; do wait "$pid" 2>/dev/null; done
+	kill "$guard" 2>/dev/null
+	wait "$guard" 2>/dev/null
 	cat "$out" 2>/dev/null
 	rm -f "$out"
 }
@@ -347,6 +414,12 @@ zone_load() {
 	config_get Z_LPORT "$s" local_port
 	config_get Z_RPORT "$s" remote_port
 	config_get Z_PORT "$s" port
+	# server ports it filters over TCP as well, whatever its protocol: some games go
+	# on over TCP when their server is blocked over UDP
+	config_get Z_TPORT "$s" tcp_port
+	# the relays a game reaches a blocked server through: the known ones (LF_RELAYS) are
+	# always blocked, and the servers on every high port are checked as well
+	config_get_bool Z_RELAYS "$s" block_relays 0
 	# PC & console games: the device type the zone's ports are for (platform),
 	# each device's own type when it differs ("device_type": "<device>=<type>")
 	# and the ports of a type that uses others (remote_port_<type>, port_<type>,
@@ -397,6 +470,11 @@ zone_load() {
 	zone_groups
 }
 
+# the relays the loaded zone blocks, on one line (for awk; none: nothing)
+zone_relays() { [ "$Z_RELAYS" != 1 ] || echo $LF_RELAYS; }
+# ...and from which ports on it checks every server: "<over UDP> <over TCP>"
+zone_rports() { [ "$Z_RELAYS" != 1 ] || echo "$LF_RELAY_PORT $LF_RELAY_TPORT"; }
+
 # The device types of PC & console games (the map page's PLATFORMS)
 LF_TYPES="pc ps xbox switch"
 
@@ -441,6 +519,7 @@ group_tag() { case "$1" in xbox) G_TAG=xb;; switch) G_TAG=sw;; *) G_TAG="$1";; e
 # One group of the loaded zone (zone_group "" - the devices on the zone's
 # ports - or zone_group <type>): its devices' addresses G_DEV4 / G_DEV6 / G_MACS
 # (as addr_list / mac_list give them), its ports G_LPORT / G_RPORT / G_PORT and
+# G_TPORT (server ports also filtered over TCP) and
 # G_TAG, the part of its sets' and chains' names after "<zone>_" ("" for the
 # zone's own ports: the names as they always were)
 zone_group() {
@@ -451,48 +530,92 @@ zone_group() {
 		eval "d=\"\$Z_GDEV_$1\"; G_LPORT=\"\$Z_LPORT_$1\"; G_RPORT=\"\$Z_RPORT_$1\"; G_PORT=\"\$Z_PORT_$1\""
 		group_tag "$1"
 	fi
-	G_DEV4="$(addr_list 4 $d)"; G_DEV6="$(addr_list 6 $d)"; G_MACS="$(mac_list $d)"
+	G_TPORT="$Z_TPORT"
+	# (a zone that filters TCP anyway: more ports of its own - or, without any, it has them all)
+	if [ "$Z_PROTO" != udp ] && [ -n "$G_TPORT" ]; then
+		[ -z "$G_LPORT$G_RPORT$G_PORT" ] || G_PORT="${G_PORT:+$G_PORT }$G_TPORT"
+		G_TPORT=""
+	fi
+	G_DEV4=""; G_DEV6=""; G_MACS=""
+	[ -n "$d" ] || return 0
+	# (addresses only: letters, digits and .:/ between the quotes)
+	eval "$(addr_split -v vars=1 -v badf="$ADDR_BAD" <<EOF
+$d
+EOF
+)"
+	addr_bad
 }
 
-# "3074 3075-3079" -> "{ 3074, 3075-3079 }" (empty when no valid ports)
+# "3076-3079,3077 3074" -> "{ 3074, 3076-3079 }" (empty when no valid ports): in order, and what
+# overlaps or touches made one - nft 0.9 (GL.iNet's firmware 4.x, OpenWrt 21.02) loses a port of a
+# list in which three entries overlap: 10001 of "5000-30000, 9999-10001, 10000"
 port_set() {
-	local out="" t a b
-	for t in $(echo "$1" | tr ',' ' '); do
-		case "$t" in
-			*[!0-9-]*|-*|*-|*-*-*) log warning "zone $Z_ID: ignoring bad port '$t'"; continue;;
+	local l out=""
+	while read -r l; do
+		case "$l" in
+			"") ;;
+			"! "*) log warning "zone $Z_ID: ignoring bad port '${l#! }'";;
+			*) out="{ $l }";;
 		esac
-		a="${t%-*}"; b="${t#*-}"
-		# ("03074": the firewall tools could read a leading 0 as octal)
-		num_fix a b
-		if [ "$a" -lt 1 ] || [ "$b" -gt 65535 ] || [ "$b" -lt "$a" ]; then
-			log warning "zone $Z_ID: ignoring bad port '$t'"; continue
-		fi
-		[ "$a" = "$b" ] && t="$a" || t="$a-$b"
-		out="${out:+$out, }$t"
-	done
-	[ -n "$out" ] && echo "{ $out }"
+	done <<EOF
+$(echo "$1" | awk '
+	{
+		n = split($0, t, /[ \t,]+/)
+		for (i = 1; i <= n; i++) {
+			if (t[i] == "") continue
+			k = split(t[i], p, "-"); a = p[1]; b = p[k]
+			# ("03074": BusyBox awk 1.33 and older read a number with a 0 in front as octal)
+			sub(/^0+/, "", a); sub(/^0+/, "", b); a += 0; b += 0
+			if (t[i] !~ /^[0-9]+(-[0-9]+)?$/ || a < 1 || b > 65535 || b < a) { print "! " t[i]; continue }
+			for (j = ++m; j > 1 && lo[j - 1] > a; j--) { lo[j] = lo[j - 1]; hi[j] = hi[j - 1] }
+			lo[j] = a; hi[j] = b
+		}
+	}
+	END {
+		for (i = 1; i <= m; i = j) {
+			e = hi[i]
+			for (j = i + 1; j <= m && lo[j] <= e + 1; j++) if (hi[j] > e) e = hi[j]
+			printf "%s%s", (i > 1 ? ", " : ""), (e > lo[i] ? lo[i] "-" e : e)
+		}
+	}')
+EOF
+	[ -n "$out" ] && echo "$out"
+}
+
+# sorts the addresses among the tokens on stdin: options as in lobbyfence.awk
+# (nft: only ranges in the generated set are collapsed; the configured list
+# still includes individual hosts if a covering range is later removed)
+addr_split() {
+	case "${LF_FW:-nft}" in nft) lfawk addr_split -v nft=1 "$@";; *) lfawk addr_split "$@";; esac
+}
+
+# what is no address among them is left in a file (hardly ever): said here
+# (no file before the RAM folder is there: a status or a report before the first start)
+ADDR_BAD=""
+addr_bad() {
+	local ad
+	[ -n "$ADDR_BAD" ] && read -r ad 2>/dev/null < "$ADDR_BAD" || return 0
+	while read -r ad; do log warning "zone $Z_ID: ignoring invalid address '$ad'"; done < "$ADDR_BAD"
+	rm -f "$ADDR_BAD"
 }
 
 # addresses of one family, comma separated: addr_list <4|6> <tokens...>
 addr_list() {
-	local f="$1" intervals=""; shift
+	local f="$1" b="$ADDR_BAD"; shift
 	[ $# -gt 0 ] || return 0
-	# Only collapse ranges in the generated nft set. The configured list
-	# still includes individual hosts if a covering range is later removed.
-	[ "${LF_FW:-nft}" = nft ] && intervals="$f"
-	echo "$@" | tr ' ' '\n' | lfawk addrs -v nft_family="$intervals" | while read -r fa ad; do
-		if [ "$fa" = bad ]; then
-			[ "$f" = 4 ] && log warning "zone $Z_ID: ignoring invalid address '$ad'"
-		elif [ "$fa" = "$f" ]; then
-			echo "$ad"
-		fi
-	done | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g'
+	[ "$f" = 4 ] || b=""
+	addr_split -v only="$f" -v badf="$b" <<EOF
+$*
+EOF
+	[ "$f" != 4 ] || addr_bad
 }
 
 # MAC addresses among the given tokens, comma separated
 mac_list() {
 	[ $# -gt 0 ] || return 0
-	echo "$@" | tr ' ' '\n' | lfawk addrs | awk '$1 == "mac" { print $2 }' | sort -u | tr '\n' ',' | sed 's/,$//; s/,/, /g'
+	addr_split -v only=mac <<EOF
+$*
+EOF
 }
 
 # the interfaces the default routes leave through (the internet side): their
@@ -637,7 +760,7 @@ resolve_macs() {
 # fw-nft.sh (OpenWrt, nftables) or fw-ipt.sh (FreshTomato, iptables + ipset)
 # and the ones built on it (fw-merlin.sh, fw-ddwrt.sh).
 # They provide fw_exists, fw_build, fw_commit, fw_post_apply, fw_remove,
-# fw_check, fw_zone_servers, fw_zone_mip, fw_load_sets, fw_seen, fw_now,
+# fw_check, fw_zone_servers, fw_zone_mip, fw_load_sets, fw_seen, fw_own, fw_now,
 # fw_open_left, fw_override, fw_status_json and counters_load. Some also
 # have fw_complete (are all the rules there?) and fw_tick (every 2 s).
 
@@ -683,12 +806,25 @@ mark_dirty() { touch "$LF_RUN/dirty_$1"; }
 # Room on the flash / JFFS for what LobbyFence saves: it never uses the last
 # LF_FLASH_RESERVE KB (256) - a full flash can stop the router saving its own
 # settings. Where the free space can't be told (a RAM folder), it is allowed.
-flash_room() { # folder bytes -> 0 when they fit
-	local size free
-	set -- "$1" "$2" $(df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')
-	size="$3"; free="$4"
-	is_uint "$size" && is_uint "$free" && [ "$size" -gt 0 ] || return 0
-	[ $((free - ($2 + 1023) / 1024)) -ge "${LF_FLASH_RESERVE:-256}" ]
+# (worked out in awk: the KB free on a USB disk of 4 TB are more than a 32-bit shell can count)
+flash_room() { # folder bytes [KB to leave: 256] -> 0 when they fit
+	df -Pk "$1" 2>/dev/null | awk -v need="$2" -v keep="${3:-${LF_FLASH_RESERVE:-256}}" '
+		NR == 2 && $2 ~ /^[0-9]+$/ && $4 ~ /^[0-9]+$/ && $2 > 0 { full = ($4 - int((need + 1023) / 1024) < keep + 0) }
+		END { exit (full ? 1 : 0) }'
+}
+# room to write the settings anew? (On a full flash an empty file could take
+# their place: BusyBox's awk, and OpenWrt's uci as well, don't notice it.)
+conf_room() {
+	local c="${LF_CONF_FILE:-${UCI_CONFIG_DIR:-/etc/config}/$LF_CONFIG}"
+	flash_room "${c%/*}" 16384 "${LF_CONF_RESERVE:-4}"
+}
+
+# A new file's contents onto the flash for good, before it takes the old one's
+# place: on UBIFS (OpenWrt, newer Asus routers) a power cut in the half minute
+# after that left an empty file otherwise - every server learned so far gone.
+flash_sync() { # file
+	if type fsync >/dev/null 2>&1; then fsync "$1"; elif sync --help 2>&1 | grep -q FILE; then sync "$1"; fi 2>/dev/null
+	return 0
 }
 
 # total size of files (0 when there are none)
@@ -708,11 +844,11 @@ persist() {
 	fi
 	# flash wears with writes, not reads: only write files that changed
 	cmp -s "$LF_STATE/geo.cache" "$G_DATA/geo.cache" || \
-		{ cp "$LF_STATE/geo.cache" "$G_DATA/geo.cache.tmp" 2>/dev/null && mv "$G_DATA/geo.cache.tmp" "$G_DATA/geo.cache"; } || ok=0
+		{ cp "$LF_STATE/geo.cache" "$G_DATA/geo.cache.tmp" 2>/dev/null && flash_sync "$G_DATA/geo.cache.tmp" && mv "$G_DATA/geo.cache.tmp" "$G_DATA/geo.cache"; } || ok=0
 	for f in "$LF_STATE"/*.ips "$LF_STATE"/*.ports; do
 		[ -f "$f" ] || continue
 		tmp="$G_DATA/zones/${f##*/}"
-		cmp -s "$f" "$tmp" || { cp "$f" "$tmp.tmp" 2>/dev/null && mv "$tmp.tmp" "$tmp"; } || ok=0
+		cmp -s "$f" "$tmp" || { cp "$f" "$tmp.tmp" 2>/dev/null && flash_sync "$tmp.tmp" && mv "$tmp.tmp" "$tmp"; } || ok=0
 	done
 	if [ "$ok" != 1 ]; then
 		persist_failed "could not write to $G_DATA (is the flash / JFFS full?)"
@@ -769,7 +905,7 @@ zone_capped() { # zone dropped -> 0 when servers were dropped
 }
 
 harvest() {
-	local t="$1" z f exp added touched expired dropped last unset=0
+	local t="$1" z f exp added touched expired dropped last unset=0 own
 	HARVEST_NEW=0
 	clock_ok || unset=1
 	for z in $ZONES_ON; do
@@ -787,8 +923,12 @@ harvest() {
 		fi
 		echo "$t" > "$LF_RUN/$z.merged"
 		exp=0
-		[ "$unset" = 0 ] && [ "$Z_EXPIRE" -gt 0 ] && exp=$((Z_EXPIRE * 86400))
-		if lfawk merge -v now="$t" -v unset="$unset" -v expire="$exp" -v zmax="$LF_ZONE_MAX" -v statf="$LF_RUN/merge.stat" \
+		[ "$unset" = 0 ] && [ "$Z_EXPIRE" -gt 0 ] && [ "$Z_EXPIRE" -le 20000 ] && exp=$((Z_EXPIRE * 86400))
+		# (to block relays the zone looks at every high port: which servers its devices used on
+		# the zone's own ports - the others are marked, see "merge" in lobbyfence.awk)
+		own=""
+		if [ "$Z_RELAYS" = 1 ]; then own="$LF_RUN/harvest.own"; fw_own "$z" > "$own"; fi
+		if lfawk merge -v now="$t" -v unset="$unset" -v expire="$exp" -v zmax="$LF_ZONE_MAX" -v ownf="$own" -v statf="$LF_RUN/merge.stat" \
 			"$f" "$LF_RUN/harvest.tmp" > "$f.new"; then
 			mv "$f.new" "$f"
 		else
@@ -801,7 +941,7 @@ harvest() {
 		{ [ "${added:-0}" -gt 0 ] || [ "${expired:-0}" -gt 0 ]; } && { mark_dirty new; HARVEST_NEW=1; : > "$LF_RUN/$z.new"; }
 		[ "${touched:-0}" -gt 0 ] && mark_dirty touch
 	done
-	rm -f "$LF_RUN/harvest.tmp" "$LF_RUN/merge.stat"
+	rm -f "$LF_RUN/harvest.tmp" "$LF_RUN/harvest.own" "$LF_RUN/merge.stat"
 }
 
 # seconds since boot: the rate limit can't be fooled by the clock being set
@@ -910,7 +1050,7 @@ locate_run() {
 	fi
 	echo "$t" > "$LF_RUN/pending.at"
 	cat "$LF_STATE"/*.ips 2>/dev/null > "$LF_RUN/all.tmp"
-	lfawk pending -v now="$t" -v retry="$GEO_RETRY" "$LF_STATE/geo.cache" "$LF_RUN/all.tmp" > "$P"
+	lfawk pending -v now="$t" -v retry="$GEO_RETRY" -v nowhere="$LF_NOWHERE" "$LF_STATE/geo.cache" "$LF_RUN/all.tmp" > "$P"
 	rm -f "$LF_RUN/all.tmp"
 	n="$(lines "$P")"; is_uint "$n" || n=0
 	[ "$n" -gt 0 ] || return 0
@@ -944,6 +1084,32 @@ locate_run() {
 		fi
 		rm -f "$LF_RUN/shared.hit"
 	fi
+	# then the big data centres' networks ($LF_SHARE/networks.txt): a new server in one of
+	# them needs no lookup either (a small awk again, for the same reason)
+	if [ "$n" -gt 0 ] && [ -s "$LF_SHARE/networks.txt" ]; then
+		awk -v t="$t" '
+			NR == FNR { if (split($1, o, ".") == 4) { k = o[1] "." o[2]; w[k] = w[k] " " $1 } next }
+			/^@/ { p[substr($1, 2)] = $2 " " $3 " " $4; next }
+			($1 in w) {
+				n = split(w[$1], a, " ")
+				for (i = 1; i <= n; i++) {
+					split(a[i], o, ".")
+					for (j = 2; j <= NF; j++) {
+						# "<third number>/<length>:<place>"
+						split($j, q, "[/:]"); b = 2 ^ (24 - q[2])
+						if (int(o[3] / b) == int(q[1] / b)) { if (q[3] in p) print a[i], p[q[3]], t; break }
+					}
+				}
+			}' "$P" "$LF_SHARE/networks.txt" > "$LF_RUN/net.hit"
+		if [ -s "$LF_RUN/net.hit" ]; then
+			cat "$LF_RUN/net.hit" >> "$LF_STATE/geo.cache"
+			awk 'NR == FNR { h[$1] = 1; next } !($1 in h)' "$LF_RUN/net.hit" "$P" > "$P.tmp" && mv "$P.tmp" "$P"
+			log info "located $(lines "$LF_RUN/net.hit") server address(es) by their data centre's network (no lookup)"
+			mark_dirty new
+			n="$(lines "$P")"; is_uint "$n" || n=0
+		fi
+		rm -f "$LF_RUN/net.hit"
+	fi
 	[ "$n" -gt 0 ] || return 0
 	budget="$(geo_budget)"
 	while [ "$b" -lt "$G_MAX_BATCHES" ] && [ "$budget" -gt 0 ]; do
@@ -956,12 +1122,40 @@ locate_run() {
 	[ "$b" -gt 0 ] && log info "located $(( n < b * 100 ? n : b * 100 )) of $n new server address(es)"
 }
 
+# The big data centres' networks ($LF_SHARE/networks.txt) inside the loaded zone's
+# region, one a line. A strict zone blocks a server until it is placed, which takes a
+# learning pass (2-3 seconds): Marvel Rivals has gone over to TCP by then, for the whole
+# match. So a new server in one of these gets through from its first packet (IPv4) -
+# and as soon as it is placed itself, that decides.
+zone_nets() { # zone (zone_load done)
+	local f="$LF_SHARE/networks.txt" o="$LF_RUN/$1.nets" sig pl
+	[ -s "$f" ] && [ "$Z_HAS_REGION" = 1 ] || return 0
+	sig="# $LF_DISPLAY_VERSION|$(bytes_of "$f")|$Z_CIRCLES|$Z_POLYGONS|$Z_COUNTRIES"
+	if [ "$(head -n 1 "$o" 2>/dev/null)" != "$sig" ]; then
+		pl="$(grep '^@' "$f" | lfawk places -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" | tr '\n' ' ')"
+		{
+			echo "$sig"
+			# "<third number>/<length>:<place>" (index: BusyBox awk splits at a pattern slowly,
+			# and there are 6000 of them)
+			[ -z "$pl" ] || awk -v pl="$pl" '
+				BEGIN { n = split(pl, a, " "); for (i = 1; i <= n; i++) w[a[i]] = 1 }
+				/^[0-9]/ {
+					for (i = 2; i <= NF; i++) {
+						c = index($i, ":")
+						if (substr($i, c + 1) in w) { s = index($i, "/"); print $1 "." substr($i, 1, s - 1) ".0" substr($i, s, c - s) }
+					}
+				}' "$f"
+		} > "$o.tmp" && mv "$o.tmp" "$o"
+	fi
+	sed 1d "$o"
+}
+
 classify_zone() { # zone (zone_load done) [force] -> $LF_RUN/<zone>.servers
 	local z="$1" t last
 	[ -f "$LF_STATE/$z.ips" ] || : > "$LF_STATE/$z.ips"
 	local sig prev=""
 	# earlier verdicts are only reused while the region is exactly the same
-	sig="$LF_VERSION|$Z_CIRCLES|$Z_POLYGONS|$Z_COUNTRIES"
+	sig="$LF_VERSION|$Z_CIRCLES|$Z_POLYGONS|$Z_COUNTRIES|$LF_NOWHERE|$Z_RELAYS$LF_RELAY_PORT"
 	# Nothing new since the last run (no new / forgotten servers, no new
 	# locations, same region): only "last seen" times moved - refresh those at
 	# most every 2 minutes instead of every pass
@@ -975,7 +1169,7 @@ classify_zone() { # zone (zone_load done) [force] -> $LF_RUN/<zone>.servers
 	echo "$t" > "$LF_RUN/$z.cls"
 	[ -f "$LF_RUN/$z.servers" ] && [ "$(cat "$LF_RUN/$z.sig" 2>/dev/null)" = "$sig" ] && prev="$LF_RUN/$z.servers"
 	: > "$LF_RUN/$z.state.tmp"
-	if ! lfawk classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -v prev="$prev" \
+	if ! lfawk classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -v prev="$prev" -v nowhere="$LF_NOWHERE" -v relays="$(zone_relays)" \
 		-v statef="$LF_RUN/$z.state.tmp" -v countf="$LF_RUN/$z.counts" \
 		"$LF_STATE/geo.cache" "$LF_STATE/$z.ips" > "$LF_RUN/$z.servers.tmp"; then
 		# it failed (a crash, /tmp full): no half verdicts - the last ones stay
@@ -1009,7 +1203,9 @@ zone_devices() { # zone try
 	# and diag, the reports and the status read them meanwhile - a DD-WRT report
 	# showed no device address at all)
 	{
-		echo "$Z_DEV" | tr ' ' '\n' | lfawk addrs | awk '$1 == "4" || $1 == "6" { print $2 }'
+		lfawk addr_split -v only=ip <<EOF
+$Z_DEV
+EOF
 		resolve_macs "$mm" > "$LF_RUN/$z.tmp-mip"
 		mv -f "$LF_RUN/$z.tmp-mip" "$LF_RUN/$z.mip"
 		cat "$LF_RUN/$z.mip"
@@ -1018,7 +1214,9 @@ zone_devices() { # zone try
 			group_tag "$g"
 			resolve_macs "$(mac_list $gd)" > "$LF_RUN/$z.mip.$G_TAG"
 			{
-				echo "$gd" | tr ' ' '\n' | lfawk addrs | awk '$1 == "4" || $1 == "6" { print $2 }'
+				lfawk addr_split -v only=ip <<EOF
+$gd
+EOF
 				cat "$LF_RUN/$z.mip.$G_TAG"
 			} | awk -v g="$g" '{ print $1, g }' >> "$LF_RUN/$z.gdev"
 			cat "$LF_RUN/$z.mip.$G_TAG"
@@ -1116,7 +1314,9 @@ sets_unsure() { : > "$LF_RUN/sets.force"; rm -f "$LF_RUN/sets.last"; }
 # valid IPv4/IPv6 addresses / subnets as a JSON array body: "a","b"
 json_addr_array() {
 	[ $# -gt 0 ] || return 0
-	echo "$@" | tr ' ' '\n' | lfawk addrs | awk 'BEGIN { ORS = "" } $1 == "4" || $1 == "6" { print (n++ ? "," : "") "\"" $2 "\"" }'
+	lfawk addr_split -v only=json <<EOF
+$*
+EOF
 }
 
 
@@ -1132,15 +1332,17 @@ kick() {
 }
 
 
-counter_of() {
+# a counter of counters_load: into C_VAL (counter_get), or on stdout (counter_of)
+counter_get() {
 	local n p
+	C_VAL=0
 	while read -r n p; do
-		[ "$n" = "$1" ] && { echo "${p:-0}"; return; }
+		case "$n" in "$1") C_VAL="${p:-0}"; return;; esac
 	done <<-EOF
 	$COUNTERS
 	EOF
-	echo 0
 }
+counter_of() { counter_get "$1"; echo "$C_VAL"; }
 
 # for the web page's Status: recorded crashes, the last error message, and
 # when LobbyFence started fresh after a reset to factory defaults (FreshTomato:
@@ -1160,59 +1362,79 @@ problems_json() {
 		is_uint "$ft" && [ -d "$fdir" ] || ft=0
 		case "$fdir" in */before-reset-*) fwhy=reset;; esac
 	fi
-	printf '"problems":{"crashes":%d,"crash_time":%d,"error":"%s","error_time":%d,"fresh_time":%d,"fresh_why":"%s"},' "$n" "$ct" "$(json_str "$etext")" "$et" "$ft" "$fwhy"
+	json_var etext "$etext"
+	printf '"problems":{"crashes":%d,"crash_time":%d,"error":"%s","error_time":%d,"fresh_time":%d,"fresh_why":"%s"},' "$n" "$ct" "$etext" "$et" "$ft" "$fwhy"
 }
 
 write_status() {
-	local z first=1 tmp="$LF_RUN/status.json.tmp" c_in c_out c_pend c_unloc total match hit gerr glast pend devs nmac
-	gerr="$(cut -d' ' -f2- "$LF_RUN/geo.error" 2>/dev/null)"
-	glast="$(cat "$LF_RUN/geo.last" 2>/dev/null)"; is_uint "$glast" || glast=0
-	pend="$(lines "$LF_RUN/pending")"
+	local z first=1 tmp="$LF_RUN/status.json.tmp" gerr="" glast="" pend=0 devs nmac t s en act dm rp lb total c_in c_out c_pend c_unloc
+	local match hit on st rg ja jb lon lact lerr ldet rev ol od at ap
+	# (put together in the shell: on Asus routers every echo and printf is a program of its own)
+	read -r t gerr 2>/dev/null < "$LF_RUN/geo.error"
+	read -r glast 2>/dev/null < "$LF_RUN/geo.last"; is_uint "$glast" || glast=0
+	read -r t 2>/dev/null < "$LF_RUN/pending" && pend="$(lines "$LF_RUN/pending")"
 	counters_load
+	en=false; [ "$G_ENABLED" = 1 ] && en=true
+	act=false; fw_exists && act=true
+	t=""; read -r t 2>/dev/null < "$LF_RUN/daemon.pid"
+	dm=false; is_loop "$t" && dm=true
+	rp=1; [ -f "$G_DATA/reports.off" ] && rp=0
 	{
-		printf '{"version":"%s","enabled":%s,"active":%s,"updated":%s,"interval":%s,"daemon":%s,"reports":%d,' \
-			"$LF_VERSION" "$([ "$G_ENABLED" = 1 ] && echo true || echo false)" \
-			"$(fw_exists && echo true || echo false)" "$(now)" "$G_INTERVAL" \
-			"$(is_loop "$(cat "$LF_RUN/daemon.pid" 2>/dev/null)" && echo true || echo false)" \
-			"$([ -f "$G_DATA/reports.off" ] && echo 0 || echo 1)"
-		[ -z "$LF_TEST_BUILD" ] || printf '"test_build":%d,' "$LF_TEST_BUILD"
+		printf '{"version":"%s","enabled":%s,"active":%s,"updated":%s,"interval":%s,"daemon":%s,"reports":%d,%s' \
+			"$LF_VERSION" "$en" "$act" "$(now)" "$G_INTERVAL" "$dm" "$rp" "${LF_TEST_BUILD:+\"test_build\":$LF_TEST_BUILD,}"
 		fw_status_json
 		problems_json
-		printf '"geo":{"last_ok":%s,"pending":%s,"error":"%s"},"zones":[' "$glast" "$pend" "$(json_str "$gerr")"
+		json_var gerr "$gerr"
+		printf '"geo":{"last_ok":%s,"pending":%s,"error":"%s"},"zones":[' "$glast" "$pend" "$gerr"
 		for z in $ZONES; do
 			zone_load "$z"
-			if [ -s "$LF_RUN/$z.counts" ]; then
-				set -- $(cat "$LF_RUN/$z.counts")   # written by the last classification
+			t=""; read -r t 2>/dev/null < "$LF_RUN/$z.counts"   # written by the last classification
+			if [ -n "$t" ]; then
+				set -- $t
 			else
-				set -- $(awk '{c[$2]++} END {printf "%d %d %d %d %d", NR, c["in"], c["out"], c["pending"], c["unloc"]}' \
+				set -- $(awk '{c[$2]++} END {printf "%d %d %d %d %d", NR, c["in"], c["out"] + c["relay"], c["pending"], c["unloc"]}' \
 					"$LF_RUN/$z.servers" 2>/dev/null || echo 0 0 0 0 0)
 			fi
 			total="${1:-0}"; c_in="${2:-0}"; c_out="${3:-0}"; c_pend="${4:-0}"; c_unloc="${5:-0}"
-			match=0; hit=0
+			on=false; st=false; rg=false; match=0; hit=0; ol=0; od=0
 			if [ "$Z_ENABLED" = 1 ]; then
-				match="$(counter_of "z_${z}_match")"; hit="$(counter_of "z_${z}_hit")"
+				on=true
+				counter_get "z_${z}_match"; match="$C_VAL"
+				counter_get "z_${z}_hit"; hit="$C_VAL"
+				if [ "$Z_BURST" -gt 0 ]; then
+					ol="$(fw_open_left "$z")" || ol=0
+					counter_get "z_${z}_opened"; od="$C_VAL"
+				fi
 			fi
-			[ "$first" = 1 ] && first=0 || printf ','
-			printf '{"id":"%s","label":"%s","enabled":%s,"mode":"%s","strict":%s,"region":%s,' \
-				"$z" "$(json_str "$Z_LABEL")" "$([ "$Z_ENABLED" = 1 ] && echo true || echo false)" \
-				"$Z_MODE" "$([ "$Z_STRICT" = 1 ] && echo true || echo false)" \
-				"$([ "$Z_HAS_REGION" = 1 ] && echo true || echo false)"
+			[ "$Z_STRICT" = 1 ] && st=true
+			[ "$Z_HAS_REGION" = 1 ] && rg=true
+			json_var lb "$Z_LABEL"
 			devs="$(awk 'BEGIN { ORS = "" } /^[0-9a-fA-F:.]+$/ { print (n++ ? "," : "") "\"" $1 "\"" }' "$LF_RUN/$z.dev" 2>/dev/null)"
-			nmac=0; [ -f "$LF_RUN/$z.macs" ] && nmac="$(tr ',' '\n' < "$LF_RUN/$z.macs" | grep -c .)"
-			printf '"servers":%s,"inside":%s,"outside":%s,"pending":%s,"unlocatable":%s,"packets":%s,"blocked":%s,' \
-				"$total" "$c_in" "$c_out" "$c_pend" "$c_unloc" "${match:-0}" "${hit:-0}"
-			printf '"devices":[%s],"macs":%s,"allow":[%s],"block":[%s],' "$devs" "${nmac:-0}" \
-				"$(json_addr_array $Z_ALLOW)" "$(json_addr_array $Z_BLOCK)"
+			nmac=0; t=""; read -r t 2>/dev/null < "$LF_RUN/$z.macs"
+			words_fix t; for s in $t; do nmac=$((nmac + 1)); done
+			ja=""; [ -z "$Z_ALLOW" ] || ja="$(json_addr_array $Z_ALLOW)"
+			jb=""; [ -z "$Z_BLOCK" ] || jb="$(json_addr_array $Z_BLOCK)"
 			# ("detail": what the system said when the lag simulator couldn't start - tc's message)
-			printf '"lag":{"on":%s,"dir":"%s","delay":%s,"jitter":%s,"loss":%s,"active":%s,"error":"%s","detail":"%s"},' \
-				"$([ "$Z_LAG" = 1 ] && echo true || echo false)" "$Z_LAG_DIR" "$Z_LAG_DELAY" "$Z_LAG_JITTER" "$Z_LAG_LOSS" \
-				"$([ "$LAG_SUPPORTED" = 1 ] && [ "$Z_ENABLED" = 1 ] && [ "$Z_LAG" = 1 ] && [ ! -f "$LF_RUN/lag.$z.err" ] && grep -q . "$LF_RUN/lag.devs" 2>/dev/null && echo true || echo false)" \
-				"$(if [ "$LAG_SUPPORTED" = 1 ]; then cat "$LF_RUN/lag.$z.err" 2>/dev/null; elif [ "$Z_LAG" = 1 ]; then echo unsupported; fi)" \
-				"$([ -f "$LF_RUN/lag.$z.err" ] && json_str "$(head -n 1 "$LF_RUN/lag.detail" 2>/dev/null | cut -c1-200)")"
-			printf '"rev":%s,' "$(cat "$LF_RUN/$z.rev" 2>/dev/null || echo 0)"
-			printf '"burst":%s,"burst_open":%s,"open_left":%s,"opened":%s}' "$Z_BURST" "$Z_BURST_OPEN" \
-				"$([ "$Z_ENABLED" = 1 ] && [ "$Z_BURST" -gt 0 ] && fw_open_left "$z" || echo 0)" \
-				"$([ "$Z_ENABLED" = 1 ] && [ "$Z_BURST" -gt 0 ] && counter_of "z_${z}_opened" || echo 0)"
+			lon=false; lact=false; lerr=""; ldet=""
+			if [ "$LAG_SUPPORTED" = 1 ]; then
+				read -r lerr 2>/dev/null < "$LF_RUN/lag.$z.err"
+				[ -z "$lerr" ] || json_var ldet "$(head -n 1 "$LF_RUN/lag.detail" 2>/dev/null | cut -c1-200)"
+			fi
+			if [ "$Z_LAG" = 1 ]; then
+				lon=true
+				if [ "$LAG_SUPPORTED" != 1 ]; then lerr=unsupported
+				elif [ "$on$lerr" = true ]; then t=""; read -r t 2>/dev/null < "$LF_RUN/lag.devs"; [ -z "$t" ] || lact=true; fi
+			fi
+			# (the game went on with a server the zone blocks, on ports it doesn't filter: see tally_ports)
+			at=""; ap=""
+			[ "$on$Z_MODE" = trueenforce ] && read -r at ap 2>/dev/null < "$LF_RUN/$z.around"
+			case "$at$ap" in ''|*[!0-9a-z/\ ]*) ap="";; *) ap=",\"around\":{\"time\":$at,\"ports\":\"$ap\"}";; esac
+			rev=""; read -r rev 2>/dev/null < "$LF_RUN/$z.rev"
+			[ "$first" = 1 ] && { first=0; s=""; } || s=","
+			# (a here-document: with thousands of rules a line is too long for a program's argument)
+			cat <<EOF
+$s{"id":"$z","label":"$lb","enabled":$on,"mode":"$Z_MODE","strict":$st,"region":$rg,"servers":$total,"inside":$c_in,"outside":$c_out,"pending":$c_pend,"unlocatable":$c_unloc,"packets":${match:-0},"blocked":${hit:-0},"devices":[$devs],"macs":$nmac,"allow":[$ja],"block":[$jb],"lag":{"on":$lon,"dir":"$Z_LAG_DIR","delay":$Z_LAG_DELAY,"jitter":$Z_LAG_JITTER,"loss":$Z_LAG_LOSS,"active":$lact,"error":"$lerr","detail":"$ldet"},"rev":${rev:-0},"burst":$Z_BURST,"burst_open":$Z_BURST_OPEN,"open_left":${ol:-0},"opened":${od:-0}$ap}
+EOF
 		done
 		printf ']}\n'
 	} > "$tmp" && mv "$tmp" "$LF_RUN/status.json"
@@ -1231,8 +1453,8 @@ cleanup_zones() {
 		rm -f "$G_DATA/zones/$z.game"
 		rm -f "$LF_STATE/$z.ports" "$G_DATA/zones/$z.ports" "$LF_STATE/$z".*.ports "$G_DATA/zones/$z".*.ports
 		rm -f "$LF_STATE/$z.ips" "$G_DATA/zones/$z.ips" "$LF_RUN/$z.servers" "$LF_RUN/$z.rev" "$LF_RUN/$z.sig" "$LF_RUN/$z.cls" "$LF_RUN/$z.new" "$LF_RUN/$z.merged" "$LF_RUN/$z.counts" "$LF_RUN/$z.state.last" "$LF_RUN/$z.out.last" \
-			"$LF_RUN/$z.dev" "$LF_RUN/$z.mip" "$LF_RUN/$z.mip".* "$LF_RUN/$z.gdev" "$LF_RUN/$z.macs" "$LF_RUN/$z.ctlast" "$LF_RUN/$z.ctpat" "$LF_RUN/$z.ports.at" \
-			"$LF_RUN/$z.ct6" "$LF_RUN/live.$z.prev" "$LF_RUN/lagd.$z.log" "$LF_RUN/lagd.$z.restarts" "$LF_RUN/lag.$z.err"
+			"$LF_RUN/$z.dev" "$LF_RUN/$z.mip" "$LF_RUN/$z.mip".* "$LF_RUN/$z.gdev" "$LF_RUN/$z.macs" "$LF_RUN/$z.ctlast" "$LF_RUN/$z.ctpat" "$LF_RUN/$z.ports.at" "$LF_RUN/$z.around" \
+			"$LF_RUN/$z.nets" "$LF_RUN/$z.capped" "$LF_RUN/$z.ct6" "$LF_RUN/live.$z.prev" "$LF_RUN/lagd.$z.log" "$LF_RUN/lagd.$z.restarts" "$LF_RUN/lag.$z.err"
 		log info "removed the learned servers of deleted zone $z"
 	done
 	for f in "$G_DATA"/zones/*.allowed "$G_DATA"/zones/*.allports; do
@@ -1270,53 +1492,81 @@ game_changes() {
 			n="$(keep_servers "$z" "$old")"
 			: > "$LF_STATE/$z.ips"
 			: > "$LF_RUN/$z.new"
+			# (the ports seen as well: the old game's ports are not the new one's)
+			rm -f "$LF_STATE/$z.ports" "$LF_STATE/$z".*.ports "$G_DATA/zones/$z.ports" "$G_DATA/zones/$z".*.ports
 			persist
-			log notice "zone $z: game changed from $old to $g - its ${n:-0} located server(s) are kept under $old (Servers file), and the zone learns $g's servers anew"
+			log notice "zone $z: game changed from $old to $g - its ${n:-0} located server(s) are kept under $old (Servers file), and the zone learns $g's servers and ports anew"
 		fi
-		[ "$old" = "$g" ] || echo "$g" > "$G_DATA/zones/$z.game"
+		[ "$old" = "$g" ] || { echo "$g" 2>/dev/null > "$G_DATA/zones/$z.game.tmp" && mv "$G_DATA/zones/$z.game.tmp" "$G_DATA/zones/$z.game"; }
 		# keep_servers needs the old port coverage after a change or deletion.
 		# Changing ports alone is not a change of game.
 		mark="$G_DATA/zones/$z.allports"
 		if [ "$Z_LIST" != "$g" ]; then
 			[ -f "$mark" ] || touch "$mark"
 		elif [ -f "$mark" ]; then
+			# It looks at the game's own ports now. What it found before can have been on any
+			# port: marked, until the game uses it on those
+			if [ -s "$LF_STATE/$z.ips" ]; then
+				awk '{ print $1, $2, "any" }' "$LF_STATE/$z.ips" > "$LF_STATE/$z.ips.new" && \
+					mv "$LF_STATE/$z.ips.new" "$LF_STATE/$z.ips"
+				mark_dirty new
+			fi
 			rm -f "$mark"
 		fi
 	done
 }
 
-# A game's own services, always allowed in its zones - the same as the map
-# page's presets ("allow"; tests/safety_static.py checks that they match):
-# Call of Duty's matchmaking, Demonware (AS60229) - the geolocation service puts
-# it in Las Vegas, and in strict mode the game finds no matches without it
-game_allow_list() {
+# What a game needs in its zones besides its ports, "<option>=<value>" - the same
+# as the map page's presets ("allow", "block", "tcp"; tests/safety_static.py checks
+# that they match):
+# * Call of Duty's matchmaking, Demonware (AS60229), is always allowed: the
+#   geolocation service puts it in Las Vegas, and in strict mode the game finds no
+#   matches without it
+# * Marvel Rivals goes on over TCP with the same server when that is blocked over
+#   UDP: its match ports are filtered there as well. And it has two addresses for
+#   each server - the server's own, and an accelerator's (Alibaba Cloud's Anycast
+#   EIP) that answers from the nearest of its entries all over the world, wherever
+#   the match is. Blocked over TCP as well, it takes another relay, on another high
+#   port each time (LF_RELAYS): so those are blocked, too. The pings to its
+#   data centres go over TCP too (8880, 8881) when they are blocked over UDP
+game_extras() {
 	case "$1" in
-		cod) echo 185.34.106.0/23;;
+		cod) echo allow_ip=185.34.106.0/23;;
+		marvelrivals) echo tcp_port=7700-7799 tcp_port=8800-8899 block_relays=1;;
 	esac
 }
 
-# The map page puts them in a new zone's Always allow list. A zone made before
-# (1.4.9-test44 and older) gets them here, once: on the first apply after the
-# update. One taken off the list afterwards stays off - what was put there is
-# noted in $G_DATA/zones/<zone>.allowed.
+# The map page puts them in a new zone. A zone made before (Call of Duty:
+# 1.4.9-test44 and older, Marvel Rivals: 1.5.1 and older) gets them here, once: on
+# the first apply after the update. One taken out afterwards stays out - what was
+# put there is noted in $G_DATA/zones/<zone>.allowed (an allow_ip one without
+# "allow_ip=", as before there were others).
 game_allow() {
-	local z g a f list added changed=0
+	local z g a o f list added others changed=0
 	have uci || return 0
 	mkdir -p "$G_DATA/zones" 2>/dev/null || return 0
+	conf_room || return 0
 	for z in $ZONES; do
 		config_get g "$z" game ""
 		f="$G_DATA/zones/$z.allowed"
-		added=""
-		for a in $(game_allow_list "$g"); do
-			awk -v a="$a" '$1 == a { f = 1 } END { exit !f }' "$f" 2>/dev/null && continue
-			config_get list "$z" allow_ip ""
-			case " $list " in
-				*" $a "*) ;;
-				*) uci add_list "$LF_CONFIG.$z.allow_ip=$a" && { changed=1; added="$added $a"; };;
+		added=""; others=""
+		for a in $(game_extras "$g"); do
+			o="${a%%=*}"; a="${a#*=}"
+			list="$o=$a"; [ "$o" = allow_ip ] && list="$a"
+			awk -v a="$list" '$1 == a { f = 1 } END { exit !f }' "$f" 2>/dev/null && continue
+			echo "$list" >> "$f"
+			config_get list "$z" "$o" ""
+			case " $list " in *" $a "*) continue;; esac
+			if [ "$o" = block_relays ]; then uci set "$LF_CONFIG.$z.$o=$a"; else uci add_list "$LF_CONFIG.$z.$o=$a"; fi || continue
+			changed=1
+			case "$o" in
+				allow_ip) added="$added $a";;
+				tcp_port) others="$others, filter server ports $a over TCP too";;
+				block_relays) others="$others, always block the relays it could reach a blocked server through";;
 			esac
-			echo "$a" >> "$f"
 		done
 		[ -n "$added" ] && log notice "zone $z: its game's own matchmaking service is always allowed now - added to the zone's Always allow:$added"
+		[ -n "$others" ] && log notice "zone $z: its game could get around it - added to its settings:${others#,}"
 	done
 	[ "$changed" = 1 ] || return 0
 	uci commit "$LF_CONFIG"
@@ -1327,14 +1577,14 @@ game_allow() {
 # locations (shared.cache, marked "own": found by this router - one that came
 # from an imported servers file stays imported). Prints how many there were.
 keep_servers() {
-	local z="$1" g="$2" f cache n
-	case "$g" in ''|*[!a-z0-9_]*) g=other;; esac
-	[ -f "$G_DATA/zones/$z.allports" ] && g="$(allports_id "$g")"
+	local z="$1" g="$2" f cache n any=other
+	case "$g" in ''|other|*[!a-z0-9_]*) g=other;; *) any="$(allports_id "$g")";; esac
+	[ -f "$G_DATA/zones/$z.allports" ] && g="$any"
 	f="$LF_STATE/$z.ips"; [ -f "$f" ] || f="$G_DATA/zones/$z.ips"
 	cache="$LF_STATE/geo.cache"; [ -f "$cache" ] || cache="$G_DATA/geo.cache"
 	[ -s "$f" ] && [ -f "$cache" ] || { echo 0; return 0; }
-	awk -v g="$g" 'FILENAME == ARGV[1] { if (NF >= 4) loc[$1] = $2 " " $3 " " $4; next }
-		($1 in loc) { print $1, loc[$1], ($2 ~ /^[0-9]+$/ ? $2 : 0), g, "own" }' "$cache" "$f" > "$LF_RUN/keep.new"
+	awk -v g="$g" -v any="$any" 'FILENAME == ARGV[1] { if (NF >= 4) loc[$1] = $2 " " $3 " " $4; next }
+		($1 in loc) { print $1, loc[$1], ($2 ~ /^[0-9]+$/ ? $2 : 0), ($3 == "any" ? any : g), "own" }' "$cache" "$f" > "$LF_RUN/keep.new"
 	n="$(lines "$LF_RUN/keep.new")"
 	[ "$n" -gt 0 ] && shared_add "$LF_RUN/keep.new" > /dev/null
 	rm -f "$LF_RUN/keep.new"
@@ -1349,7 +1599,7 @@ shared_add() {
 	mkdir -p "$G_DATA" 2>/dev/null || return 1
 	[ -f "$G_DATA/shared.cache" ] || : > "$G_DATA/shared.cache"
 	lfawk shared_merge -v statf="$LF_RUN/shared.stat" "$G_DATA/shared.cache" "$1" | \
-		sort -k5,5nr | head -n "$SHARED_MAX" > "$LF_RUN/shared.merged"
+		largest_first 5 | head -n "$SHARED_MAX" > "$LF_RUN/shared.merged"
 	read -r added 2>/dev/null < "$LF_RUN/shared.stat"
 	rm -f "$LF_RUN/shared.stat"
 	if ! flash_room "$G_DATA" "$(bytes_of "$LF_RUN/shared.merged")"; then
@@ -1357,7 +1607,7 @@ shared_add() {
 		SHARED_ERR="not enough room left on the flash in $G_DATA (LobbyFence leaves the last ${LF_FLASH_RESERVE:-256} KB to the router)"
 		return 1
 	fi
-	if cp "$LF_RUN/shared.merged" "$G_DATA/shared.cache.tmp" 2>/dev/null && mv "$G_DATA/shared.cache.tmp" "$G_DATA/shared.cache"; then
+	if cp "$LF_RUN/shared.merged" "$G_DATA/shared.cache.tmp" 2>/dev/null && flash_sync "$G_DATA/shared.cache.tmp" && mv "$G_DATA/shared.cache.tmp" "$G_DATA/shared.cache"; then
 		rm -f "$LF_RUN/shared.merged" "$LF_RUN/pending.at"   # (the next pass looks at the waiting servers again, with these)
 		echo "${added:-0}"
 		return 0
@@ -1369,7 +1619,7 @@ shared_add() {
 
 do_apply() {
 	local c0 c1 c2 c3 c4 w
-	c0="$(cs_now)"
+	cs_now c0
 	load_config
 	ensure_dirs
 	restore
@@ -1384,17 +1634,19 @@ do_apply() {
 	fi
 	rm -f "$LF_RUN/stopped"
 	fw_build || { apply_failed; return 1; }
-	c1="$(cs_now)"
+	cs_now c1
 	# the learned servers go in together with the rules (nftables: one
 	# transaction): no moment where the sets are empty and filtering is off
 	refresh_sets 1 build
-	c2="$(cs_now)"
+	cs_now c2
 	fw_commit || { sets_unsure; apply_failed; return 1; }
-	c3="$(cs_now)"
+	cs_now c3
 	cp "$FW_SETS" "$LF_RUN/sets.last"
 	rm -f "$LF_RUN/sets.force" "$LF_RUN/apply.failed"
+	# (the ports a game got around a zone on: noted again if it still does)
+	rm -f "${LF_RUN:?}"/*.around
 	fw_post_apply
-	c4="$(cs_now)"
+	cs_now c4
 	write_status
 	# how long it took, step by step (diag and the reports say): saved settings
 	# and the lag simulator's changes take effect only once it is through.
@@ -1431,19 +1683,19 @@ do_cycle() {
 		do_apply || return 1
 	fi
 	lf_phase "checking the firewall rules"
-	c0="$(cs_now)"
+	cs_now c0
 	fw_check
 	t="$(now)"
 	lf_phase "collecting the servers the games used"
-	c1="$(cs_now)"
+	cs_now c1
 	harvest "$t"
 	lf_phase "locating new servers (geolocation service)"
-	c2="$(cs_now)"
+	cs_now c2
 	locate "$t"
 	lf_phase "updating the firewall's server lists"
-	c3="$(cs_now)"
+	cs_now c3
 	refresh_sets
-	c4="$(cs_now)"
+	cs_now c4
 	# how long a pass that learned servers took, step by step: in strict mode a
 	# new server is blocked until its pass is through (diag and the reports say)
 	[ "$HARVEST_NEW" = 1 ] && [ "$c4" -ge "$c0" ] && \
@@ -1484,7 +1736,7 @@ do_teardown() {
 	esac
 	touch "$LF_RUN/stopped"
 	persist
-	fw_remove
+	fw_remove "$1"
 	write_status
 	return 0
 }
@@ -1512,16 +1764,21 @@ CRASH_KEEP=8   # crash records kept (on flash, so they survive a reboot)
 crash_file() { echo "$G_DATA/crash.log"; }
 
 # Match the service request to the previous run, even after PID reuse.
+# (cat, not "read": the loop asks when it was told to stop, and once a signal
+# has come in, "read" never returns in BusyBox 1.38's shell - DD-WRT's since
+# late 2026. Each Save & Apply waited 30 s for the loop then, with one
+# processor busy, and ended it by force)
 loop_request() {
-	local pid since action signal
+	local who="$1 $2"
 	LF_REQUEST=""; LF_KILL=""
-	read -r pid since action signal 2>/dev/null < "$LF_RUN/daemon.request" || return 0
-	[ "$pid $since" = "$1 $2" ] && is_uint "$1" && is_uint "$2" || return 0
-	case "$action" in
-		stop|restart|reload|shutdown|disable) LF_REQUEST="intentional $action";;
+	is_uint "$1" && is_uint "$2" || return 0
+	set -- $(cat "$LF_RUN/daemon.request" 2>/dev/null)
+	[ "$1 $2" = "$who" ] || return 0
+	case "$3" in
+		stop|restart|reload|shutdown|disable) LF_REQUEST="intentional $3";;
 		*) return 0;;
 	esac
-	[ "$signal" = KILL ] && LF_KILL=1
+	[ "$4" = KILL ] && LF_KILL=1
 	return 0
 }
 
@@ -1556,6 +1813,27 @@ loop_oom() {
 			if (t >= start / 100 && tolower($0) ~ ("out of memory: killed process " pid "[[:space:]]")) hit = 1
 		}
 		END { exit !hit }'
+}
+
+# FreshTomato and Asus promise all programs together no more memory than the
+# router has (overcommit_memory 2). At that limit none can be started, however
+# much is free: the shell says "can't fork" and ends, or ends without a word.
+# loop_short <running since>: LOOP_SHORT when something points to it
+loop_short() {
+	local t l=0 c=0 k v x f="$LF_RUN/daemon.err" p="${LF_PROC:-/proc}" strict="" limit="its limit for the memory of all programs"
+	LOOP_SHORT=""
+	[ "$(cat "$p/sys/vm/overcommit_memory" 2>/dev/null)" = 2 ] && strict=1
+	# (what it said itself - not an earlier run's words)
+	if [ -s "$f" ] && t="$(date -r "$f" +%s 2>/dev/null)" && is_uint "$t" && is_uint "$1" && [ "$t" -ge "$1" ] && \
+		tail -n 6 "$f" | grep -q -i -e "can't fork" -e "memory exhausted" -e "out of memory"; then
+		LOOP_SHORT="the router could not start another program${strict:+: $limit was reached - a swap file helps}"
+		return 0
+	fi
+	[ -n "$strict" ] || return 0
+	while read -r k v x; do case "$k" in CommitLimit:) l="$v";; Committed_AS:) c="$v";; esac; done < "$p/meminfo"
+	is_uint "$l" && is_uint "$c" && [ "$l" -gt 0 ] && [ $((l - c)) -lt 16384 ] && \
+		LOOP_SHORT="cause unknown - the router is at $limit, a swap file helps"
+	return 0
 }
 
 # A request alone cannot prove a stop succeeded, and an exit status alone
@@ -1593,11 +1871,29 @@ crash_check() {
 	else
 		why="unexpected stop (cause unknown)"
 	fi
+	loop_short "$since"
+	case "$LOOP_SHORT:$why" in
+		:*) ;;
+		*"(cause unknown)") why="unexpected stop ($LOOP_SHORT)";;
+		*"unexpected exit "*) why="${why%)}: ${LOOP_SHORT#cause unknown - })";;
+	esac
 	[ -n "$LF_REQUEST" ] && why="$why during $LF_REQUEST"
 	echo "$why" > "$LF_RUN/daemon.last"
 	ph="$(cat "$LF_RUN/phase" 2>/dev/null)"
 	crash_record "the learning loop (pid ${pid:-?}) stopped without a clean exit: $why" "$since" "$ph"
 	log err "learning loop restarted after $why - details in Status > Debug"
+}
+
+# how full the router is: the programs running and the memory promised to them,
+# with their limits. (A router at one of them can't start another program:
+# "can't fork" - with plenty of memory still free)
+sys_limits() {
+	local p="${LF_PROC:-/proc}"
+	awk -v max="$(cat "$p/sys/kernel/threads-max" 2>/dev/null)" -v oc="$(cat "$p/sys/vm/overcommit_memory" 2>/dev/null)" '
+		NF == 5 && $4 ~ /^[0-9]+\/[0-9]+$/ { split($4, a, "/"); n = a[2] }
+		$1 == "CommitLimit:" { l = $2 } $1 == "Committed_AS:" { c = $2 }
+		END { printf "programs running: %s (limit %s); memory promised to them: %d MB%s\n", (n == "" ? "?" : n), (max == "" ? "?" : max), c / 1024,
+			(oc == 2 ? sprintf(" (limit %d MB)", l / 1024) : " (no limit)") }' "$p/loadavg" "$p/meminfo" 2>/dev/null
 }
 
 crash_record() { # what [running-since] [last step]
@@ -1610,6 +1906,7 @@ crash_record() { # what [running-since] [last step]
 		[ -n "$3" ] && echo "last step: $3"
 		echo "LobbyFence $LF_DISPLAY_VERSION ($LF_FW), router up for $(awk '{ printf "%d", $1 }' /proc/uptime 2>/dev/null) s"
 		awk '/^(MemTotal|MemFree|MemAvailable):/ { printf "%s %d kB  ", $1, $2 } END { print "" }' /proc/meminfo 2>/dev/null
+		sys_limits
 		echo "kernel messages about memory (last 5):"
 		dmesg 2>/dev/null | grep -i -E 'out of memory|oom|killed process' | tail -n 5 | sed 's/^/  /'
 		echo "error output (last 20 lines):"
@@ -1675,7 +1972,7 @@ do_daemon() {
 	: > "$LF_RUN/daemon.err.seen"
 	LF_IS_DAEMON=1
 	loop_claim || exit 0
-	LF_LOOP_CS="$(cs_now)"
+	cs_now LF_LOOP_CS
 	loop_mark running
 	trap 'loop_mark "$?"' EXIT
 	trap 'loop_stop TERM' TERM
@@ -1780,7 +2077,8 @@ ports_cover_all() {
 # on its devices shows up among its servers too (voice chat, launchers, other
 # games), so they are not sent to LobbyFence as the game's (share-servers), just
 # like a zone set to Any game. No server ports at all (only the device's): the
-# same.
+# same. (One that blocks relays looks at every high port as well, but tells the
+# servers it saw on its own ports from the others: these are marked "any".)
 zone_all_ports() {
 	local t r
 	[ -n "$(echo $Z_RPORT $Z_PORT)" ] || return 0
@@ -1793,14 +2091,16 @@ zone_all_ports() {
 }
 
 # Use the same list id for export, removal and keeping a former zone's finds.
+# Z_LIST: the list a zone's servers are in; Z_LIST_ANY: the one for those marked "any".
 allports_id() { printf '%.20s_allports\n' "$1"; }
 zone_server_list() {
 	config_get Z_GAME "$1" game ""
 	case "$Z_GAME" in ''|*[!a-z0-9_]*) Z_GAME=other;; esac
-	Z_LIST="$Z_GAME"
+	Z_LIST="$Z_GAME"; Z_LIST_ANY="$Z_GAME"
 	if [ "$Z_GAME" != other ]; then
 		zone_load "$1"
-		if zone_all_ports; then Z_LIST="$(allports_id "$Z_GAME")"; fi
+		Z_LIST_ANY="$(allports_id "$Z_GAME")"
+		if zone_all_ports; then Z_LIST="$Z_LIST_ANY"; fi
 	fi
 }
 
@@ -1808,28 +2108,33 @@ zone_server_list() {
 # earlier) - a file another router reads with import-servers, skipping those lookups.
 # Each says where it came from: a servers file imported here ("imported") or else
 # this router. The ones in the list LobbyFence comes with are left out. A zone
-# that watches every server port exports as <game>_allports (zone_all_ports).
+# that watches every server port exports as <game>_allports (zone_all_ports) - and
+# so do a zone's servers marked "any".
 do_export() {
-	local z g label f cache shared builtin x="$$"
+	local z label f cache shared builtin x="$$"
 	load_config
 	ensure_dirs
 	: > "$LF_RUN/export.names.$x"
 	: > "$LF_RUN/export.pairs.$x"
 	for z in $ZONES; do
 		zone_server_list "$z"
-		g="$Z_LIST"
 		config_get label "$z" label "$z"
-		echo "$g $(printf '%s' "$label" | tr -cd 'A-Za-z0-9 ._()/+&-' | cut -c1-60)" >> "$LF_RUN/export.names.$x"
+		label="$(printf '%s' "$label" | tr -cd 'A-Za-z0-9 ._()/+&-' | cut -c1-60)"
+		echo "$Z_LIST $label" >> "$LF_RUN/export.names.$x"
+		echo "$Z_LIST_ANY $label" >> "$LF_RUN/export.names.$x"
 		f="$LF_STATE/$z.ips"; [ -f "$f" ] || f="$G_DATA/zones/$z.ips"
-		[ -f "$f" ] && awk -v g="$g" '$1 != "" { print g, $1, $2 }' "$f" >> "$LF_RUN/export.pairs.$x"
+		[ -f "$f" ] && awk -v g="$Z_LIST" -v any="$Z_LIST_ANY" '$1 != "" { print ($3 == "any" ? any : g), $1, $2 }' "$f" >> "$LF_RUN/export.pairs.$x"
 	done
 	cache="$LF_STATE/geo.cache"; [ -f "$cache" ] || cache="$G_DATA/geo.cache"
 	[ -f "$cache" ] || { : > "$LF_RUN/export.cache.$x"; cache="$LF_RUN/export.cache.$x"; }
 	shared="$G_DATA/shared.cache"
 	[ -f "$shared" ] || { : > "$LF_RUN/export.shared.$x"; shared="$LF_RUN/export.shared.$x"; }
-	builtin="$LF_SHARE/servers.txt"
-	[ -f "$builtin" ] || { : > "$LF_RUN/export.builtin.$x"; builtin="$LF_RUN/export.builtin.$x"; }
-	lfawk export -v when="$(date '+%Y-%m-%d %H:%M' 2>/dev/null) - LobbyFence $LF_VERSION" \
+	# (of the list LobbyFence comes with only the lines about this router's servers, picked
+	# out by a small awk as in locate(): on all 12000 lobbyfence.awk took 4 s on an R7000)
+	builtin="$LF_RUN/export.builtin.$x"; : > "$builtin"
+	[ -f "$LF_SHARE/servers.txt" ] && awk 'FILENAME == ARGV[1] { w[$2] = 1; next } FILENAME == ARGV[2] { w[$1] = 1; next }
+		$1 == "game" || ($1 in w)' "$LF_RUN/export.pairs.$x" "$shared" "$LF_SHARE/servers.txt" > "$builtin"
+	lfawk export -v when="$(date '+%Y-%m-%d %H:%M' 2>/dev/null) - LobbyFence $LF_VERSION" -v nowhere="$LF_NOWHERE" -v relays="$(echo $LF_RELAYS)" \
 		"$cache" "$LF_RUN/export.names.$x" "$LF_RUN/export.pairs.$x" "$shared" "$builtin"
 	rm -f "$LF_RUN/export.names.$x" "$LF_RUN/export.pairs.$x" "$LF_RUN/export.cache.$x" "$LF_RUN/export.shared.$x" "$LF_RUN/export.builtin.$x"
 }
@@ -1868,56 +2173,55 @@ share_build() {
 }
 
 # share_post body-file -> 0 when the form took it: it answered 200 (after any
-# redirect). SH_WHY says what happened, for the log.
+# redirect), 2 when it may have. SH_WHY says what happened, for the log.
 share_post() { form_post "$1" "$SHARE_URL" "$SHARE_OK" share; }
 
 # form_post body-file url confirmation name -> the same for any of LobbyFence's
-# forms (name: what the temporary files are called). Only reports have a
-# third outcome, 2: the form may have taken the POST but we lost the reply.
+# forms (name: what the temporary files are called), with a third outcome, 2:
+# the form may have taken the POST but we lost the reply.
 form_post() {
-	local resp="$LF_RUN/$4.resp" ef="$LF_RUN/$4.err" code=000 rc tool ok=1 uploaded=0 quiet=-q
-	local fmt='%{http_code}'
-	if [ "$4" = report ]; then
-		# A preview reads report.err. Keep the client's progress (including
-		# URLs) out of that file even when a preview overlaps a POST.
-		ef="$LF_RUN/report.$$.http"
-		fmt='%{http_code} %{size_upload}'
-		quiet=""
-	fi
+	local resp="$LF_RUN/$4.resp" ef="$LF_RUN/$4.err" code=000 rc tool ok=1 uploaded=0
+	local fmt='%{http_code} %{size_upload}'
+	# (a preview reads report.err. Keep the client's progress (including
+	# URLs) out of that file even when a preview overlaps a POST.)
+	[ "$4" = report ] && ef="$LF_RUN/report.$$.http"
 	rm -f "$resp" "$ef"
 	if have curl; then
 		tool=curl
-		code="$(curl -sS -L --max-redirs 5 -m 40 --max-filesize 2097152 -o "$resp" -w "$fmt" \
+		# (--proto: it doesn't leave HTTPS, wherever the answer sends it on to)
+		code="$(curl -q -sS -L --proto "=${2%%:*}" --max-redirs 5 -m 40 --max-filesize 2097152 -o "$resp" -w "$fmt" \
 			-H 'Content-Type: application/x-www-form-urlencoded' --data-binary @"$1" "$2" 2>"$ef")"
 		rc=$?
 		case "$code" in *" "*) uploaded="${code#* }"; code="${code%% *}";; esac
 		is_uint "$code" || code=000
 		# a 200 means the form has the answer, even if the rest of its page didn't arrive
 		case "$code" in 2??) ok=0;; esac
-		if [ "$4" = report ] && [ "$code" = 000 ] && is_uint "$uploaded" && \
+		if [ "$code" = 000 ] && is_uint "$uploaded" && \
 			[ "$uploaded" -gt 0 ] && [ "$uploaded" -ge "$(wc -c < "$1")" ]; then ok=2; fi
 	elif have uclient-fetch; then
 		# (it follows redirects and fails on an HTTP error by itself)
 		tool=uclient-fetch
-		uclient-fetch $quiet -T 40 -O "$resp" --post-file="$1" "$2" 2>"$ef"; rc=$?
+		uclient-fetch -T 40 -O "$resp" --post-file="$1" "$2" 2>"$ef"; rc=$?
 		[ "$rc" = 0 ] && { code=200; ok=0; }
 	else
 		tool=wget
-		wget $quiet -T 40 -O "$resp" --header='Content-Type: application/x-www-form-urlencoded' \
+		wget -T 40 -O "$resp" --header='Content-Type: application/x-www-form-urlencoded' \
 			--post-data="$(cat "$1")" "$2" 2>"$ef"; rc=$?
 		[ "$rc" = 0 ] && { code=200; ok=0; }
 	fi
-	# OpenWrt can return exit 4 with no status after a successful POST.
+	# OpenWrt can return exit 4 with no status after a successful POST (its
+	# uclient-fetch gave up on an answer with a header line over 4 KB).
 	# A connection failure before the POST is safe to retry. (uclient-fetch
 	# says "Failed to send request: ..." when it could not connect or resolve
 	# at all - with exit 4 as well.)
 	# The confirmation text alone also occurs on rejected form pages.
-	if [ "$4" = report ] && [ "$tool" != curl ] && [ "$rc" = 4 ] && \
-		! grep -qiE 'failed to send request|bad address|resolve|name resolution|connection refused|network (is )?unreachable|no route to host|failed to connect|HTTP(/[0-9.]+)?[ :]+[45][0-9][0-9]|server returned error' "$ef"; then
+	if [ "$tool" != curl ] && [ "$rc" = 4 ] && \
+		! grep -qiE 'failed to send request|failed: |bad address|resolve|name resolution|connection refused|network (is )?unreachable|no route to host|failed to connect|HTTP(/[0-9.]+)?[ :]+[45][0-9][0-9]|server returned error' "$ef"; then
 		ok=2
 	fi
 	SH_WHY="$tool: HTTP $code, exit $rc, $(grep -q "$3" "$resp" 2>/dev/null && echo "confirmation shown" || echo "no confirmation shown")"
-	[ "$4" != report ] && [ -s "$ef" ] && SH_WHY="$SH_WHY; $(head -c 200 "$ef" | tr '\n' ' ')"
+	[ "$4" != report ] && [ -s "$ef" ] && [ "$ok" = 1 ] && \
+		SH_WHY="$SH_WHY; $(tr '\r' '\n' < "$ef" | grep -iE 'error|fail|curl:|refused|resolve|denied' | head -n 2 | head -c 200 | tr '\n' ' ')"
 	rm -f "$resp" "$ef"
 	return $ok
 }
@@ -1933,7 +2237,7 @@ share_wait() {
 # share_send why (auto|now) -> sends what is new; schedules the next time
 share_send() {
 	local why="$1" t text="$LF_RUN/share.txt" pairs="$LF_RUN/share.pairs" body="$LF_RUN/share.body" n more rc=0
-	local lt lok ln fails=0 wait
+	local lt lok ln fails=0 wait got
 	share_paths
 	mkdir "$LF_RUN/share.lock" 2>/dev/null || { echo "already sending" >&2; return 1; }
 	t="$(now)"
@@ -1950,10 +2254,15 @@ share_send() {
 		echo "nothing new to send"
 	else
 		lfawk share_enc -v field="$SHARE_FIELD" "$text" > "$body"
-		if share_post "$body"; then
+		share_post "$body"; got=$?
+		if [ "$got" = 0 ] || [ "$got" = 2 ]; then
+			# (a lost answer: they count as sent - else the form got the same ones again and again)
+			[ "$got" = 2 ] && SH_WHY="its answer got lost: $SH_WHY"
 			cat "$pairs" >> "$SH_SENT"
 			# the newest 20000 are remembered (an older one would only be sent once more)
-			[ "$(lines "$SH_SENT")" -gt 20000 ] && { tail -n 20000 "$SH_SENT" > "$SH_SENT.new" && mv "$SH_SENT.new" "$SH_SENT"; }
+			[ "$(lines "$SH_SENT")" -gt 20000 ] && tail -n 20000 "$SH_SENT" > "$LF_RUN/share.sent" && \
+				cp "$LF_RUN/share.sent" "$SH_SENT.new" 2>/dev/null && mv "$SH_SENT.new" "$SH_SENT"
+			rm -f "$LF_RUN/share.sent"
 			echo "$t 1 $n 0" > "$SH_LAST"
 			[ "$why" = auto ] && echo $((t + SHARE_EVERY + $(share_rand 1800) - 900)) > "$SH_NEXT"
 			log notice "sent $n new game server(s) to LobbyFence$([ "$more" -gt 0 ] && echo " ($more more next time)") ($SH_WHY)"
@@ -2164,17 +2473,23 @@ report_system() {
 	if have "$nv"; then
 		for k in DD_BOARD os_version os_date buildno extendno firmver productid odmpid t_model_name sfe ctf_disable; do
 			v="$($nv get "$k" 2>/dev/null)"
+			# (Asus's "3.0.0.4" would be taken for an address, and hidden)
+			[ "$k" = firmver ] && v="$(echo "$v" | tr . _)"
 			[ -n "$v" ] && echo "nvram $k: $v"
 		done
 	fi
 	awk -F': *' 'tolower($1) ~ /^(model name|system type|cpu model|hardware)/ && !s[$1]++ { print "cpu: " $2 } /^processor/ { n++ } END { print "cpu cores: " n + 0 }' /proc/cpuinfo 2>/dev/null
 	awk '/^(MemTotal|MemFree|MemAvailable|Cached):/ { printf "%s %d MB  ", $1, $2 / 1024 } END { print "" }' /proc/meminfo 2>/dev/null
+	sys_limits
 	# (the file system and its room - not where it is mounted: a USB stick's name)
 	for k in "$G_DATA:learned data" "$LF_RUN:memory files"; do
 		df -k "${k%%:*}" 2>/dev/null | awk -v n="${k#*:}" 'NR > 1 { if (NF == 1) { fs = $1; next } if (NF == 5) $0 = fs " " $0
-			printf "%s: %s, %d KB of %d KB free (%s used)\n", n, $1, $4, $2, $5 }'
+			printf "%s: %s, %.0f KB of %.0f KB free (%s used)\n", n, $1, $4, $2, $5 }'
 	done
 }
+
+# (a time from before the router had its clock from the internet: it starts in 1970)
+saved_ago() { if [ "$1" -lt 1767225600 ] && clock_ok; then echo "before the router's clock was set"; else echo "$(( $(now) - $1 )) s ago"; fi; }
 
 report_settings() {
 	local hm
@@ -2188,7 +2503,7 @@ report_settings() {
 	echo "send found servers to LobbyFence once a day: $([ -f "$G_DATA/share.auto" ] && echo on || echo off)"
 	echo "locations known: $(lines "$LF_STATE/geo.cache"), imported or shared: $(lines "$G_DATA/shared.cache")"
 	echo "lookups in the last minute: $(awk -v t="$(geo_now)" '$1 > t - 61' "$LF_RUN/geo.calls" 2>/dev/null | wc -l) of $GEO_RATE_LIMIT allowed; last one that worked: $(g="$(cat "$LF_RUN/geo.last" 2>/dev/null)"; is_uint "$g" && [ "$g" -gt 0 ] && echo "$(( $(now) - g )) s ago" || echo never); waiting to be located: $(lines "$LF_RUN/pending")"
-	echo "last saved to flash: $(p="$(cat "$LF_RUN/persisted_at" 2>/dev/null)"; is_uint "$p" && echo "$(( $(now) - p )) s ago" || echo never)$([ -f "$LF_RUN/persist.err" ] && echo ' - SAVING FAILED')"
+	echo "last saved to flash: $(p="$(cat "$LF_RUN/persisted_at" 2>/dev/null)"; is_uint "$p" && saved_ago "$p" || echo never)$([ -f "$LF_RUN/persist.err" ] && echo ' - SAVING FAILED')"
 }
 
 # what each zone is set to (without who and where) and what it has learned
@@ -2202,21 +2517,21 @@ report_zones() {
 		config_get g "$z" game ""
 		echo
 		echo "zone $a: $([ "$Z_ENABLED" = 1 ] && echo on || echo off), game ${g:-(none - its own ports)}, $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO${Z_PLATFORM:+, set up for $Z_PLATFORM}"
-		echo "  ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}"
+		echo "  ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_TPORT:+ over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo "; against relays: UDP from $LF_RELAY_PORT on")"
 		for t in $LF_TYPES; do
 			eval "c=\"\${Z_RPORT_$t:+server \$Z_RPORT_$t }\${Z_LPORT_$t:+device \$Z_LPORT_$t }\${Z_PORT_$t:+either \$Z_PORT_$t}\""
 			[ -n "$c" ] && echo "  $t devices' own ports: $c"
 		done
 		set -- $(echo $Z_DEV | lfawk addrs | awk '{ c[$1]++ } END { printf "%d %d %d %d", c["mac"], c["4"], c["6"], c["bad"] }')
-		echo "  devices: $(nwords $Z_DEV) (by MAC ${1:-0}, IPv4 ${2:-0}, IPv6 ${3:-0}$([ "${4:-0}" -gt 0 ] && echo ", not valid ${4:-0}"))$([ -n "$Z_DEVTYPE" ] && echo ", types: $(for t in $Z_DEVTYPE; do echo "${t#*=}"; done | sort | uniq -c | awk '{ printf "%s%s %d", (n++ ? ", " : ""), $2, $1 }')")"
+		echo "  devices: $(nwords $Z_DEV) (by MAC ${1:-0}, IPv4 ${2:-0}, IPv6 ${3:-0}$([ "${4:-0}" -gt 0 ] && echo ", not valid ${4:-0}"))$([ -n "$Z_DEVTYPE" ] && echo ", types: $(for t in $Z_DEVTYPE; do echo "${t#*=}"; done | awk '{ c[$1]++ } END { for (t in c) printf "%s%s %d", (n++ ? ", " : ""), t, c[t] }')")"
 		echo "  region: $(nwords $(echo "$Z_CIRCLES" | tr ';' ' ')) circle(s), $(nwords $Z_POLYGONS) polygon(s), $(nwords $Z_COUNTRIES) countr(y/ies) - where: left out; always allow $(nwords $Z_ALLOW), always block $(nwords $Z_BLOCK)"
 		echo "  forget servers not seen for $Z_EXPIRE days; open for server tests: $([ "$Z_BURST" -gt 0 ] && echo "$Z_BURST servers within $Z_BURST_WIN s open it for $Z_BURST_OPEN s" || echo off); lag simulator: $([ "$Z_LAG" = 1 ] && echo "on, $Z_LAG_DIR, +$Z_LAG_DELAY ms, jitter $Z_LAG_JITTER ms, loss $Z_LAG_LOSS %$([ -f "$LF_RUN/lag.$z.err" ] && echo " - not active: $(cat "$LF_RUN/lag.$z.err")")" || echo off)"
 		if [ -s "$LF_RUN/$z.counts" ]; then set -- $(cat "$LF_RUN/$z.counts"); else
-			set -- $(awk '{ c[$2]++ } END { printf "%d %d %d %d %d", NR, c["in"], c["out"], c["pending"], c["unloc"] }' "$LF_RUN/$z.servers" 2>/dev/null)
+			set -- $(awk '{ c[$2]++ } END { printf "%d %d %d %d %d", NR, c["in"], c["out"] + c["relay"], c["pending"], c["unloc"] }' "$LF_RUN/$z.servers" 2>/dev/null)
 		fi
 		echo "  learned: ${1:-0} (inside ${2:-0}, outside ${3:-0}, waiting for a location ${4:-0}, not locatable ${5:-0}), server list revision $(cat "$LF_RUN/$z.rev" 2>/dev/null || echo 0)"
 		[ "$Z_ENABLED" = 1 ] || continue
-		n="$(awk -v t="$(now)" '$6 >= t - 120' "$LF_RUN/$z.servers" 2>/dev/null | wc -l)"
+		n="$(awk -v t="$(now)" '$2 >= t - 120' "$LF_STATE/$z.ips" 2>/dev/null | wc -l | tr -d ' ')"
 		echo "  now: $(lines "$LF_RUN/$z.dev") device address(es); seen in the last 2 minutes $n, active now $(fw_now "$z" 2>/dev/null | wc -l | tr -d ' '); game packets $(counter_of "z_${z}_match"), $([ "$Z_MODE" = monitor ] && echo 'would be blocked (Monitor)' || echo blocked) $(counter_of "z_${z}_hit")$([ "$Z_BURST" -gt 0 ] && echo ", opened for server tests $(counter_of "z_${z}_opened") time(s)")"
 		diag_ports "$z" 2>/dev/null
 	done
@@ -2224,6 +2539,14 @@ report_zones() {
 
 rp_b() { sed 's/^/B /'; }
 rp_t() { sed 's/^/T /'; }
+# the first <n> lines, without the network devices that have just the kernel's
+# default queue. Read to the end all the same: a "head" that stops earlier makes
+# the program before it complain ("standard output: I/O error") in the report.
+report_lines() {
+	awk -v max="$1" '$1 == "qdisc" && $3 == "0:" { if (!q++) print "(the devices with the default queue: left out)"; next }
+		++n <= max { print }
+		END { if (n > max) printf "... (%d more lines)\n", n - max }'
+}
 
 # The account that owns the files and runs these programs can be the
 # router owner's login. Use numeric file owners and only a PID and known
@@ -2275,14 +2598,18 @@ report_build() {
 		{ tail -n 100 "$LF_RUN/log" 2>/dev/null || echo "(empty)"; } | rp_t
 		sect "System log lines about LobbyFence from other programs" | rp_b
 		{ debug_syslog | grep -v -E 'lobbyfence(\[[0-9]+\])?: ' | tail -n 40; } 2>&1 | rp_t
-		{ sect "Learning loop"; debug_loop; debug_open_files; sect "Tools"; debug_tools; } 2>&1 | rp_b
-		sect "Firewall" | rp_b
-		{ have fw_debug && fw_debug | head -n 150; } 2>&1 | rp_t
+		# (T: the last step can name a zone - "sorting sam_s_ps5's servers")
+		sect "Learning loop" | rp_b
+		{ debug_loop; debug_open_files; } 2>&1 | rp_t
+		{ sect "Tools"; debug_tools; } 2>&1 | rp_b
 		sect "Files" | rp_b
-		{ echo "saved on flash:"; ls -ln "$G_DATA" "$G_DATA/zones" 2>&1 | head -n 30
+		{ echo "saved on flash:"; saved_files 30
 		  echo; echo "in memory:"; ls -ln "$LF_RUN" 2>&1 | grep -v ' report\.' | head -n 60; } | rp_t
 		sect "Processes" | rp_b
 		{ debug_processes; [ -n "${LF_DEBUG_EXTRA:-}" ] && $LF_DEBUG_EXTRA; } 2>&1 | rp_t
+		# (the longest part, last: when a report gets too long, it is its end that is cut)
+		sect "Firewall" | rp_b
+		{ have fw_debug && fw_debug | report_lines 240; } 2>&1 | rp_t
 		sect "End of report" | rp_b
 	} > "$raw" 2>/dev/null
 	tr -d '\000-\010\013-\037\177' < "$raw" | lfawk scrub -v names="$RP_WORK.names" -v max="$REPORT_MAX" > "$out"
@@ -2403,6 +2730,10 @@ report_maybe() {
 			return 0
 		fi
 		[ "$t" -ge "$next" ] || return 0
+		# (not right after the router started: there is nothing to tell yet. And its
+		# clock can jump days ahead then - set from the internet only now, on a router
+		# without a battery for it - which made this one due at once)
+		up_an_hour || return 0
 		why=weekly
 	fi
 	# (one try at most every 10 minutes, whatever becomes of it - one that never
@@ -2458,14 +2789,34 @@ do_reports() {
 
 # builtin-servers: the game servers LobbyFence comes with ($LF_SHARE/servers.txt, read
 # in locate() after the router's own and imported locations) - what the Servers file
-# window lists of them: "game <id> <name>", then "<address> <country>" a line. Just
-# those two: the whole list is 180 KB and growing, and OpenWrt's rpcd refuses a
-# command's output past 256 KB. They are part of LobbyFence: nothing to delete.
+# window shows of them: "game <id> <name>", "count <country> <how many>" for each
+# country, the most first, then "<address> <country>" for the first BUILTIN_SHOWN
+# in that order. Not all of them: with 12,000 servers they were near the 256 KB
+# past which OpenWrt's rpcd refuses a command's output - the window would have
+# nothing then. They are part of LobbyFence: nothing to delete.
+BUILTIN_SHOWN=500
 do_builtin_servers() {
 	echo "lobbyfence-builtin 1"
 	[ -s "$LF_SHARE/servers.txt" ] || return 0
-	awk '{ sub(/\r$/, "") } /^[ \t]*(#|$)/ || /^lobbyfence-servers / { next }
-		$1 == "game" { print; next } NF >= 4 { print $1, $4 }' "$LF_SHARE/servers.txt"
+	awk -v max="$BUILTIN_SHOWN" '
+		function flush(  i, j, m, t, l, left) {
+			for (i = 2; i <= k; i++) {
+				t = c[i]
+				for (j = i - 1; j >= 1 && (n[c[j]] < n[t] || (n[c[j]] == n[t] && c[j] > t)); j--) c[j + 1] = c[j]
+				c[j + 1] = t
+			}
+			for (i = 1; i <= k; i++) print "count", c[i], n[c[i]]
+			left = max
+			for (i = 1; i <= k && left > 0; i++) {
+				m = split(r[c[i]], l, " ")
+				for (j = 1; j <= m && left > 0; j++) { print l[j], c[i]; left-- }
+			}
+			split("", n); split("", r); k = 0
+		}
+		{ sub(/\r$/, "") } /^[ \t]*(#|$)/ || /^lobbyfence-servers / { next }
+		$1 == "game" { flush(); print; next }
+		NF >= 4 { if (!n[$4]++) c[++k] = $4; if (n[$4] <= max) r[$4] = r[$4] " " $1 }
+		END { flush() }' "$LF_SHARE/servers.txt"
 }
 
 # import-servers <file|->: another router's export. Its locations are kept (on
@@ -2513,7 +2864,7 @@ do_import_servers() {
 # play). Whitelists, blacklists and regions are not touched.
 SHARED_RM_MAX=500
 do_remove_servers() {
-	local g="$1" z kept=0 left=0 learned=0 n a what
+	local g="$1" z kept=0 left=0 learned=0 n a what part
 	case "$g" in ''|*[!a-z0-9_]*) die "usage: lobbyfence remove-servers <game id|all> [address...]";; esac
 	[ ${#g} -le 32 ] || die "usage: lobbyfence remove-servers <game id|all> [address...]"
 	shift
@@ -2534,7 +2885,7 @@ do_remove_servers() {
 		awk -v g="$g" -v some=$# 'FILENAME == ARGV[1] { rm[$1] = 1; next }
 			!((g == "all" || $6 == g) && (!some || ($1 in rm)))' "$LF_RUN/remove.ips" "$G_DATA/shared.cache" > "$LF_RUN/shared.left"
 		left="$(lines "$LF_RUN/shared.left")"
-		if cp "$LF_RUN/shared.left" "$G_DATA/shared.cache.tmp" 2>/dev/null && mv "$G_DATA/shared.cache.tmp" "$G_DATA/shared.cache"; then
+		if cp "$LF_RUN/shared.left" "$G_DATA/shared.cache.tmp" 2>/dev/null && flash_sync "$G_DATA/shared.cache.tmp" && mv "$G_DATA/shared.cache.tmp" "$G_DATA/shared.cache"; then
 			rm -f "$LF_RUN/shared.left"
 		else
 			rm -f "$LF_RUN/shared.left" "$G_DATA/shared.cache.tmp" "$LF_RUN/remove.ips"
@@ -2544,12 +2895,18 @@ do_remove_servers() {
 	fi
 	for z in $ZONES; do
 		[ -f "$LF_STATE/$z.ips" ] || continue
+		# (which of its servers are in that list: all, the ones marked "any" or the others)
+		part=""
 		if [ "$g" != all ]; then
 			zone_server_list "$z"
-			[ "$Z_LIST" = "$g" ] || continue
+			if [ "$Z_LIST" = "$g" ]; then
+				[ "$Z_LIST_ANY" = "$g" ] || part=own
+			elif [ "$Z_LIST_ANY" = "$g" ]; then part=any
+			else continue; fi
 		fi
 		n="$(lines "$LF_STATE/$z.ips")"
-		awk -v some=$# 'FILENAME == ARGV[1] { rm[$1] = 1; next } some && !($1 in rm)' \
+		awk -v some=$# -v part="$part" 'FILENAME == ARGV[1] { rm[$1] = 1; next }
+			(some && !($1 in rm)) || (part == "own" && $3 == "any") || (part == "any" && $3 != "any")' \
 			"$LF_RUN/remove.ips" "$LF_STATE/$z.ips" > "$LF_STATE/$z.ips.new" && mv "$LF_STATE/$z.ips.new" "$LF_STATE/$z.ips"
 		learned=$((learned + n - $(lines "$LF_STATE/$z.ips")))
 		[ $# -gt 0 ] || : > "$LF_RUN/$z.new"
@@ -2579,21 +2936,30 @@ do_override() {
 	zone_or_die "$z"
 	list="$(echo "$@" | tr ' ,' '\n\n' | lfawk addrs | awk '$1 == "4" || $1 == "6" { print $2 }')"
 	[ -n "$list" ] || die "no valid address given"
+	conf_room || die "the router's flash is full: the rule could not be saved, and nothing was changed - make some room on it first"
 	lock_acquire
+	# (all in one go: where the settings are a plain file, each change writes it to the flash anew)
 	for ip in $list; do
-		uci -q del_list "$LF_CONFIG.$z.allow_ip=$ip"
-		uci -q del_list "$LF_CONFIG.$z.block_ip=$ip"
-		case "$action" in
-			allow) uci add_list "$LF_CONFIG.$z.allow_ip=$ip";;
-			block) uci add_list "$LF_CONFIG.$z.block_ip=$ip";;
-		esac
-	done
+		echo "del_list $LF_CONFIG.$z.allow_ip=$ip"
+		echo "del_list $LF_CONFIG.$z.block_ip=$ip"
+		[ "$action" = unlist ] || echo "add_list $LF_CONFIG.$z.${action}_ip=$ip"
+	done | uci -q batch
 	uci commit "$LF_CONFIG"
 	load_config
 	zone_load "$z"
+	for ip in $list; do
+		case "$action" in
+			allow) case " $Z_ALLOW " in *" $ip "*) continue;; esac;;
+			block) case " $Z_BLOCK " in *" $ip "*) continue;; esac;;
+			unlist) case " $Z_ALLOW $Z_BLOCK " in *" $ip "*) ;; *) continue;; esac;;
+		esac
+		lock_release
+		die "the rule could not be saved (is the router's flash full?)"
+	done
 	# swap the zone's allow/block sets in one transaction - no restart needed
 	if [ "$Z_ENABLED" = 1 ] && fw_exists; then
-		fw_override "$z" || { lock_release; die "could not update the firewall sets"; }
+		# (refused? all the rules anew, then: they bring the saved lists along)
+		fw_override "$z" || do_apply || { lock_release; die "could not update the firewall sets"; }
 	fi
 	[ "$action" = block ] && kick $list
 	write_status
@@ -2645,14 +3011,15 @@ do_whereis() {
 	echo "$ip 0" > "$LF_RUN/whereis.tmp"
 	for z in $ZONES; do
 		zone_load "$z"
-		awk -v op=classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -f "$LF_AWK" \
+		awk -v op=classify -v circles="$Z_CIRCLES" -v polygons="$Z_POLYGONS" -v countries="$Z_COUNTRIES" -v nowhere="$LF_NOWHERE" -v relays="$(zone_relays)" -f "$LF_AWK" \
 			"$LF_STATE/geo.cache" "$LF_RUN/whereis.tmp" | \
 			while read -r _ st _; do echo "  zone $z: $st"; done
 	done
 	rm -f "$LF_RUN/whereis.tmp"
 }
 
-uptime_ms() { awk '{ printf "%d", $1 * 1000 }' /proc/uptime 2>/dev/null || echo 0; }
+# (%.0f: BusyBox awk's %d ends at 2147483647 - 24.8 days)
+uptime_ms() { awk '{ printf "%.0f", $1 * 1000 }' "${LF_PROC_UPTIME:-/proc/uptime}" 2>/dev/null || echo 0; }
 
 # One live lookup to prove the geolocation service answers. Prints JSON.
 do_apitest() {
@@ -2700,34 +3067,63 @@ do_apitest() {
 }
 
 # devices the router knows on the LAN: MAC, hostname, IPv4 and IPv6 addresses (JSON)
+# (LuCI's own list, which OpenWrt's map page adds to this one, also has the
+# router's network cards and whoever is on its internet side - the ISP's
+# gateway: they were offered as devices to filter. Their MACs, for the page to
+# leave out.)
+not_lan() {
+	local w
+	w="$(wan_devs) "
+	cat "${LF_NETDEVS:-/sys/class/net}"/*/address
+	awk -v w="$w" 'NR > 1 && NF >= 6 && index(w, " " $6 " ") { print $4 }' "$LF_ARP"
+	{ ip -4 neigh show; v6_kernel && ip -6 neigh show; } | awk -v w="$w" '
+		{ d = ""; m = ""
+		  for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "lladdr") m = $(i + 1) }
+		  if (d != "" && m != "" && index(w, " " d " ")) print m }'
+}
 do_devices() {
-	lan_neigh | lfawk devices
+	{
+		lan_neigh
+		[ -d "${LF_LUCI:-/www/luci-static}" ] && not_lan 2>/dev/null | sed 's/^/notlan /'
+	} | lfawk devices
 }
 
 # Build both live JSON maps ("active|rate") and save the next sample in
 # one pass over fw_now. Keep samples younger than 2 s for concurrent viewers.
+# Where the packets come from the connection list (NOW_LIST, set by fw_now), a
+# server's count is missing or too low now and then: the list leaves connections
+# out (see ct_ports in lobbyfence.awk). Its last rate stands in then, and the next
+# count is compared with the last good one - servers that are only pinged showed
+# up as in use for a moment. (After 20 s a lower count is the new one.)
 active_rates() {
-	local z="$1" t prev="$LF_RUN/live.$1.prev"
+	local z="$1" t prev="$LF_RUN/live.$1.prev" now="$LF_RUN/live.$1.now.$$" NOW_LIST=""
 	t="$(uptime_ms)"
 	[ -f "$prev" ] || : > "$prev"
-	fw_now "$z" | awk -v t="$t" -v f="$prev" -v out="$prev.new.$$" '
+	fw_now "$z" > "$now"
+	awk -v t="$t" -v list="$NOW_LIST" -v f="$prev" -v out="$prev.new.$$" '
 		BEGIN {
 			while ((getline l < f) > 0) {
-				split(l, a, " "); pp[a[1]] = a[2]; pt[a[1]] = a[3]
+				n = split(l, a, " "); pp[a[1]] = a[2]; pt[a[1]] = a[3]; pr[a[1]] = (n > 3 ? a[4] : -1); old[a[1]] = l
 				if (t - a[3] < 2000) keep[a[1]] = l
 			}
+			n = 0
 			printf "" > out
 		}
 		NF == 3 {
 			r = -1
 			# (-1: the router has no packet count for this server - unknown rate)
-			if ($3 >= 0 && ($1 in pp) && pp[$1] >= 0 && t - pt[$1] >= 900 && $3 >= pp[$1]) r = ($3 - pp[$1]) * 1000 / (t - pt[$1])
+			gap = 0
+			if (($1 in pp) && pp[$1] >= 0) {
+				if ($3 >= pp[$1]) { if (t - pt[$1] >= 900) r = ($3 - pp[$1]) * 1000 / (t - pt[$1]) }
+				else if (list && t - pt[$1] < 20000) { gap = 1; r = pr[$1] }
+			}
 			key = (n++ ? "," : "") "\"" $1 "\":"
 			active = active key sprintf("%d", $2)
 			rates = rates key sprintf("%.1f", r)
-			print (($1 in keep) ? keep[$1] : $1 " " $3 " " t) > out
+			print (gap ? old[$1] : ($1 in keep) ? keep[$1] : $1 " " $3 " " t " " sprintf("%.1f", r)) > out
 		}
-		END { printf "%s|%s", active, rates }' && mv "$prev.new.$$" "$prev"
+		END { printf "%s|%s", active, rates }' "$now" && mv "$prev.new.$$" "$prev"
+	rm -f "$now"
 }
 
 # quick per-zone counters for the map page (no learning, no locking)
@@ -2765,7 +3161,7 @@ do_status() {
 	printf '\n%-16s %-8s %-10s %7s %7s %7s %8s %10s %9s\n' ZONE STATE MODE SERVERS INSIDE OUTSIDE PENDING PACKETS BLOCKED
 	for z in $ZONES; do
 		zone_load "$z"
-		set -- $(awk '{c[$2]++} END {printf "%d %d %d %d", NR, c["in"], c["out"], c["pending"] + c["unloc"]}' \
+		set -- $(awk '{c[$2]++} END {printf "%d %d %d %d", NR, c["in"], c["out"] + c["relay"], c["pending"] + c["unloc"]}' \
 			"$LF_RUN/$z.servers" 2>/dev/null || echo 0 0 0 0)
 		printf '%-16s %-8s %-10s %7s %7s %7s %8s %10s %9s\n' "$z" \
 			"$([ "$Z_ENABLED" = 1 ] && echo on || echo off)" \
@@ -2794,14 +3190,15 @@ do_diag() {
 		zone_load "$z"
 		classify_zone "$z"
 		echo
-		echo "zone $z ($Z_LABEL): $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO, ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_PLATFORM:+ (for $Z_PLATFORM)}"
+		echo "zone $z ($Z_LABEL): $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO, ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_PLATFORM:+ (for $Z_PLATFORM)}${Z_TPORT:+, over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo ", against relays: UDP from $LF_RELAY_PORT on")"
+		[ "$Z_STRICT" = 1 ] && [ -f "$LF_RUN/$z.nets" ] && echo "  data centre networks inside its region: $(($(lines "$LF_RUN/$z.nets") - 1)) (a new server there gets through at once)"
 		for g in $Z_GROUPS; do
 			eval "echo \"  $g devices on their own ports: \$Z_GDEV_$g - ports: \${Z_RPORT_$g:+server \$Z_RPORT_$g }\${Z_LPORT_$g:+device \$Z_LPORT_$g }\${Z_PORT_$g:+either \$Z_PORT_$g}\""
 		done
 		echo "  device addresses now: $(tr '\n' ' ' 2>/dev/null < "$LF_RUN/$z.dev")"
-		set -- $(awk '{c[$2]++} END {printf "%d %d %d %d %d", NR, c["in"], c["out"], c["pending"], c["unloc"]}' "$LF_RUN/$z.servers" 2>/dev/null)
+		set -- $(awk '{c[$2]++} END {printf "%d %d %d %d %d", NR, c["in"], c["out"] + c["relay"], c["pending"], c["unloc"]}' "$LF_RUN/$z.servers" 2>/dev/null)
 		echo "  learned: ${1:-0} (inside ${2:-0}, outside ${3:-0}, waiting for a location ${4:-0}, not locatable ${5:-0} - only located servers are drawn)"
-		n="$(awk -v t="$t" '$6 >= t - 120' "$LF_RUN/$z.servers" 2>/dev/null | wc -l)"
+		n="$(awk -v t="$t" '$2 >= t - 120' "$LF_STATE/$z.ips" 2>/dev/null | wc -l | tr -d ' ')"
 		echo "  seen in the last 2 minutes: $n"
 		echo "  active now (address, seconds since the device last sent, packets - ? when the connection list has none for it):"
 		fw_now "$z" | awk '{ print "    " $1, $2, ($3 < 0 ? "?" : $3) }'
@@ -2827,12 +3224,14 @@ ct_sift() { # zone conntrack-file
 }
 
 # "<server> <packets>": what the zone's devices sent to each server on the
-# zone's ports, from the connection list (nothing without one): ct_sent <zone> [4|6]
+# zone's ports, from the connection list (nothing without one): ct_sent <zone> [4|6] [own]
+# ("own": without the high ports it looks at against relays)
 ct_sent() {
-	local ct
+	local ct hi=""
 	ct="$(ct_file)" || return 0
 	[ -s "$LF_RUN/$1.dev" ] || return 0
-	ct_sift "$1" "$ct" | lfawk ct_packets -v devs="$LF_RUN/$1.dev" -v family="$2" -v proto="$Z_PROTO" \
+	[ "$3" = own ] || hi="$(zone_rports)"
+	ct_sift "$1" "$ct" | lfawk ct_packets -v devs="$LF_RUN/$1.dev" -v family="$2" -v proto="$Z_PROTO" -v tcp="$Z_TPORT" -v relayport="$hi" \
 		-v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" -v gdev="$LF_RUN/$1.gdev" -v gports="$Z_GPORTS"
 }
 
@@ -2840,6 +3239,9 @@ ct_sent() {
 # device talks to (from conntrack) are added to $LF_STATE/<zone>.ports - so
 # a zone on a wide preset (Any game, Apex Legends) can be narrowed to the
 # ports its game really uses. Only on passes with game traffic: cheap.
+# A server the zone blocks that the game goes on with, on a port the zone
+# doesn't filter (Marvel Rivals: over TCP): noted in $LF_RUN/<zone>.around,
+# "<when> <proto>/<port> ...", for the map page.
 tally_ports() {
 	local z="$1" t="$2" ct last=0 g pf
 	ct="$(ct_file)" || return 0
@@ -2854,8 +3256,11 @@ tally_ports() {
 	# (devices filtered on their type's own ports: each type's ports in a list
 	# of their own, <zone>.<type>.ports - the lines then start with the type, "-"
 	# for the zone's own ports)
-	ct_sift "$z" "$ct" | lfawk ct_ports -v devs="$LF_RUN/$z.dev" -v proto="$Z_PROTO" \
-		-v gdev="$LF_RUN/$z.gdev" -v bygroup="${Z_GROUPS:+1}" \
+	ct_sift "$z" "$ct" | lfawk ct_ports -v now="$t" -v devs="$LF_RUN/$z.dev" -v proto="$Z_PROTO" -v tcp="$Z_TPORT" \
+		-v relays="$(zone_relays)" -v relayport="$(zone_rports)" -v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" \
+		-v gdev="$LF_RUN/$z.gdev" -v gports="$Z_GPORTS" -v bygroup="${Z_GROUPS:+1}" \
+		-v zlist="$LF_RUN/$z.servers" -v zblocks="$([ "$Z_MODE" = enforce ] && echo 1)" -v zstrict="$Z_STRICT" \
+		-v zallow="$Z_ALLOW" -v zblock="$Z_BLOCK" -v aroundf="$LF_RUN/$z.around" \
 		-v ctlast="$LF_RUN/$z.ctlast" -v ctnext="$LF_RUN/$z.ctlast.new" > "$LF_RUN/ports.all" 2>/dev/null
 	mv -f "$LF_RUN/$z.ctlast.new" "$LF_RUN/$z.ctlast"
 	for g in - $Z_GROUPS; do
@@ -2868,7 +3273,7 @@ tally_ports() {
 		if [ -s "$LF_RUN/ports.now" ]; then
 			[ -f "$pf" ] || : > "$pf"
 			lfawk ports_merge -v now="$t" "$pf" "$LF_RUN/ports.now" | \
-				sort -k5,5nr -k3,3nr | head -n 200 > "$pf.new" && mv "$pf.new" "$pf"
+				largest_first 5 3 | head -n 200 > "$pf.new" && mv "$pf.new" "$pf"
 		fi
 	done
 	rm -f "$LF_RUN/ports.now" "$LF_RUN/ports.all"
@@ -2883,7 +3288,8 @@ ports_file() {
 # ports <zone> [<type>] [clear]: the zone's "Ports seen" list, busiest first -
 # with a device type (pc, ps, xbox, switch): the one of the devices of that
 # type (the zone's own list when the type has no ports of its own):
-# "<proto>/<port> <servers at once> <packets, peak> <first seen> <last seen> <passes> <covered 1|0>"
+# "<proto>/<port> <servers at once> <packets, peak> <first seen> <last seen> <passes> <covered 1|0> <packets, total>"
+# - and for a port not covered on which the game went on with a server the zone blocks: when that was
 do_ports() {
 	local z="$1" g="-" pf
 	zone_or_die "$z"
@@ -2904,10 +3310,10 @@ do_ports() {
 	[ -n "$2" ] && die "usage: lobbyfence ports <zone> [<device type>] [clear]"
 	[ -s "$pf" ] || return 0
 	if [ "$g" = - ]; then
-		lfawk ports_show -v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" "$pf"
+		lfawk ports_show -v proto="$Z_PROTO" -v tcp="$Z_TPORT" -v relayport="$(zone_rports)" -v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" "$pf"
 	else
-		eval "lfawk ports_show -v lp=\"\$Z_LPORT_$g\" -v rp=\"\$Z_RPORT_$g\" -v pp=\"\$Z_PORT_$g\" \"\$pf\""
-	fi | sort -k8,8nr -k3,3nr
+		eval "lfawk ports_show -v proto=\"\$Z_PROTO\" -v tcp=\"\$Z_TPORT\" -v relayport=\"\$(zone_rports)\" -v lp=\"\$Z_LPORT_$g\" -v rp=\"\$Z_RPORT_$g\" -v pp=\"\$Z_PORT_$g\" \"\$pf\""
+	fi | largest_first 8 3
 }
 
 # Which server ports the zone's device uses right now (from the router's
@@ -2922,10 +3328,11 @@ diag_ports() {
 	else
 		echo "  server ports the device uses now (servers, packets it sent; * = NOT covered by this zone's ports):"
 	fi
-	ct_sift "$1" "$ct" | lfawk ct_ports -v devs="$LF_RUN/$1.dev" -v proto="${p:-both}" -v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" \
+	ct_sift "$1" "$ct" | lfawk ct_ports -v devs="$LF_RUN/$1.dev" -v proto="${p:-both}" -v tcp="$Z_TPORT" -v tcpall=1 -v relays="$(zone_relays)" -v relayport="$(zone_rports)" \
+		-v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" \
 		-v gdev="$LF_RUN/$1.gdev" -v gports="$Z_GPORTS" -v bygroup="${Z_GROUPS:+1}" 2>/dev/null \
 		| awk 'NF == 5 { $2 = ($1 == "-" ? "" : $1 ":") $2; $1 = ""; sub(/^ /, "") } { print }' \
-		| sort -k2,2nr -k3,3nr | head -n 15 \
+		| largest_first 2 3 | head -n 20 \
 		| awk '{ printf "    %s%s: %d server(s), %s packets\n", ($4 == 1 ? "  " : "* "), $1, $2, ($3 < 0 ? "?" : $3) }'
 }
 
@@ -2934,6 +3341,10 @@ diag_ports() {
 DEBUG_MAX=240000   # bytes (LuCI hands at most 256 KB of a command's output to the page)
 
 sect() { printf '\n==== %s\n' "$1"; }
+
+saved_files() { # at most this many lines
+	if [ -d "$G_DATA" ]; then ls -ln "$G_DATA" "$G_DATA/zones" 2>&1 | head -n "$1"; else echo "(nothing yet)"; fi
+}
 
 debug_system() {
 	local k v nv="${LF_NVRAM:-nvram}"
@@ -2954,16 +3365,31 @@ debug_system() {
 	fi
 	awk -F': *' 'tolower($1) ~ /^(model name|system type|cpu model|hardware)/ && !s[$1]++ { print "cpu: " $2 } /^processor/ { n++ } END { print "cpu cores: " n + 0 }' /proc/cpuinfo 2>/dev/null
 	awk '/^(MemTotal|MemFree|MemAvailable|Cached):/ { printf "%s %d MB  ", $1, $2 / 1024 } END { print "" }' /proc/meminfo 2>/dev/null
+	sys_limits
 	echo "space (learned data / memory files):"
-	df -k "$G_DATA" "$LF_RUN" 2>/dev/null
+	# (the data folder comes with the first zone: until then the one it will be in)
+	v="$G_DATA"; [ -d "$v" ] || v="${v%/*}"
+	df -k "$v" "$LF_RUN" 2>/dev/null
 }
 
 debug_tools() {
 	local t l=""
-	for t in awk curl wget uclient-fetch nft iptables ip6tables iptables-restore ipset tc conntrack logger logread lighttpd; do
+	for t in awk curl wget uclient-fetch sha256sum openssl nft iptables ip6tables iptables-restore ipset tc conntrack logger logread lighttpd; do
 		have "$t" && l="$l $t" || l="$l (no $t)"
 	done
 	echo "tools:$l"
+	# (what a small BusyBox may lack: a missing command fails quietly)
+	l=""
+	for t in basename cat chmod cksum cmp cp cut date dd df dirname dmesg env expr find grep gunzip gzip head kill killall ln ls lsmod md5sum \
+	         mkdir mv nohup od pidof ps readlink rm rmdir sed sleep sort sync tail tar tee touch tr uname uniq uptime wc xargs zcat; do
+		have "$t" || l="$l $t"
+	done
+	echo "everyday commands it doesn't have:${l:- none}"
+	# (the updater checks what it downloads with one of the two)
+	have sha256sum || case "$(printf lobbyfence | openssl dgst -sha256 -r 2>&1)" in
+		821bb3764b37cdede59bf2b5bad612b9ed785080e33f958670dbfe5e2dd085b0*) echo "SHA-256 with OpenSSL: works";;
+		*) echo "SHA-256 with OpenSSL: doesn't work - updating from the page needs it";;
+	esac
 	# BusyBox's version line: "busybox" alone prints it, but some builds leave
 	# that command out (OpenWrt 25.12: "busybox: applet not found") - an
 	# applet's help starts with the same line
@@ -2997,17 +3423,17 @@ debug_data() {
 	local z f
 	for z in $ZONES; do
 		f="$LF_STATE/$z.ips"
-		echo "zone $z: $(lines "$f") server address(es) learned, server list revision $(cat "$LF_RUN/$z.rev" 2>/dev/null || echo 0)"
+		echo "zone $z: $(lines "$f") server address(es) learned$(awk '$3 == "any" { n++ } END { if (n) printf " (%d not seen on its own ports yet: never sent)", n }' "$f" 2>/dev/null), server list revision $(cat "$LF_RUN/$z.rev" 2>/dev/null || echo 0)"
 	done
 	echo "locations known: $(lines "$LF_STATE/geo.cache")"
 	echo "send to LobbyFence once a day: $([ -f "$G_DATA/share.auto" ] && echo on || echo off); last: $(cat "$G_DATA/share.last" 2>/dev/null || echo never) (time ok servers failures-in-a-row); next: $(cat "$G_DATA/share.next" 2>/dev/null || echo -); $(lines "$G_DATA/share.sent") sent so far"
 	echo "automatic reports: $([ -f "$G_DATA/reports.off" ] && echo off || echo on); last: $(cat "$G_DATA/reports.last" 2>/dev/null || echo never) (time ok reason failures-in-a-row last-problem-report); next weekly: $(cat "$G_DATA/reports.next" 2>/dev/null || echo -)$([ -f "$LF_RUN/report.due" ] && echo "; waiting to go: $(cat "$LF_RUN/report.due")"); router: $(cat "$G_DATA/reports.id" 2>/dev/null || echo -)"
 	[ -s "$LF_RUN/report.err" ] && { echo "error output of the last automatic report:"; tail -n 10 "$LF_RUN/report.err" | sed 's/^/  /'; }
 	echo "lookups in the last minute: $(awk -v t="$(geo_now)" '$1 > t - 61' "$LF_RUN/geo.calls" 2>/dev/null | wc -l) of $GEO_RATE_LIMIT allowed$(b="$(cat "$LF_RUN/geo.backoff" 2>/dev/null)"; is_uint "$b" && [ "$b" -gt "$(geo_now)" ] && echo ", waiting $((b - $(geo_now))) s (the service asked)")"
-	echo "last saved to flash: $(p="$(cat "$LF_RUN/persisted_at" 2>/dev/null)"; is_uint "$p" && echo "$(( $(now) - p )) s ago" || echo never)$([ -f "$LF_RUN/persist.err" ] && echo ' - SAVING FAILED (see the log)')"
+	echo "last saved to flash: $(p="$(cat "$LF_RUN/persisted_at" 2>/dev/null)"; is_uint "$p" && saved_ago "$p" || echo never)$([ -f "$LF_RUN/persist.err" ] && echo ' - SAVING FAILED (see the log)')"
 	echo
 	echo "saved on flash ($G_DATA):"
-	ls -ln "$G_DATA" "$G_DATA/zones" 2>&1 | head -n 40
+	saved_files 40
 	echo
 	echo "files in memory ($LF_RUN):"
 	ls -ln "$LF_RUN" 2>&1 | head -n 80
@@ -3092,7 +3518,8 @@ usage() {
 
 	  version [--numeric]      show the build or just the numeric release version
 	  status [json]            show zones, learned servers and counters
-	  list <zone> [state]      list a zone's servers (state: in, out, pending, unloc)
+	  list <zone> [state]      list a zone's servers (state: in, out, pending, unloc,
+	                           relay)
 	  whereis <address>        locate one address and check it against every zone
 	  apitest [address]        check that the geolocation service answers (JSON)
 	  live                     current counters and "open for server tests" state (JSON)
@@ -3102,8 +3529,9 @@ usage() {
 	                           can import (no lookups needed for those servers)
 	  import-servers <file|->  use another router's export: its locations are used
 	                           before asking the geolocation service
-	  builtin-servers          the game servers LobbyFence comes with: address and
-	                           country, by game (placed with no lookup either)
+	  builtin-servers          the game servers LobbyFence comes with, by game: how
+	                           many in each country, and the first 500 of each
+	                           game (placed with no lookup either)
 	  share-servers [status|preview|now|auto on|off]
 	                           send the game servers this router found to LobbyFence
 	                           (its private form), for the list it comes with: only
@@ -3141,7 +3569,7 @@ usage() {
 
 cmd="$1"; [ $# -gt 0 ] && shift
 case "$cmd" in
-	apply) APPLY_T0="$(cs_now)"; lock_acquire; do_apply; rc=$?; lock_release; exit $rc;;
+	apply) cs_now APPLY_T0; lock_acquire; do_apply; rc=$?; lock_release; exit $rc;;
 	cycle) lock_acquire; do_cycle; rc=$?; lock_release; exit $rc;;
 	fwhook) lock_acquire; do_fwhook; rc=$?; lock_release; exit $rc;;
 	teardown|stop) lock_acquire 20; do_teardown "$1"; lock_release;;

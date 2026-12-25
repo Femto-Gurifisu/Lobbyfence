@@ -32,6 +32,14 @@ function lfPhone() {
 	var phone = false;
 	try { phone = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820; } catch (e) {}
 	if (phone) document.getElementById('lf-phone').style.display = 'block';
+	else lfFlash();
+}
+/* the button to the full window flashes for 15 seconds once the page is seen, or until it is pointed at */
+function lfFlash() {
+	var a = document.getElementById('lf-open');
+	if (document.hidden) { document.addEventListener('visibilitychange', lfFlash, { once: true }); return; }
+	a.className = 'lf-flash';
+	a.onmouseenter = a.onfocus = function() { a.className = ''; };
 }
 function init() {
 	if (typeof eventHandler === 'function') eventHandler();
@@ -43,7 +51,16 @@ function init() {
 </script>
 <style>
 	#lf-frame { display: block; width: 100%; min-height: 560px; border: 0; background: transparent; }
-	#lf-open { float: right; margin-left: 14px; font-size: 90%; }
+	/* the router's own line at the top; beside it the way to the map's own window: a button nobody misses, in every color
+	   scheme (theirs style links and this line too: two ids, so that these rules win) */
+	#lf-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin: 0 2px 8px 0; }
+	#content #ident { height: auto; margin: 0; padding: 0; }
+	#content #lf-open { position: relative; z-index: 1; padding: 6px 14px; border: 1px solid #a86f00; border-radius: 6px;
+		background: #ffc21a; color: #1d1600; font: bold 13px/1.3 Tahoma, Arial, sans-serif; white-space: nowrap; text-decoration: none; }
+	#content #lf-open:hover, #content #lf-open:focus { background: #ffd968; }
+	@keyframes lf-flash { 0% { background: #fff6d6; box-shadow: 0 0 0 0 rgba(255, 140, 0, .95); } 75% { box-shadow: 0 0 0 13px rgba(255, 140, 0, 0); } }
+	#content #lf-open.lf-flash { animation: lf-flash 1.5s ease-out 10; }
+	@media (prefers-reduced-motion: reduce) { #content #lf-open.lf-flash { animation: none; } }
 	#lf-phone { display: none; margin: 6px 0 8px; padding: 12px; border-radius: 6px; background: #f0b400; color: #000;
 		font-size: 120%; text-align: center; font-weight: bold; text-decoration: none; }
 </style>
@@ -57,7 +74,10 @@ function init() {
 </td></tr>
 <tr id="body"><td id="navi"><script>navi()</script></td>
 <td id="content">
-<div id="ident"><% ident(); %> | LobbyFence <a id="lf-open" href="ext/lobbyfence/app.asp" target="_blank" data-lf-i18n>open full window &#x2197;</a></div>
+<div id="lf-bar">
+<div id="ident"><% ident(); %> | LobbyFence</div>
+<a id="lf-open" href="ext/lobbyfence/app.asp" target="_blank" data-lf-i18n>Open full window &#x2197;</a>
+</div>
 <a id="lf-phone" href="ext/lobbyfence/app.asp" data-lf-i18n>On a phone? Open LobbyFence in phone layout &#x2197;</a>
 <iframe id="lf-frame" src="ext/lobbyfence/app.asp?v=@LFVER@" title="LobbyFence" allow="fullscreen; clipboard-write" allowfullscreen></iframe>
 </td></tr>

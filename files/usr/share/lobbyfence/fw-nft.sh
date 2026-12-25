@@ -11,6 +11,49 @@ LAG_MASK=0x7f000000
 LAG_PREF=4915
 LAG_SUPPORTED=1
 LF_ZONE_MAXLEN=48
+# MediaTek's own hardware acceleration ("HNAT"; in GL.iNet's firmware: Network
+# Acceleration) takes over every connection with 30 packets a second or more:
+# the firewall then sees one packet a second of it - the counts were far too
+# low, the lag simulator lost the game, and blocking a server in use didn't cut
+# it off. Two things keep a game out of it:
+#  * its limit is raised above what a game sends (some 30 to 130 packets a
+#    second each way; downloads and videos have far more, and are still
+#    accelerated). No higher than this: its counter ends at 255 in newer chips,
+#    a limit above that would switch the acceleration off for everything
+#  * it leaves connections alone that have a connection-tracking helper (FTP,
+#    SIP ... need every packet looked at) - in the direction of the internet
+#    only. So the game's get one that has nothing to do for them: Amanda's, of a
+#    backup program (it looks for the program's own words in the packets, and
+#    changes nothing).
+HNAT_DIR="${LF_HNAT:-/sys/kernel/debug/hnat}"
+HNAT_HELPER="${LF_HNAT_HELPER:-amanda}"
+HNAT_LIMIT=200
+HNAT_LIMIT_OWN=30
+hnat_here() { [ -d "$HNAT_DIR" ]; }
+# set the limit ("1 <packets a second>": the driver's "Set binding threshold").
+# It can't be read back: hnat.limit says that LobbyFence has set it, and when
+hnat_limit() { # packets a second
+	[ -w "$HNAT_DIR/hnat_setting" ] || return 1
+	echo "1 $1" 2>/dev/null > "$HNAT_DIR/hnat_setting" || return 1
+	if [ "$1" = "$HNAT_LIMIT_OWN" ]; then rm -f "$LF_RUN/hnat.limit"; else echo "$1" > "$LF_RUN/hnat.limit"; fi
+}
+# once per learning pass: its driver loaded anew (GL.iNet's switch for it, off
+# and on again) has its own limit back. Its folder is newer then
+hnat_check() {
+	[ -f "$LF_RUN/hnat.limit" ] && [ "$HNAT_DIR" -nt "$LF_RUN/hnat.limit" ] && hnat_limit "$HNAT_LIMIT"
+}
+# (is the helper there? kmod-nf-nathelper-extra has it: asked with a trial run
+# that loads nothing - one the kernel doesn't know would refuse all the rules)
+hnat_helper() {
+	printf 'table inet %s_try {\nct helper keep { type "%s" protocol udp; }\nchain t {\nct state new ct helper set "keep"\n}\n}\n' \
+		"$LF_TABLE" "$HNAT_HELPER" > "$LF_RUN/hnat.try"
+	$NFT -c -f "$LF_RUN/hnat.try" >/dev/null 2>&1
+	set -- $?
+	rm -f "$LF_RUN/hnat.try"
+	return "$1"
+}
+# the accelerator is here, in use, and the game's connections can't be kept out of it
+hnat_open() { [ -f "$LF_RUN/hnat.open" ] && grep -q 'state=BIND' "$HNAT_DIR/all_entry" 2>/dev/null; }
 FW_RULES="$LF_RUN/ruleset.nft"
 FW_SETS="$LF_RUN/sets.nft"
 
@@ -30,6 +73,8 @@ emit_zone_sets() {
 		set z_${z}_in$f { type $t; size 262144; }
 		set z_${z}_out$f { type $t; size 262144; }
 		EOF
+		# (kept a little longer than in "seen": see fw_own)
+		[ "$Z_RELAYS" = 1 ] && echo "set z_${z}_own$f { type $t; size 65535; flags dynamic,timeout; timeout $((SEEN_TIMEOUT + 60))s; }"
 		[ "$Z_BURST" -gt 0 ] && cat <<-EOF
 		set z_${z}_burst$f { type $t; size $Z_BURST; flags dynamic,timeout; timeout ${Z_BURST_WIN}s; gc-interval 1s; }
 		set z_${z}_open$f { type $t; size 1024; flags dynamic,timeout; timeout ${Z_BURST_OPEN}s; gc-interval 1s; }
@@ -38,6 +83,12 @@ emit_zone_sets() {
 	cat <<-EOF
 	set z_${z}_mac { type ether_addr; }
 	EOF
+	# strict: the data centres inside the region (zone_nets; ten a line)
+	if [ "$Z_STRICT" = 1 ]; then
+		echo "set z_${z}_dc4 { type ipv4_addr; flags interval; auto-merge;"
+		zone_nets "$z" | awk '{ printf "%s%s", (NR == 1 ? "elements = { " : NR % 10 == 1 ? ",\n" : ", "), $1 } END { if (NR) print " };" }'
+		echo "}"
+	fi
 	# the devices of a type with ports of its own (zone_groups): sets of their own
 	for g in $Z_GROUPS; do
 		group_tag "$g"
@@ -58,6 +109,8 @@ emit_dir_chain() {
 	[ "$d" = o ] && peer=daddr || peer=saddr
 	echo "chain z_${z}_$d$f {"
 	echo "$ipk $peer @priv$f return"
+	# (a helper can only be given with a connection's first packet)
+	[ -n "$HNAT_ON" ] && echo 'ct state new ct helper set "keep"'
 	# lag simulator: tag the game's packets so tc sends them through netem -
 	# downloads by packet mark (seen on the LAN egress), uploads by connection
 	# mark (copied back to the packet on the LAN ingress, before the firewall)
@@ -78,6 +131,7 @@ emit_dir_chain() {
 	fi
 	echo "$ipk $peer @z_${z}_fa$f return"
 	echo "$ipk $peer @z_${z}_fb$f goto z_${z}_x"
+	[ "$f$Z_RELAYS" = 41 ] && echo "ip $peer @relay4 goto z_${z}_x"
 	if [ "$Z_BURST" -gt 0 ]; then
 		# the device counts as "testing servers" while it is in the open set
 		if [ "$d" = o ]; then
@@ -89,52 +143,60 @@ emit_dir_chain() {
 	fi
 	echo "$ipk $peer @z_${z}_in$f return"
 	echo "$ipk $peer @z_${z}_out$f goto z_${z}_x"
+	# (one nobody has placed yet, but in a data centre inside the region)
+	[ "$f$Z_STRICT" = 41 ] && echo "ip $peer @z_${z}_dc4 return"
 	[ "$Z_STRICT" = 1 ] && echo "goto z_${z}_x"
 	echo "}"
 }
 
-# The jumps that send one group's game packets (zone_group done) to the
-# zone's chains -> added to ZONE_JUMPS; the families it has devices in -> ZONE_FAMS
-group_jumps() { # zone "nft protocol match"
-	local z="$1" proto="$2" s="z_${1}_$G_TAG" lp rp pp f ipk sels sel osel isel src dst srcs dsts nl='
+# One group's packets (zone_group done): the chains that pick the game's out of its devices'
+# - z_<zone>_[<type>]po<4|6> for what the devices send, ...pi<4|6> for what comes to them - ->
+# stdout; the jumps to them -> added to ZONE_JUMPS; the families it has devices in -> ZONE_FAMS.
+# So every other device's traffic passes two rules a zone, not one for each kind of port; and
+# with "goto" each packet is taken once, by the first rule that fits. (Rules that leave out
+# what another one has taken went wrong: nft before 1.1 makes "sport != 3074 dport != 3074"
+# one comparison, "not both of them" - packets were counted twice.)
+group_chains() { # zone "nft protocol match"
+	local z="$1" proto="$2" s="z_${1}_$G_TAG" lp rp pp tp f ipk a d sv dv peer to n nl='
 '
 	lp="$(port_set "$G_LPORT")"
 	rp="$(port_set "$G_RPORT")"
 	pp="$(port_set "$G_PORT")"
-
-	# port alternatives, each "outbound match|inbound match"
-	sels=""
-	[ -n "$lp$rp" ] && sels="$sels${nl}${lp:+th sport $lp }${rp:+th dport $rp}|${lp:+th dport $lp }${rp:+th sport $rp}"
-	if [ -n "$pp" ]; then
-		# either side: server port or device port
-		sels="$sels${nl}th dport $pp|th sport $pp"
-		sels="$sels${nl}th sport $pp th dport != $pp|th dport $pp th sport != $pp"
-	fi
-	if [ -z "$lp$rp$pp" ]; then
-		sels="$sels${nl}|"
-		[ -n "$G_DEV4$G_DEV6$G_MACS" ] && log warning "zone $z: no ports set, ALL $Z_PROTO traffic of its devices is filtered"
-	fi
+	tp="$(port_set "$G_TPORT")"
+	[ -z "$lp$rp$pp" ] && [ -n "$G_DEV4$G_DEV6$G_MACS" ] && \
+		log warning "zone $z: no ports set, ALL $Z_PROTO traffic of its devices is filtered"
 
 	for f in 4 6; do
 		[ "$f" = 4 ] && ipk=ip || ipk=ip6
-		srcs=""; dsts=""
-		eval "[ -n \"\$G_DEV$f\" ]" && { srcs="$ipk saddr @${s}dev$f"; dsts="$ipk daddr @${s}dev$f"; }
-		if [ -n "$G_MACS" ]; then
-			srcs="$srcs${srcs:+$nl}meta nfproto ipv$f ether saddr @${s}mac"
-			dsts="$dsts${dsts:+$nl}$ipk daddr @${s}mip$f"
-		fi
-		[ -n "$srcs" ] || continue
+		eval "a=\"\$G_DEV$f\""
+		[ -n "$a$G_MACS" ] || continue
 		ZONE_FAMS="$ZONE_FAMS $f"
-
-		for sel in $(echo "$sels" | sed '/^$/d' | tr ' ' '\001'); do
-			sel="$(echo "$sel" | tr '\001' ' ')"
-			osel="${sel%%|*}"; isel="${sel#*|}"
-			for src in $(echo "$srcs" | tr ' ' '\001'); do
-				ZONE_JUMPS="$ZONE_JUMPS${nl}$(echo "$src" | tr '\001' ' ') $proto $osel jump z_${z}_o$f"
-			done
-			for dst in $(echo "$dsts" | tr ' ' '\001'); do
-				ZONE_JUMPS="$ZONE_JUMPS${nl}$(echo "$dst" | tr '\001' ' ') $proto $isel jump z_${z}_i$f"
-			done
+		[ -n "$a" ] && ZONE_JUMPS="$ZONE_JUMPS${nl}$ipk saddr @${s}dev$f jump ${s}po$f${nl}$ipk daddr @${s}dev$f jump ${s}pi$f"
+		[ -n "$G_MACS" ] && ZONE_JUMPS="$ZONE_JUMPS${nl}meta nfproto ipv$f ether saddr @${s}mac jump ${s}po$f${nl}$ipk daddr @${s}mip$f jump ${s}pi$f"
+		for d in o i; do
+			# where the server's port, the device's port and the server's address are
+			if [ "$d" = o ]; then sv=dport; dv=sport; peer=daddr; else sv=sport; dv=dport; peer=saddr; fi
+			to="z_${z}_$d$f"
+			# (against relays, what goes to the zone's own ports takes the way through z_<zone>_w:
+			# see emit_zone_chains)
+			[ "$d$Z_RELAYS" = o1 ] && to="z_${z}_w$f"
+			echo "chain ${s}p$d$f {"
+			[ -n "$lp$rp" ] && echo "$proto ${lp:+th $dv $lp }${rp:+th $sv $rp }goto $to"
+			# either side: server port or device port
+			[ -n "$pp" ] && printf '%s\n' "$proto th $sv $pp goto $to" "$proto th $dv $pp goto $to"
+			[ -z "$lp$rp$pp" ] && echo "$proto goto $to"
+			# server ports a zone for UDP filters over TCP as well
+			[ -n "$tp" ] && echo "meta l4proto tcp th $sv $tp goto $to"
+			# Against relays: every server on a high UDP port is checked like those on the zone's own
+			# ports; over TCP, on high ports, the relays and the servers known to be outside only
+			if [ "$Z_RELAYS" = 1 ]; then
+				to="z_${z}_$d$f"; n="z_${z}_out$f"; [ "$f" = 4 ] && n="relay4 $n"
+				echo "meta l4proto udp th $sv $LF_RELAY_PORT-65535 goto $to"
+				for n in $n; do
+					echo "meta l4proto tcp th $sv $LF_RELAY_TPORT-65535 $ipk $peer @$n goto $to"
+				done
+			fi
+			echo "}"
 		done
 	done
 }
@@ -153,7 +215,7 @@ emit_zone_chains() {
 	ZONE_JUMPS=""; ZONE_FAMS=""; ZONE_DEVS=0
 	for g in "" $Z_GROUPS; do
 		zone_group "$g"
-		group_jumps "$z" "$proto"
+		group_chains "$z" "$proto"
 		s="z_${z}_$G_TAG"
 		for v in 4 6; do
 			eval "[ -n \"\$G_DEV$v\" ] && echo \"add element inet $LF_TABLE ${s}dev$v { \$G_DEV$v }\"" >> "$2"
@@ -165,6 +227,15 @@ emit_zone_chains() {
 		case "$ZONE_FAMS" in *$f*) ;; *) continue;; esac
 		emit_dir_chain "$z" "$f" o
 		emit_dir_chain "$z" "$f" i
+		# against relays the zone looks at every high port: the servers used on its own ports
+		# are noted on the way in - of the others nobody can tell whose they are
+		if [ "$Z_RELAYS" = 1 ]; then
+			[ "$f" = 4 ] && ipk=ip || ipk=ip6
+			echo "chain z_${z}_w$f {"
+			echo "update @z_${z}_own$f { $ipk daddr }"
+			echo "goto z_${z}_o$f"
+			echo "}"
+		fi
 	done
 
 	if [ "$Z_BURST" -gt 0 ]; then
@@ -205,6 +276,11 @@ build_ruleset() {
 	NOW_TIMEOUT=$LF_NOW_TIMEOUT
 	local out="$1" z jumps="" body="$LF_RUN/chains.tmp" elems="$LF_RUN/elems.tmp" v a
 	: > "$body"; : > "$elems"
+	HNAT_ON=""; rm -f "$LF_RUN/hnat.open"
+	if hnat_here; then
+		hnat_helper && HNAT_ON=1
+		[ -n "$HNAT_ON" ] || [ -w "$HNAT_DIR/hnat_setting" ] || : > "$LF_RUN/hnat.open"
+	fi
 	LAG_ZONES=""; local lagn=0
 	for z in $ZONES_ON; do
 		zone_load "$z"
@@ -229,8 +305,12 @@ build_ruleset() {
 		echo "table inet $LF_TABLE"
 		echo "delete table inet $LF_TABLE"
 		echo "table inet $LF_TABLE {"
+		[ -n "$HNAT_ON" ] && echo "ct helper keep { type \"$HNAT_HELPER\" protocol udp; }"
 		echo "set priv4 { type ipv4_addr; flags interval; elements = { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.0.0/24, 192.0.2.0/24, 192.168.0.0/16, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3 }; }"
 		echo "set priv6 { type ipv6_addr; flags interval; elements = { ::/127, ::ffff:0:0/96, 2001:db8::/32, fc00::/7, fe80::/10, ff00::/8 }; }"
+		v="$(echo $LF_RELAYS | sed 's/ /, /g')"
+		[ -z "$v" ] || v="elements = { $v };"
+		echo "set relay4 { type ipv4_addr; flags interval; $v }"
 		cat "$body"
 		echo "chain forward {"
 		echo "type filter hook forward priority $G_PRIORITY; policy accept;"
@@ -516,7 +596,14 @@ nft_old() {
 # load rules + learned sets ($FW_SETS) in one transaction - with an older nft,
 # the table first and what goes into its sets right after, in a load of its own
 fw_commit() {
+	rm -f "$LF_RUN/sets.have" "$LF_RUN/sets.wait"
+	awk '$1 == "set" && $3 == "{" { print $2 }' "$FW_RULES" > "$LF_RUN/sets.have.new"
 	cat "$FW_SETS" >> "$FW_RULES"
+	nft_commit || { rm -f "$LF_RUN/sets.have.new"; return 1; }
+	mv "$LF_RUN/sets.have.new" "$LF_RUN/sets.have"
+}
+
+nft_commit() {
 	if nft_old; then
 		awk -v t="$FW_RULES.table" -v e="$FW_RULES.elements" 'BEGIN { o = t; printf "" > e }
 			o == t && /^(add element|flush set) / { o = e } { print > o }' "$FW_RULES" || return 1
@@ -533,16 +620,25 @@ fw_post_apply() {
 	# column and the packets/s of "active now" servers
 	[ -w /proc/sys/net/netfilter/nf_conntrack_acct ] && [ "$(cat /proc/sys/net/netfilter/nf_conntrack_acct)" != 1 ] && \
 		echo 1 > /proc/sys/net/netfilter/nf_conntrack_acct
+	if hnat_here && [ -n "$ZONES_ON" ]; then
+		hnat_limit "$HNAT_LIMIT" || log warning "the router's hardware acceleration (MediaTek HNAT) doesn't let its limit be set - what the game's servers send can skip LobbyFence"
+	elif [ -f "$LF_RUN/hnat.limit" ]; then
+		hnat_limit "$HNAT_LIMIT_OWN"
+	fi
 	lag_apply
 }
 
 fw_remove() {
 	table_exists && $NFT delete table inet "$LF_TABLE"
+	rm -f "$LF_RUN/sets.have" "$LF_RUN/sets.wait"
+	# (not for a restart, as an update does: in that second the accelerator would
+	# take over a match under way, and keep it until it ends)
+	[ -f "$LF_RUN/hnat.limit" ] && [ "$1" != restart ] && hnat_limit "$HNAT_LIMIT_OWN"
 	lag_clear
 }
 
 # once per learning pass
-fw_check() { lag_check; }
+fw_check() { hnat_check; lag_check; }
 
 # set commands refreshing a zone's in/out sets from $LF_RUN/<zone>.servers
 fw_zone_servers() { lfawk elements -v t="$LF_TABLE" -v p="z_$1" < "$LF_RUN/$1.servers"; }
@@ -564,14 +660,59 @@ fw_zone_mip() {
 	return 0
 }
 
-# apply set commands written by fw_zone_servers / fw_zone_mip
-fw_load_sets() { [ -s "$1" ] && table_exists && nft_apply "$1"; }
+# Only the commands for sets the loaded rules have (sets.have, written with them)
+# stay in the file. A zone that was just made, switched on or split by device
+# type is in the saved settings a moment before "apply" loads its rules: a
+# learning pass right then met "No such file or directory" at its sets - and as
+# a file is taken whole or not at all, the other zones' servers were refused
+# with it. Returns 1 when some were left out.
+sets_known() { # file
+	[ -f "$LF_RUN/sets.have" ] || return 0
+	awk -v f="$LF_RUN/sets.have" 'BEGIN { while ((getline l < f) > 0) h[l] = 1; close(f) }
+		($5 in h) { print; next } { m = 1 } END { exit m }' "$1" > "$1.known" && { rm -f "$1.known"; return 0; }
+	mv "$1.known" "$1"
+	return 1
+}
+
+# apply set commands written by fw_zone_servers / fw_zone_mip. What had to be
+# left out is written again next pass (1, without an error) - and when no
+# "apply" brings its rules within a minute, fw_complete has them built
+fw_load_sets() {
+	[ -s "$1" ] && table_exists || return 1
+	if sets_known "$1"; then
+		rm -f "$LF_RUN/sets.wait"
+		nft_apply "$1"
+		return
+	fi
+	[ -s "$LF_RUN/sets.wait" ] || now > "$LF_RUN/sets.wait"
+	[ -s "$1" ] && nft_apply "$1"
+	return 1
+}
+
+# the learning pass: does the firewall have every zone of the saved settings?
+fw_complete() {
+	local t n
+	read -r t 2>/dev/null < "$LF_RUN/sets.wait" || return 0
+	n="$(now)"
+	is_uint "$t" && [ "$n" -ge "$t" ] && [ $((n - t)) -lt 60 ] && return 0
+	FW_MISSING="the saved settings are newer than the rules"
+	return 1
+}
 
 # public addresses in a zone's "seen" sets, one per line
 fw_seen() {
 	{
 		$NFT list set inet "$LF_TABLE" "z_${1}_seen4" 2>/dev/null
 		$NFT list set inet "$LF_TABLE" "z_${1}_seen6" 2>/dev/null
+	} | lfawk harvest
+}
+
+# ...and of a zone that blocks relays, the ones its devices sent to on the zone's own ports
+# (read after fw_seen: a server is put in here first, and stays a little longer)
+fw_own() {
+	{
+		$NFT list set inet "$LF_TABLE" "z_${1}_own4" 2>/dev/null
+		$NFT list set inet "$LF_TABLE" "z_${1}_own6" 2>/dev/null
 	} | lfawk harvest
 }
 
@@ -582,10 +723,13 @@ fw_seen() {
 # 4.x) lists its elements without them: then from the connection list, as on
 # routers with iptables. (Without packets the map can't tell game traffic from
 # a server's occasional ping, and its "active now" list loses the servers.)
+# NOW_LIST: 1 when they are from the connection list (see active_rates).
 fw_now() {
 	local z="$1" ls="$LF_RUN/$1.now.$$" pk="$LF_RUN/$1.nowpk.$$"
+	NOW_LIST=""
 	{ $NFT list set inet "$LF_TABLE" "z_${z}_now4" 2>/dev/null; $NFT list set inet "$LF_TABLE" "z_${z}_now6" 2>/dev/null; } > "$ls"
 	if grep -q 'elements = ' "$ls" && ! grep -q ' packets [0-9]' "$ls"; then
+		NOW_LIST=1
 		ct_sent "$z" > "$pk"
 		lfawk ages -v window="$LF_NOW_TIMEOUT" -v agepk="$pk" < "$ls"
 	else
@@ -597,6 +741,10 @@ fw_now() {
 fw_open_left() { open_left "$1"; }
 
 # swap a zone's allow/block sets for the current configuration (zone_load done)
+# (nft before 1.0 holds what is added against what the set had before the same
+# file's "flush": an address and a network around it, or one address less of
+# two neighbours it had joined, "overlaps with an existing one" - and the whole
+# file was refused. There, the sets are emptied in a load of its own first)
 fw_override() {
 	local z="$1" f a
 	: > "$LF_RUN/override.nft"
@@ -606,14 +754,64 @@ fw_override() {
 		a="$(addr_list "$f" $Z_ALLOW)"; [ -n "$a" ] && echo "add element inet $LF_TABLE z_${z}_fa$f { $a }" >> "$LF_RUN/override.nft"
 		a="$(addr_list "$f" $Z_BLOCK)"; [ -n "$a" ] && echo "add element inet $LF_TABLE z_${z}_fb$f { $a }" >> "$LF_RUN/override.nft"
 	done
-	nft_apply "$LF_RUN/override.nft" || return 1
+	# (a zone whose rules are not loaded yet: they bring these lists along)
+	sets_known "$LF_RUN/override.nft"
+	if [ -s "$LF_RUN/override.nft" ] && nft_old; then
+		grep '^flush set ' "$LF_RUN/override.nft" > "$LF_RUN/override.nft.flush"
+		grep '^add element ' "$LF_RUN/override.nft" > "$LF_RUN/override.nft.add"
+		nft_apply "$LF_RUN/override.nft.flush" || return 1
+		[ -s "$LF_RUN/override.nft.add" ] && { nft_apply "$LF_RUN/override.nft.add" || return 1; }
+		rm -f "$LF_RUN/override.nft.flush" "$LF_RUN/override.nft.add"
+	elif [ -s "$LF_RUN/override.nft" ]; then
+		nft_apply "$LF_RUN/override.nft" || return 1
+	fi
 	rm -f "$LF_RUN/override.nft"
+}
+
+# MediaTek's accelerator in the report: what it does with the servers in use
+# right now ("BIND": it has taken the connection over). Only their addresses
+# and its word for each: its table has every connection of the network, with
+# MAC addresses and the router's own address on the internet.
+hnat_debug() {
+	local z t="$HNAT_DIR/all_entry"
+	[ -n "$(head -c 1 "$t" 2>/dev/null)" ] || t="$HNAT_DIR/hnat_entry"
+	echo "hardware acceleration (MediaTek HNAT): takes a connection over from $([ -f "$LF_RUN/hnat.limit" ] && echo "$HNAT_LIMIT packets a second on (set by LobbyFence; its own limit is $HNAT_LIMIT_OWN)" || echo "$HNAT_LIMIT_OWN packets a second on (its own limit - LobbyFence can't set it here)")"
+	echo "  connection helper \"$HNAT_HELPER\" for the game's connections: $(hnat_helper && echo yes || echo "no (package kmod-nf-nathelper-extra)")"
+	dmesg 2>/dev/null | grep -i 'binding threshold *=' | tail -n 1 | sed 's/^/  its driver: /'
+	for z in $ZONES_ON; do fw_now "$z"; done | awk '{ print $1 }' | sort -u > "$LF_RUN/hnat.now"
+	cat "$t" 2>/dev/null | awk -v f="$LF_RUN/hnat.now" '
+		BEGIN { while ((getline l < f) > 0) o[++n] = l; close(f) }
+		{ t++
+		  if (!match($0, /(UNBIND|BIND|FIN|INVALID)/)) next
+		  s = substr($0, RSTART, RLENGTH); k[s]++
+		  for (i = 1; i <= n; i++) if (index($0, o[i] ":")) c[o[i] " " s]++ }
+		END {
+			printf "  its table: %d lines", t
+			for (s in k) printf ", %d %s", k[s], s
+			print ""
+			for (i = 1; i <= n; i++) printf "  %s: taken over (BIND) %d, only seen (UNBIND) %d\n", o[i], c[o[i] " BIND"], c[o[i] " UNBIND"]
+			if (!n) print "  (no game server in use right now)"
+		}'
+	rm -f "$LF_RUN/hnat.now"
+}
+
+# Qualcomm's accelerators (in the firmware of GL.iNet's Qualcomm models): what they
+# take over skips the firewall. For the report: are they loaded, and at work?
+accel_debug() {
+	local m f s=""
+	m="$(awk '$1 ~ /^(ecm|qca_nss_sfe|shortcut_fe|fast_classifier)$/ { printf " %s", $1 }' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null)"
+	[ -n "$m" ] || return 0
+	for f in /sys/kernel/debug/ecm/front_end_ipv4_stop /sys/kernel/debug/ecm/*/stop; do
+		[ -r "$f" ] && s="$s ${f#/sys/kernel/debug/ecm/}=$(head -c 8 "$f" 2>/dev/null)"
+	done
+	echo "hardware acceleration (Qualcomm): loaded:$m${s:+ - switched off (1) or not (0):$s}"
 }
 
 # platform fields for status.json
 fw_status_json() {
 	printf '"platform":"openwrt","lag_supported":true,'
-	printf '"offload":%s,"conntrack":%s,' "$(flow_offload && echo true || echo false)" "$(have conntrack && echo true || echo false)"
+	if hnat_open; then printf '"hnat":true,"offload":true,'; else printf '"offload":%s,' "$(flow_offload && echo true || echo false)"; fi
+	printf '"conntrack":%s,' "$(have conntrack && echo true || echo false)"
 	printf '"tc":%s,"pkg":"%s",' "$(have "$TC" && echo true || echo false)" "$(have apk && echo apk || echo opkg)"
 }
 
@@ -622,12 +820,32 @@ fw_status_json() {
 # server lists
 fw_debug() {
 	echo "flow offloading: software $(uci -q get firewall.@defaults[0].flow_offloading || echo 0), hardware $(uci -q get firewall.@defaults[0].flow_offloading_hw || echo 0)"
+	hnat_here && hnat_debug
+	accel_debug
 	echo "packages:"
 	# (apk lists each with its architecture, origin and licence: the name and version are enough)
 	if have apk; then apk list -I 2>/dev/null | awk '{ print $1 }'; elif have opkg; then opkg list-installed 2>/dev/null; fi | \
 		grep -E '^(lobbyfence|luci-app-lobbyfence|nftables|kmod-sched|kmod-nft|kmod-netem|kmod-ifb|tc|conntrack|curl|firewall4)' | sed 's/^/  /'
 	have "$TC" && { echo "traffic control (lag simulator):"; $TC qdisc show 2>&1 | head -n 40; }
 	echo
-	echo "nftables table inet $LF_TABLE (server lists left out):"
-	$NFT -t list table inet "$LF_TABLE" 2>&1 | head -n 400
+	echo "nftables table inet $LF_TABLE (its rules, then its sets - server lists left out):"
+	$NFT -t list table inet "$LF_TABLE" 2>&1 | nft_short 400
+}
+# nft's listing, shorter: the rules first, then every set on one line. (nft lists
+# the sets first, each over several lines: with two zones a report was full
+# before the first rule.) Cut after <n> lines, read to the end - see report_lines
+nft_short() {
+	awk -v max="$1" 'function out(l) { if (++n <= max) print l }
+		/^\tset / { s = $2 ":"; next }
+		s != "" {
+			if ($0 ~ /^\t}/) { def[++sets] = s; s = "" }
+			else { l = $0; sub(/^[ \t]+/, "", l); if (s !~ /:$/) l = "," l; s = s " " l; sub(/ ,/, ", ", s) }
+			next
+		}
+		/^[ \t]*}?$/ { next }
+		{ out($0) }
+		END {
+			for (i = 1; i <= sets; i++) out("\tset " def[i])
+			if (n > max) printf "... (%d more lines)\n", n - max
+		}'
 }

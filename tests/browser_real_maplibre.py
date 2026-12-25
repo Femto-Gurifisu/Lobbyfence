@@ -583,6 +583,86 @@ def main():
             page.evaluate("const v = window.view; v.circles.game[0].r = 800; v.setEndless(false); v.drawRegions();")
         page.keyboard.press("Escape")
 
+        # ---- a finger on a server inside a circle: the server, also when the finger lands a little beside its dot
+        # (that went to the circle); beside every server the circle; moving the map from inside a circle selects nothing
+        tc = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        tp = tc.new_page()
+        tp.on("pageerror", lambda e: errs.append(str(e)))
+        tp.route("**/*", lambda r: r.abort())
+        tp.route("http://router.test/", lambda r: r.fulfill(content_type="text/html", body=T.HARNESS.replace('<meta charset="utf-8">',
+                 '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">')))
+        tp.route("https://unpkg.com/maplibre-gl@*/dist/*", serve_dist)
+        tp.route("https://tiles.openfreemap.org/styles/positron",
+                 lambda r: r.fulfill(content_type="application/json", body=json.dumps(STYLE), headers={"Access-Control-Allow-Origin": "*"}))
+        tfiles = dict(files)
+        tfiles["/tmp/lobbyfence/game.servers"] = "45.10.0.1 in 50.11 8.68 DE 1700000000\n45.10.0.2 in 48.86 2.35 FR 1700000000\n"
+        T.boot(tp, cfg, tfiles, services, fail_gl=True, storage={"lobbyfence.range": json.dumps("all")})
+        tp.wait_for_function("window.view && window.view.map && window.view.styleReady && window.view.map.getLayer('lf-servers')", timeout=30000)
+        tp.evaluate("window.view.range = 'all'; window.view.drawServers()")
+        cdp = tc.new_cdp_session(tp)
+
+        def finger(x, y, dx=0, steps=0):
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+            tp.wait_for_timeout(30)
+            for k in range(1, steps + 1):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": x + dx * k / steps, "y": y}]})
+                tp.wait_for_timeout(15)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            tp.wait_for_timeout(250)
+
+        def fresh(sel=False, zoom=4.5):
+            tp.evaluate("""([s, z]) => { const v = window.view; if (v.popup) v.popup.remove(); v.popup = null; v.popupIps = null;
+                v.circles.game = [{ lat: 50.11, lon: 8.68, r: 800 }]; v.polygons.game = []; v.select(s ? 'circle' : null, 0);
+                v.map.jumpTo({ center: [8.68, 50.11], zoom: z }); }""", [sel, zoom])
+            tp.wait_for_timeout(200)
+            return tp.evaluate("""(() => { const m = window.view.map, r = m.getCanvas().getBoundingClientRect();
+                return [[8.68, 50.11], [2.35, 48.86]].map(p => { const q = m.project(p); return [r.left + q.x, r.top + q.y]; }); })()""")
+
+        state = """(() => { const v = window.view; return { ip: document.querySelector('.lf-server-popup') ? v.popupIps.join(' ') : '',
+            sel: v.selected ? v.selected.kind : '', c: v.circles.game[0], n: v.circles.game.length, lng: v.map.getCenter().lng }; })()"""
+        for full in (False, True):
+            tp.evaluate("on => window.view.setFull(on)", full)
+            tp.wait_for_timeout(500)
+            where = "full screen" if full else "on the page"
+            for sel in (False, True):
+                got = []
+                for a in range(0, 360, 45):
+                    q = fresh(sel)[0]
+                    finger(q[0] + 16 * math.cos(math.radians(a)), q[1] + 16 * math.sin(math.radians(a)))
+                    got.append(tp.evaluate(state)["ip"])
+                check("touch, %s: a tap 16 px beside a server in a%s circle opens that server, from every side" % (where, " selected" if sel else ""),
+                      got == ["45.10.0.1"] * 8, got)
+            q = fresh(zoom=2.6)
+            finger((q[0][0] * 0.35 + q[1][0] * 0.65), (q[0][1] * 0.35 + q[1][1] * 0.65))
+            st = tp.evaluate(state)
+            check("touch, %s: between two servers close together: the nearer one" % where, st["ip"] == "45.10.0.2", st)
+            q = fresh()
+            finger(q[0][0] + 20, q[0][1] + 60)
+            st = tp.evaluate(state)
+            check("touch, %s: a tap in the circle away from its servers selects the circle" % where, st["sel"] == "circle" and not st["ip"], st)
+        tp.evaluate("window.view.setFull(false)")
+        tp.wait_for_timeout(500)
+        q = fresh()
+        lng = tp.evaluate(state)["lng"]
+        finger(q[0][0] + 20, q[0][1] + 60, 80, 6)
+        tp.wait_for_timeout(600)
+        st = tp.evaluate(state)
+        check("touch: moving the map with a finger inside a circle moves the map and selects nothing", abs(st["lng"] - lng) > 1 and not st["sel"] and not st["ip"], [lng, st])
+        q = fresh(True)
+        finger(q[0][0] + 3, q[0][1] + 3, 60, 6)
+        st = tp.evaluate(state)
+        check("touch: the circle's middle handle still drags it, over a server too", st["c"]["lon"] > 9.5 and not st["ip"], st)
+        q = fresh(True, 2.6)   # (zoomed out: empty map around the circle)
+        finger(q[0][0], q[0][1] - 170)
+        st = tp.evaluate(state)
+        check("touch: a tap on the empty map lets the circle go", st["sel"] == "" and not st["ip"], st)
+        q = fresh()
+        tp.evaluate("window.view.setDrawMode('circle')")
+        finger(q[0][0] + 10, q[0][1] + 8)
+        st = tp.evaluate(state)
+        check("touch: Add circle puts a circle where tapped, a server there or not", st["n"] == 2 and not st["ip"], st)
+        tc.close()
+
         # the real OpenFreeMap "positron" style (tiles are offline here; its layers are what matter)
         if POSITRON:
             st = json.loads(POSITRON.read_text().replace("__TILEJSON_DOMAIN__", "tiles.openfreemap.org"))

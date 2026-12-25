@@ -82,6 +82,25 @@ game valorant VALORANT
                                   "155.133.248.120 52.2961 4.9549 NL 1794416301"])   # once per game: Apex and Fortnite
           and "73.12.44.9" not in after2, new2)
     check("it says to delete the answers afterwards", "Delete all responses" in r.stdout, r.stdout)
+    # a zone set to the wrong game: another game's server, in a network this game has none in
+    mixed = d / "mixed.txt"
+    lst = after2.split("\ngame cod ")[1].splitlines()
+    vultr = next(l for l in lst if l.startswith("78.141."))
+    mixed.write_text("lobbyfence-servers 1\ngame fortnite Fortnite\n" + vultr + "\n3.237.1.2 38.9 -77 US 1794416301\n")
+    r = run(str(mixed))
+    fn = (d / "files/usr/share/lobbyfence/servers.txt").read_text().split("\ngame fortnite ")[1].split("\ngame ")[0]
+    check("a Call of Duty server sent as Fortnite's is left out (Fortnite has none in that network), a new one goes in",
+          vultr.split()[0] not in fn and "3.237.1.2 " in fn and "listed for cod, and fortnite has no server in that network" in r.stdout, r.stdout)
+    # one game only
+    two = d / "two.txt"
+    two.write_text("lobbyfence-servers 1\ngame cod Call of Duty series\n155.133.248.121 52.2961 4.9549 NL 1794416301\n"
+                   "game apex Apex Legends\n155.133.248.122 52.2961 4.9549 NL 1794416301\n")
+    r = run("--game", "cod", str(two))
+    after3 = (d / "files/usr/share/lobbyfence/servers.txt").read_text()
+    check("--game: only that game's servers go in, and it says what it left", "155.133.248.121 " in after3 and "155.133.248.122 " not in after3
+          and "other games, not added (--game): apex 1" in r.stdout, r.stdout + r.stderr)
+    r = run("--game", "codd", str(two))
+    check("--game with an unknown game stops", r.returncode != 0 and (d / "files/usr/share/lobbyfence/servers.txt").read_text() == after3, r.stdout + r.stderr)
     r = run()
     check("without files it explains how to use it", r.returncode == 2 and "responses.csv" in r.stdout, r.stdout[-300:])
     import ipaddress

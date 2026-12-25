@@ -200,7 +200,7 @@ def main():
         fr.locator(".lf-search select").last.select_option("all")
         frame.wait_for_function("document.querySelectorAll('.lf-row').length >= 1", timeout=10000)
         inside = fr.locator(".lf-list").inner_text()
-        fr.locator(".lf-tabs [data-tab=out]").click()
+        fr.locator(".lf-tabs [data-list=out]").click()
         frame.wait_for_function("document.querySelector('.lf-list') && document.querySelector('.lf-list').innerText.includes('80.20.0.1')", timeout=10000)
         outside = fr.locator(".lf-list").inner_text()
         check("servers learned by the router listed (45.10.0.1 inside, 80.20.0.1 outside)", "45.10.0.1" in inside and "80.20.0.1" in outside, [inside[:200], outside[:200]])
@@ -271,6 +271,24 @@ def main():
         frame.wait_for_selector(".lfs", timeout=15000)
         txt = frame.locator(".lfs").inner_text()
         check("Settings tab: general settings and the zone", "Enable LobbyFence" in txt and "Game" in txt, txt[:200])
+        # the browser's Back button goes from Settings to the map (and Forward to Settings again)
+        frame.evaluate("history.back()")
+        page.wait_for_timeout(1500)
+        frame = page.frame(url=re.compile(r".*/user/lobbyfence/app\.asp.*"))
+        try:
+            frame.wait_for_selector(".lf-app", timeout=20000)
+            back = frame.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            back = str(e)[:200]
+        frame.evaluate("history.forward()")
+        page.wait_for_timeout(1500)
+        frame = page.frame(url=re.compile(r".*/user/lobbyfence/app\.asp.*"))
+        try:
+            frame.wait_for_selector(".lfs", timeout=20000)
+            fwd = frame.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            fwd = str(e)[:200]
+        check("the browser's Back button goes from Settings to the map, Forward to Settings again", (back, fwd) == ("map", "settings"), (back, fwd))
         check("data directory hint is Merlin's", frame.locator("[data-section=globals] input[data-opt=data_dir]").get_attribute("placeholder") == "/jffs/addons/lobbyfence/data")
         iv = frame.locator("[data-section=globals] input[data-opt=interval]")
         iv.fill("30")

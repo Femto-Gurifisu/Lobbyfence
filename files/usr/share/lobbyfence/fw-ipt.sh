@@ -27,7 +27,8 @@ LAG_MASK=0x7f000000
 # where a lag zone's number sits in the mark (zone n: n << LAG_SHIFT, inside LAG_MASK)
 LAG_SHIFT=24
 LAG_HANDLE=7a
-LF_NETEM_KO="${LF_NETEM_KO:-${LF_HOME:-/jffs/lobbyfence}/modules/$(uname -r 2>/dev/null)/sch_netem.ko}"
+KREL="$(uname -r 2>/dev/null)"
+LF_NETEM_KO="${LF_NETEM_KO:-${LF_HOME:-/jffs/lobbyfence}/modules/$KREL/sch_netem.ko}"
 # netem is guarded on every boot it is used: the guard file (holding this
 # boot's id) is written before the module is loaded and stays while the lag
 # queues are up; a clean stop (lag switched off, LobbyFence stopped, the
@@ -42,7 +43,9 @@ LF_NETEM_OK="${LF_NETEM_OK:-${LF_HOME:-/jffs/lobbyfence}/.netem-ok}"
 LF_NETEM_TRIAL="${LF_NETEM_TRIAL:-120}"
 LF_BOOT_ID="${LF_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
 LAG_SUPPORTED=0
-if [ -f "$LF_NETEM_KO" ] || grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null; then LAG_SUPPORTED=1; fi
+# (fw-merlin.sh finds that out for itself)
+if [ "${LF_FW:-}" = merlin ]; then :
+elif [ -f "$LF_NETEM_KO" ] || grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null; then LAG_SUPPORTED=1; fi
 # ipset names hold 31 characters, iptables chain names 28: lf_<zone>_burst4_t
 LF_ZONE_MAXLEN=16
 FW_RULES="$LF_RUN/rules"
@@ -63,48 +66,46 @@ CTF_TARGET="MARK --set-mark $CTF_MARK"
 # Once a wait has run out, calls in the next 30 s barely wait, so a lock
 # that is never let go costs one wait, not one per command.
 xt_wait_opt() { # binary -> 1 when it has "-w <seconds>" (checked once per boot)
-	local k="$LF_RUN/xtw.$(echo "${1##*/}" | tr -c 'A-Za-z0-9\n' '_')" v=""
-	if [ ! -f "$k" ]; then
-		if "$1" -h 2>&1 | grep -q -e '-w \[seconds\]' -e '--wait=<seconds>'; then echo 1 > "$k"; else echo 0 > "$k"; fi
-	fi
+	local k="${1##*/}" v=""
+	while :; do case "$k" in *[!A-Za-z0-9_]*) k="${k%%[!A-Za-z0-9_]*}_${k#*[!A-Za-z0-9_]}";; *) break;; esac; done
+	k="$LF_RUN/xtw.$k"
 	read -r v 2>/dev/null < "$k"
+	case "$v" in 0|1) ;; *)
+		if "$1" -h 2>&1 | grep -q -e '-w \[seconds\]' -e '--wait=<seconds>'; then v=1; else v=0; fi
+		{ echo "$v" > "$k"; } 2>/dev/null;;
+	esac
 	[ "$v" = 1 ]
 }
+# (its error output is caught in the shell itself - fd 7 is the command's own
+# output meanwhile: this runs for every single call of iptables, and on Asus
+# routers "[", echo, cat and rm around it took longer than iptables)
 xt_run() { # binary args...   (stdin: from the file in $XT_IN, so a retry gets it again)
-	local bin="$1" i=0 rc e="$LF_RUN/xt.err.$$" g="$LF_RUN/xt.gaveup.$$" t wait="${LF_XT_WAIT:-15}" native=0
+	local bin="$1" i=0 rc err g="$LF_RUN/xt.gaveup.$$" t="" wait="${LF_XT_WAIT:-15}" native=0
 	shift
-	# (no RAM folder yet - a status or debug report before the first start: as it is)
-	if [ ! -d "$LF_RUN" ]; then
-		if [ -n "$XT_IN" ]; then "$bin" "$@" < "$XT_IN"; else "$bin" "$@"; fi
-		return
-	fi
 	is_uint "$wait" || wait=15
-	if [ -f "$g" ]; then
-		read -r t 2>/dev/null < "$g"
+	if read -r t 2>/dev/null < "$g"; then
 		[ $(( $(date +%s) - ${t:-0} )) -lt 30 ] 2>/dev/null && wait=1
 	fi
-	xt_wait_opt "$bin" && native=1
+	xt_wait_opt "$bin" && { native=1; set -- -w "$wait" "$@"; }
 	while :; do
-		if [ "$native" = 1 ]; then
-			if [ -n "$XT_IN" ]; then "$bin" -w "$wait" "$@" < "$XT_IN" 2> "$e"; else "$bin" -w "$wait" "$@" 2> "$e"; fi
+		if [ -n "$XT_IN" ]; then
+			{ err="$("$bin" "$@" 2>&1 >&7 7>&- < "$XT_IN")"; rc=$?; } 7>&1
 		else
-			if [ -n "$XT_IN" ]; then "$bin" "$@" < "$XT_IN" 2> "$e"; else "$bin" "$@" 2> "$e"; fi
+			{ err="$("$bin" "$@" 2>&1 >&7 7>&-)"; rc=$?; } 7>&1
 		fi
-		rc=$?
-		if [ "$rc" -eq 0 ]; then
-			[ -f "$g" ] && rm -f "$g"
+		if [ "$rc" = 0 ]; then
+			[ -n "$t" ] && rm -f "$g"
 			break
 		fi
-		grep -q 'xtables lock' "$e" 2>/dev/null || break
+		case "$err" in *'xtables lock'*) ;; *) break;; esac
 		if [ "$native" = 1 ] || [ "$i" -ge "$wait" ]; then
-			date +%s > "$g"
+			{ date +%s > "$g"; } 2>/dev/null
 			break
 		fi
 		i=$((i + 1))
 		sleep 1
 	done
-	cat "$e" >&2 2>/dev/null
-	rm -f "$e"
+	[ -z "$err" ] || printf '%s\n' "$err" >&2
 	return "$rc"
 }
 lf_ipt4() { xt_run "$IPT_BIN" "$@"; }
@@ -160,7 +161,7 @@ fw_ctf() {
 }
 
 ipt_of() { [ "$1" = 6 ] && echo "$IP6T" || echo "$IPT"; }
-ipset_fam() { [ "$1" = 6 ] && echo inet6 || echo inet; }
+ipt_f() { local f="$1"; shift; if [ "$f" = 6 ]; then $IP6T "$@"; else $IPT "$@"; fi; }   # 4|6 args...
 
 # load an iptables-restore file without touching anyone else's rules
 ipt_restore() { # 4|6 file [quiet]
@@ -275,43 +276,65 @@ ipset_restore() { # file
 	rm -f "$LF_RUN/ipset.err"
 }
 
-# "a, b, c" (addr_list / mac_list output) -> one per line
-one_per_line() { echo "$1" | tr ',' '\n' | sed 's/^ *//; /^$/d'; }
+# Lines for a restore file (ipset's, iptables'): put together here with "o" and
+# written in one go with "o_flush" - on Asus routers every echo is a program of
+# its own. (In pieces of 10 KB: there printf takes no more than 128 KB.)
+OUT=""
+o() {
+	OUT="$OUT$1
+"
+	case "${#OUT}" in ?????*) o_flush;; esac
+}
+o_flush() { [ -z "$OUT" ] || { printf '%s' "$OUT"; OUT=""; }; }
 
-# restore commands that give set $1 exactly the members on stdin (swap: no gap)
-ipset_fill() { # name type family
-	local n="$1" t="$2" fa="$3" a
-	echo "create $n $t family $fa"
-	echo "create ${n}_t $t family $fa"
-	echo "flush ${n}_t"
-	while read -r a; do [ -n "$a" ] && echo "add ${n}_t $a"; done
-	echo "swap ${n}_t $n"
-	echo "destroy ${n}_t"
+# restore commands that give set $1 exactly the members of the list $4
+# ("a, b, c", as addr_list writes it) - swapped in: no gap
+ipset_fill() { # name type family list -> o
+	local n="$1" a l="$4"
+	o "create $n $2 family $3"
+	o "create ${n}_t $2 family $3"
+	o "flush ${n}_t"
+	words_fix l
+	set -f
+	for a in $l; do o "add ${n}_t $a"; done
+	set +f
+	o "swap ${n}_t $n"
+	o "destroy ${n}_t"
 }
 
 # a set with timeouts: kept (with its contents) while its parameters are the
 # same, otherwise replaced by a fresh one
-ipset_timed() { # name family maxelem timeout
-	local n="$1" fa="$2" mx="$3" to="$4" cur
-	echo "$n" >> "$LF_RUN/sets.want"
-	cur="$(awk -v n="$n" '$1 == n { print $2, $3, $4 }' "$LF_RUN/sets.have")"
+ipset_timed() { # name family maxelem timeout -> o
+	local n="$1" fa="$2" mx="$3" to="$4" cur=""
+	ipset_want "$n"
+	# (SETS_HAVE: "<name> <family> <maxelem> <timeout>", one per line)
+	case "$SETS_HAVE" in
+		*"
+$n "*) cur="${SETS_HAVE#*"
+$n "}"; cur="${cur%%"
+"*}";;
+	esac
 	if [ "$cur" = "$fa $mx $to" ]; then
 		return 0
 	elif [ -n "$cur" ]; then
-		echo "create ${n}_t hash:ip family $fa maxelem $mx timeout $to"
-		echo "swap ${n}_t $n"
-		echo "destroy ${n}_t"
+		o "create ${n}_t hash:ip family $fa maxelem $mx timeout $to"
+		o "swap ${n}_t $n"
+		o "destroy ${n}_t"
 	else
-		echo "create $n hash:ip family $fa maxelem $mx timeout $to"
+		o "create $n hash:ip family $fa maxelem $mx timeout $to"
 	fi
 }
 
-ipset_want() { echo "$1" >> "$LF_RUN/sets.want"; }
+ipset_want() { SETS_WANT="$SETS_WANT$1
+"; }
 
-# "3074 3075-3079" -> multiport lists of at most 15 ports (a range counts 2)
+# "3074 3075-3079" -> multiport lists of at most 15 ports (a range counts 2),
+# with spaces between them: port_chunks VAR ports
 port_chunks() {
-	local out="" w=0 t a b c
-	for t in $(echo "$1" | tr ',' ' '); do
+	local all="" out="" w=0 t a b c l="$2"
+	words_fix l
+	set -f
+	for t in $l; do
 		case "$t" in
 			*[!0-9-]*|-*|*-|*-*-*) log warning "zone $Z_ID: ignoring bad port '$t'"; continue;;
 		esac
@@ -321,55 +344,87 @@ port_chunks() {
 			log warning "zone $Z_ID: ignoring bad port '$t'"; continue
 		fi
 		[ "$a" = "$b" ] && { c=1; t="$a"; } || { c=2; t="$a:$b"; }
-		if [ $((w + c)) -gt 15 ]; then echo "$out"; out=""; w=0; fi
+		if [ $((w + c)) -gt 15 ]; then all="$all$out "; out=""; w=0; fi
 		out="${out:+$out,}$t"; w=$((w + c))
 	done
-	[ -n "$out" ] && echo "$out"
-	return 0
+	set +f
+	eval "$1=\$all\$out"
 }
 
 # --------------------------------------------------------------- rules
 
 # the game ports of one group of the zone's devices (zone_group done): rules
 # sending the devices' outgoing packets from chain $1 to $3 and their incoming
-# ones from $2 to $4 (each packet once)
-ipt_port_rules() { # out-chain in-chain out-target in-target
-	local po="$1" pi="$2" go="$3" gi="$4" protos p lp rp pp l r
+# ones from $2 to $4 (each packet once). $5: where the outgoing ones on the zone's
+# own ports go instead (what is looked at against relays goes to $3)
+ipt_port_rules() { # out-chain in-chain out-target in-target [own-ports-target] -> o
+	local po="$1" pi="$2" go="${5:-$3}" gi="$4" protos p lp rp pp tp l r s d
 	case "$Z_PROTO" in udp) protos=udp;; tcp) protos=tcp;; *) protos="udp tcp";; esac
-	lp="$(port_chunks "$G_LPORT")"; rp="$(port_chunks "$G_RPORT")"; pp="$(port_chunks "$G_PORT")"
+	port_chunks lp "$G_LPORT"; port_chunks rp "$G_RPORT"; port_chunks pp "$G_PORT"; port_chunks tp "$G_TPORT"
 	for p in $protos; do
 		if [ -n "$lp$rp" ]; then
 			for l in ${lp:-ANY}; do for r in ${rp:-ANY}; do
-				echo "-A $po -p $p$( [ "$l" = ANY ] || echo " -m multiport --sports $l")$( [ "$r" = ANY ] || echo " -m multiport --dports $r") -g $go"
-				echo "-A $pi -p $p$( [ "$l" = ANY ] || echo " -m multiport --dports $l")$( [ "$r" = ANY ] || echo " -m multiport --sports $r") -g $gi"
+				s=""; d=""
+				[ "$l" = ANY ] || { s=" -m multiport --sports $l"; d=" -m multiport --dports $l"; }
+				[ "$r" = ANY ] || { s="$s -m multiport --dports $r"; d="$d -m multiport --sports $r"; }
+				o "-A $po -p $p$s -g $go"
+				o "-A $pi -p $p$d -g $gi"
 			done; done
 		fi
 		# either side: server port or device port
-		for l in $pp; do echo "-A $po -p $p -m multiport --dports $l -g $go"; echo "-A $pi -p $p -m multiport --sports $l -g $gi"; done
-		for l in $pp; do echo "-A $po -p $p -m multiport --sports $l -g $go"; echo "-A $pi -p $p -m multiport --dports $l -g $gi"; done
-		[ -z "$lp$rp$pp" ] && { echo "-A $po -p $p -g $go"; echo "-A $pi -p $p -g $gi"; }
+		for l in $pp; do o "-A $po -p $p -m multiport --dports $l -g $go"; o "-A $pi -p $p -m multiport --sports $l -g $gi"; done
+		for l in $pp; do o "-A $po -p $p -m multiport --sports $l -g $go"; o "-A $pi -p $p -m multiport --dports $l -g $gi"; done
+		[ -z "$lp$rp$pp" ] && { o "-A $po -p $p -g $go"; o "-A $pi -p $p -g $gi"; }
 	done
+	# server ports a zone for UDP filters over TCP as well
+	for r in $tp; do o "-A $po -p tcp -m multiport --dports $r -g $go"; o "-A $pi -p tcp -m multiport --sports $r -g $gi"; done
+	# Against relays: every server on a high UDP port is checked like those on the zone's own
+	# ports; over TCP, on high ports, the relays and the servers known to be outside only
+	if [ "$Z_RELAYS" = 1 ]; then
+		go="$3"
+		o "-A $po -p udp -m multiport --dports $LF_RELAY_PORT:65535 -g $go"
+		o "-A $pi -p udp -m multiport --sports $LF_RELAY_PORT:65535 -g $gi"
+		# (the chain's name ends with the family)
+		case "$po" in *4) r="lf_relay4 lf_${Z_ID}_out4";; *) r="lf_${Z_ID}_out6";; esac
+		for s in $r; do
+			o "-A $po -p tcp -m multiport --dports $LF_RELAY_TPORT:65535 -m set --match-set $s dst -g $go"
+			o "-A $pi -p tcp -m multiport --sports $LF_RELAY_TPORT:65535 -m set --match-set $s src -g $gi"
+		done
+	fi
+	return 0
 }
 
 # rules sending one group's devices' packets (zone_group done) to chains $2
-# (from the device) and $3 (to the device) -> stdout
-ipt_dev_rules() { # parent out-chain in-chain family
-	local s="lf_${Z_ID}_$G_TAG" f="$4" d mac
+# (from the device) and $3 (to the device) - with "up" or "down" only the one
+ipt_dev_rules() { # parent out-chain in-chain family [up|down] -> o
+	local s="lf_${Z_ID}_$G_TAG" f="$4" way="${5:-both}" d mac macs="$G_MACS"
 	eval "d=\"\$G_DEV$f\""
-	[ -n "$d" ] && { echo "-A $1 -m set --match-set ${s}dev$f src -j $2"; echo "-A $1 -m set --match-set ${s}dev$f dst -j $3"; }
-	if [ -n "$G_MACS" ]; then
-		for mac in $(one_per_line "$G_MACS"); do echo "-A $1 -m mac --mac-source $mac -j $2"; done
-		echo "-A $1 -m set --match-set ${s}mip$f dst -j $3"
+	if [ -n "$d" ]; then
+		[ "$way" = down ] || o "-A $1 -m set --match-set ${s}dev$f src -j $2"
+		[ "$way" = up ] || o "-A $1 -m set --match-set ${s}dev$f dst -j $3"
+	fi
+	if [ -n "$macs" ]; then
+		words_fix macs
+		[ "$way" = down ] || for mac in $macs; do o "-A $1 -m mac --mac-source $mac -j $2"; done
+		[ "$way" = up ] || o "-A $1 -m set --match-set ${s}mip$f dst -j $3"
 	fi
 	return 0
 }
 
 # chains and rules of one zone for one family -> stdout (zone_load done)
 ipt_zone() { # zone family
-	local z="$1" f="$2" s="lf_$1" c="LF_$1" p g sk
+	local z="$1" f="$2" s="lf_$1" c="LF_$1" p g sk w=""
 
-	for p in po pi o i cm x; do echo ":${c}_$p$( [ "$p" = cm ] || [ "$p" = x ] || echo "$f") - [0:0]"; done
-	[ "$Z_BURST" -gt 0 ] && { echo ":${c}_b$f - [0:0]"; echo ":${c}_co - [0:0]"; }
+	for p in "po$f" "pi$f" "o$f" "i$f" cm x; do o ":${c}_$p - [0:0]"; done
+	# against relays the zone looks at every high port: the servers used on its own ports are
+	# noted on the way in - of the others nobody can tell whose they are
+	if [ "$Z_RELAYS" = 1 ]; then
+		w="${c}_w$f"
+		o ":$w - [0:0]"
+		o "-A $w -j SET --add-set ${s}_own$f dst --exist"
+		o "-A $w -g ${c}_o$f"
+	fi
+	[ "$Z_BURST" -gt 0 ] && { o ":${c}_b$f - [0:0]"; o ":${c}_co - [0:0]"; }
 
 	# which packets belong to the zone: its devices and their game ports - the
 	# devices on the zone's ports, then each type that has ports of its own
@@ -377,90 +432,110 @@ ipt_zone() { # zone family
 		zone_group "$g"
 		[ "$f" = 4 ] && [ -z "$G_LPORT$G_RPORT$G_PORT" ] && [ -n "$G_DEV4$G_DEV6$G_MACS" ] && \
 			log warning "zone $z: no ports set, ALL $Z_PROTO traffic of its devices is filtered"
-		[ -n "$g" ] && { echo ":${c}_${G_TAG}po$f - [0:0]"; echo ":${c}_${G_TAG}pi$f - [0:0]"; }
+		[ -n "$g" ] && { o ":${c}_${G_TAG}po$f - [0:0]"; o ":${c}_${G_TAG}pi$f - [0:0]"; }
 		ipt_dev_rules LF_FWD "${c}_${G_TAG}po$f" "${c}_${G_TAG}pi$f" "$f"
-		ipt_port_rules "${c}_${G_TAG}po$f" "${c}_${G_TAG}pi$f" "${c}_o$f" "${c}_i$f"
+		ipt_port_rules "${c}_${G_TAG}po$f" "${c}_${G_TAG}pi$f" "${c}_o$f" "${c}_i$f" "$w"
 	done
 
 	# outbound (device -> server)
-	echo "-A ${c}_o$f -m set --match-set lf_priv$f dst -j RETURN"
+	o "-A ${c}_o$f -m set --match-set lf_priv$f dst -j RETURN"
 	# hardware acceleration would let the game's later packets skip all this
 	# (FW_SKIP4 / FW_SKIP6: a target that keeps the flow out of it, if any)
 	eval "sk=\"\$FW_SKIP$f\""
-	[ -n "$sk" ] && echo "-A ${c}_o$f -j $sk"
+	[ -n "$sk" ] && o "-A ${c}_o$f -j $sk"
 	# lag simulator: the game's packets get the zone's mark, tc sends marked
 	# packets through netem (uploads on the WAN side, downloads on the LAN side)
-	[ -n "$Z_LAG_MARK" ] && [ "$Z_LAG_DIR" != down ] && echo "-A ${c}_o$f -j MARK --set-xmark $Z_LAG_MARK/$LAG_MASK"
-	echo "-A ${c}_o$f -j ${c}_cm"
+	[ -n "$Z_LAG_MARK" ] && [ "$Z_LAG_DIR" != down ] && o "-A ${c}_o$f -j MARK --set-xmark $Z_LAG_MARK/$LAG_MASK"
+	o "-A ${c}_o$f -j ${c}_cm"
 	# "active now": the device sent to this server within the last seconds;
 	# every packet keeps the server "seen" (long matches stay current)
-	echo "-A ${c}_o$f -j SET --add-set ${s}_now$f dst --exist"
-	echo "-A ${c}_o$f -j SET --add-set ${s}_seen$f dst --exist"
-	echo "-A ${c}_o$f -m set --match-set ${s}_fa$f dst -j RETURN"
-	echo "-A ${c}_o$f -m set --match-set ${s}_fb$f dst -g ${c}_x"
+	o "-A ${c}_o$f -j SET --add-set ${s}_now$f dst --exist"
+	o "-A ${c}_o$f -j SET --add-set ${s}_seen$f dst --exist"
+	o "-A ${c}_o$f -m set --match-set ${s}_fa$f dst -j RETURN"
+	o "-A ${c}_o$f -m set --match-set ${s}_fb$f dst -g ${c}_x"
+	[ "$f$Z_RELAYS" = 41 ] && o "-A ${c}_o4 -m set --match-set lf_relay4 dst -g ${c}_x"
 	if [ "$Z_BURST" -gt 0 ]; then
-		echo "-A ${c}_o$f -m conntrack --ctstate NEW -j ${c}_b$f"
-		echo "-A ${c}_o$f -m set --match-set ${s}_op$f src -g ${c}_co"
+		o "-A ${c}_o$f -m conntrack --ctstate NEW -j ${c}_b$f"
+		o "-A ${c}_o$f -m set --match-set ${s}_op$f src -g ${c}_co"
 	fi
-	echo "-A ${c}_o$f -m set --match-set ${s}_in$f dst -j RETURN"
-	echo "-A ${c}_o$f -m set --match-set ${s}_out$f dst -g ${c}_x"
-	echo "-A ${c}_o$f -j SET --add-set ${s}_nw$f dst --exist"
-	[ "$Z_STRICT" = 1 ] && echo "-A ${c}_o$f -g ${c}_x"
+	o "-A ${c}_o$f -m set --match-set ${s}_in$f dst -j RETURN"
+	o "-A ${c}_o$f -m set --match-set ${s}_out$f dst -g ${c}_x"
+	o "-A ${c}_o$f -j SET --add-set ${s}_nw$f dst --exist"
+	# (one nobody has placed yet, but in a data centre inside the region)
+	[ "$f$Z_STRICT" = 41 ] && o "-A ${c}_o4 -m set --match-set ${s}_dc4 dst -j RETURN"
+	[ "$Z_STRICT" = 1 ] && o "-A ${c}_o$f -g ${c}_x"
 
 	# inbound (server -> device): new connections count as "seen"
-	echo "-A ${c}_i$f -m set --match-set lf_priv$f src -j RETURN"
-	[ -n "$sk" ] && echo "-A ${c}_i$f -j $sk"
-	[ -n "$Z_LAG_MARK" ] && [ "$Z_LAG_DIR" != up ] && echo "-A ${c}_i$f -j MARK --set-xmark $Z_LAG_MARK/$LAG_MASK"
-	echo "-A ${c}_i$f -j ${c}_cm"
-	echo "-A ${c}_i$f -m conntrack --ctstate NEW -j SET --add-set ${s}_seen$f src --exist"
-	echo "-A ${c}_i$f -m set --match-set ${s}_fa$f src -j RETURN"
-	echo "-A ${c}_i$f -m set --match-set ${s}_fb$f src -g ${c}_x"
-	[ "$Z_BURST" -gt 0 ] && echo "-A ${c}_i$f -m set --match-set ${s}_op$f dst -g ${c}_co"
-	echo "-A ${c}_i$f -m set --match-set ${s}_in$f src -j RETURN"
-	echo "-A ${c}_i$f -m set --match-set ${s}_out$f src -g ${c}_x"
-	echo "-A ${c}_i$f -m conntrack --ctstate NEW -j SET --add-set ${s}_nw$f src --exist"
-	[ "$Z_STRICT" = 1 ] && echo "-A ${c}_i$f -g ${c}_x"
+	o "-A ${c}_i$f -m set --match-set lf_priv$f src -j RETURN"
+	[ -n "$sk" ] && o "-A ${c}_i$f -j $sk"
+	[ -n "$Z_LAG_MARK" ] && [ "$Z_LAG_DIR" != up ] && o "-A ${c}_i$f -j MARK --set-xmark $Z_LAG_MARK/$LAG_MASK"
+	o "-A ${c}_i$f -j ${c}_cm"
+	o "-A ${c}_i$f -m conntrack --ctstate NEW -j SET --add-set ${s}_seen$f src --exist"
+	o "-A ${c}_i$f -m set --match-set ${s}_fa$f src -j RETURN"
+	o "-A ${c}_i$f -m set --match-set ${s}_fb$f src -g ${c}_x"
+	[ "$f$Z_RELAYS" = 41 ] && o "-A ${c}_i4 -m set --match-set lf_relay4 src -g ${c}_x"
+	[ "$Z_BURST" -gt 0 ] && o "-A ${c}_i$f -m set --match-set ${s}_op$f dst -g ${c}_co"
+	o "-A ${c}_i$f -m set --match-set ${s}_in$f src -j RETURN"
+	o "-A ${c}_i$f -m set --match-set ${s}_out$f src -g ${c}_x"
+	o "-A ${c}_i$f -m conntrack --ctstate NEW -j SET --add-set ${s}_nw$f src --exist"
+	[ "$f$Z_STRICT" = 41 ] && o "-A ${c}_i4 -m set --match-set ${s}_dc4 src -j RETURN"
+	[ "$Z_STRICT" = 1 ] && o "-A ${c}_i$f -g ${c}_x"
 
 	# "open for server tests": a new server that no longer fits into the
 	# size-limited burst set means "more than N servers at once" - (re)open
 	if [ "$Z_BURST" -gt 0 ]; then
-		echo "-A ${c}_b$f -j SET --add-set ${s}_bu$f dst"
-		echo "-A ${c}_b$f -m set ! --match-set ${s}_bu$f dst -j SET --add-set ${s}_op$f src --exist"
-		echo "-A ${c}_co -j RETURN"
+		o "-A ${c}_b$f -j SET --add-set ${s}_bu$f dst"
+		o "-A ${c}_b$f -m set ! --match-set ${s}_bu$f dst -j SET --add-set ${s}_op$f src --exist"
+		o "-A ${c}_co -j RETURN"
 	fi
 	# counting chains: their last rule carries the count
-	echo "-A ${c}_cm -j RETURN"
-	[ "$G_LOG" = 1 ] && echo "-A ${c}_x -m limit --limit 6/min --limit-burst 3 -j LOG --log-prefix \"lobbyfence $z: \" --log-level 6"
-	[ "$Z_MODE" = enforce ] && echo "-A ${c}_x -j DROP" || echo "-A ${c}_x -j RETURN"
+	o "-A ${c}_cm -j RETURN"
+	[ "$G_LOG" = 1 ] && o "-A ${c}_x -m limit --limit 6/min --limit-burst 3 -j LOG --log-prefix \"lobbyfence $z: \" --log-level 6"
+	if [ "$Z_MODE" = enforce ]; then o "-A ${c}_x -j DROP"; else o "-A ${c}_x -j RETURN"; fi
+	o_flush
 }
 
-# the zone's sets (static ones filled, the others kept) -> stdout;
+# the zone's sets (static ones filled, the others kept) -> o;
 # ZONE_DEVS=1 when the zone has a device address
 ipset_zone() { # zone family
 	local f="$2" s="lf_$1" fa g
-	fa="$(ipset_fam "$f")"
+	fa=inet; [ "$f" = 6 ] && fa=inet6
 	# the devices on the zone's ports, then each type that has ports of its own
 	# (the current addresses of MAC devices: filled by refresh_sets)
 	ZONE_DEVS=0
 	for g in "" $Z_GROUPS; do
 		zone_group "$g"
-		eval "one_per_line \"\$G_DEV$f\"" | ipset_fill "${s}_${G_TAG}dev$f" hash:net "$fa"
-		echo "create ${s}_${G_TAG}mip$f hash:ip family $fa"
+		eval "ipset_fill \"\${s}_\${G_TAG}dev$f\" hash:net \"\$fa\" \"\$G_DEV$f\""
+		o "create ${s}_${G_TAG}mip$f hash:ip family $fa"
 		ipset_want "${s}_${G_TAG}dev$f"; ipset_want "${s}_${G_TAG}mip$f"
 		[ -n "$G_DEV4$G_DEV6$G_MACS" ] && ZONE_DEVS=1
 	done
-	one_per_line "$(addr_list "$f" $Z_ALLOW)" | ipset_fill "${s}_fa$f" hash:net "$fa"
-	one_per_line "$(addr_list "$f" $Z_BLOCK)" | ipset_fill "${s}_fb$f" hash:net "$fa"
+	ipset_fill "${s}_fa$f" hash:net "$fa" "$(addr_list "$f" $Z_ALLOW)"
+	ipset_fill "${s}_fb$f" hash:net "$fa" "$(addr_list "$f" $Z_BLOCK)"
 	ipset_want "${s}_fa$f"; ipset_want "${s}_fb$f"
 	# filled by refresh_sets: created here when missing
-	echo "create ${s}_in$f hash:ip family $fa maxelem 262144"
-	echo "create ${s}_out$f hash:ip family $fa maxelem 262144"
+	o "create ${s}_in$f hash:ip family $fa maxelem 262144"
+	o "create ${s}_out$f hash:ip family $fa maxelem 262144"
 	ipset_want "${s}_in$f"; ipset_want "${s}_out$f"
+	# strict: the data centres inside the region (zone_nets) - up to some thousands, so
+	# not one by one through the shell
+	if [ "$f$Z_STRICT" = 41 ]; then
+		o "create ${s}_dc4 hash:net family inet"
+		o "create ${s}_dc4_t hash:net family inet"
+		o "flush ${s}_dc4_t"
+		o_flush
+		zone_nets "$1" | sed "s/^/add ${s}_dc4_t /"
+		o "swap ${s}_dc4_t ${s}_dc4"
+		o "destroy ${s}_dc4_t"
+		ipset_want "${s}_dc4"
+	fi
 	ipset_timed "${s}_seen$f" "$fa" 65536 "$SEEN_TIMEOUT"
 	ipset_timed "${s}_now$f" "$fa" 65536 "$LF_NOW_TIMEOUT"
 	# servers the zone knows nothing about yet (not inside, outside or listed):
 	# the learning loop's quick check every 2 s - emptied by each learning pass
 	ipset_timed "${s}_nw$f" "$fa" 65536 "$SEEN_TIMEOUT"
+	# (kept a little longer than in "seen": see fw_own)
+	[ "$Z_RELAYS" = 1 ] && ipset_timed "${s}_own$f" "$fa" 65536 "$((SEEN_TIMEOUT + 60))"
 	if [ "$Z_BURST" -gt 0 ]; then
 		ipset_timed "${s}_bu$f" "$fa" "$Z_BURST" "$Z_BURST_WIN"
 		ipset_timed "${s}_op$f" "$fa" 1024 "$Z_BURST_OPEN"
@@ -468,30 +543,34 @@ ipset_zone() { # zone family
 }
 
 # CTF bypass for the zone's devices (mangle table): every group's packets go
-# to CTF_TARGET (FreshTomato: the mark CTF leaves alone)
+# to CTF_TARGET (FreshTomato: the mark CTF leaves alone) -> o
 ipt_ctf_zone() { # zone family
 	local f="$2" t="$CTF_TARGET" s d mac g
 	for g in "" $Z_GROUPS; do
 		zone_group "$g"
 		s="lf_${1}_$G_TAG"
 		eval "d=\"\$G_DEV$f\""
-		[ -n "$d" ] && { echo "-A LF_CTF_IN -m set --match-set ${s}dev$f src -j $t"; echo "-A LF_CTF_OUT -m set --match-set ${s}dev$f dst -j $t"; }
+		[ -n "$d" ] && { o "-A LF_CTF_IN -m set --match-set ${s}dev$f src -j $t"; o "-A LF_CTF_OUT -m set --match-set ${s}dev$f dst -j $t"; }
 		if [ -n "$G_MACS" ]; then
-			for mac in $(one_per_line "$G_MACS"); do echo "-A LF_CTF_IN -m mac --mac-source $mac -j $t"; done
-			echo "-A LF_CTF_OUT -m set --match-set ${s}mip$f dst -j $t"
+			d="$G_MACS"; words_fix d
+			for mac in $d; do o "-A LF_CTF_IN -m mac --mac-source $mac -j $t"; done
+			o "-A LF_CTF_OUT -m set --match-set ${s}mip$f dst -j $t"
 		fi
 	done
 }
 
 # LobbyFence's chains that exist right now in a table: ipt_chains 4|6 filter|mangle
-ipt_chains() { $(ipt_of "$1") -t "$2" -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^LF_/ { print $2 }'; }
+ipt_chains() { ipt_f "$1" -t "$2" -S 2>/dev/null | awk '$1 == "-N" && $2 ~ /^LF_/ { print $2 }'; }
 
 # does this kernel / iptables know a target (in that table)? Tried once in a
 # scratch chain, remembered until the next reboot.  ipt_target_ok 4|6 'TARGET [options]' [table]
 ipt_target_ok() {
-	local f="$1" t="$2" tb="${3:-filter}" key r
-	key="$LF_RUN/target.$f.$( [ "$tb" = filter ] || echo "$tb.")$(echo "$t" | tr -c 'A-Za-z0-9\n' '_')"
-	if [ ! -f "$key" ]; then
+	local f="$1" t="$2" tb="${3:-filter}" key r="" k="$2"
+	while :; do case "$k" in *[!A-Za-z0-9_]*) k="${k%%[!A-Za-z0-9_]*}_${k#*[!A-Za-z0-9_]}";; *) break;; esac; done
+	[ "$tb" = filter ] || k="$tb.$k"
+	key="$LF_RUN/target.$f.$k"
+	read -r r 2>/dev/null < "$key"
+	case "$r" in 0|1) ;; *)
 		r="$IPT_RESTORE"; [ "$f" = 6 ] && r="$IP6T_RESTORE"
 		if printf '*%s\n:LF_TEST - [0:0]\n-A LF_TEST -j %s\nCOMMIT\n' "$tb" "$t" | $r -n >/dev/null 2>&1; then
 			echo 1 > "$key"
@@ -499,8 +578,9 @@ ipt_target_ok() {
 			echo 0 > "$key"
 		fi
 		printf '*%s\n:LF_TEST - [0:0]\n-X LF_TEST\nCOMMIT\n' "$tb" | $r -n >/dev/null 2>&1
-	fi
-	[ "$(cat "$key" 2>/dev/null)" = 1 ]
+		r=0; read -r r 2>/dev/null < "$key";;
+	esac
+	[ "$r" = 1 ]
 }
 
 # the iptables-restore lines that leave exactly <want> (0|1) jumps from a
@@ -511,7 +591,7 @@ ipt_target_ok() {
 # with "end".   ipt_jump 4|6 table chain target want [end]
 ipt_jump() {
 	local out n
-	out="$($(ipt_of "$1") -t "$2" -S "$3" 2>/dev/null)" || return 0
+	out="$(ipt_f "$1" -t "$2" -S "$3" 2>/dev/null)" || return 0
 	n="$(printf '%s\n' "$out" | grep -c -x -- "-A $3 -j $4")"
 	if [ "${n:-0}" -lt "$5" ]; then
 		if [ "${6:-}" = end ]; then echo "-A $3 -j $4"; else echo "-I $3 1 -j $4"; fi
@@ -552,8 +632,7 @@ ipt_rules_file() { # 4|6 ctf
 }
 
 ipt_rules_write() { # 4|6 ctf
-	local f="$1" z cmd old zp want e="$LF_RUN/rules.err.$$"
-	cmd="$(ipt_of "$f")"
+	local f="$1" z old zp want e="$LF_RUN/rules.err.$$"
 	{
 		echo "*filter"
 		echo ":LF_FWD - [0:0]"
@@ -581,7 +660,7 @@ EOF
 		for old in $(ipt_chains "$f" filter); do case "$want" in *" $old "*) ;; *) echo "-X $old";; esac; done
 		echo "COMMIT"
 		# (some firmware has no mangle table for IPv6)
-		$cmd -t mangle -n -L FORWARD >/dev/null 2>&1 && ipt_mangle "$f" "$2"
+		ipt_f "$f" -t mangle -n -L FORWARD >/dev/null 2>&1 && ipt_mangle "$f" "$2"
 	} > "$FW_RULES.$f" 2> "$e"
 	# what the shell and the tools said meanwhile: kept for that note, and passed on
 	RW_ERR="$(head -n 3 "$e" 2>/dev/null | tr '\n' ' ')"
@@ -615,7 +694,7 @@ ipt_file_missing() { # 4|6
 # where printf is a program of its own (Asus)
 ipt_missing() { # 4|6 zones
 	local f="$1" t="$LF_RUN/ipt.S.$$"
-	$(ipt_of "$f") -t filter -S > "$t" 2>/dev/null || { rm -f "$t"; return 0; }
+	ipt_f "$f" -t filter -S > "$t" 2>/dev/null || { rm -f "$t"; return 0; }
 	awk -v f="$f" -v zones="$2" '
 		/^-P FORWARD / { asked = 1 }
 		$0 == "-A FORWARD -j LF_FWD" { jump = 1 }
@@ -704,7 +783,11 @@ ipt_incomplete_note() { # family missing try
 # the learning pass: all of LobbyFence's rules still there, in both families?
 # (fw_exists only looks for IPv4's hook) -> FW_MISSING says what is not
 fw_complete() {
-	local zones
+	local zones t n
+	if read -r t 2>/dev/null < "$LF_RUN/sets.wait"; then
+		n="$(now)"
+		is_uint "$t" && [ "$n" -ge "$t" ] && [ $((n - t)) -lt 60 ] || { FW_MISSING="the saved settings are newer than the rules"; return 1; }
+	fi
 	zones="$(cat "$LF_RUN/zones.applied" 2>/dev/null)"
 	FW_MISSING="$(ipt_missing 4 "$zones")"
 	[ -z "$FW_MISSING" ] || { FW_MISSING="IPv4:$FW_MISSING"; return 1; }
@@ -720,23 +803,25 @@ fw_complete() {
 # as "BUILTIN:CHAIN ..." - first in the built-in chain - or MANGLE_HOOKS_END -
 # last in it); LobbyFence chains no longer wanted are taken out
 ipt_mangle() { # family ctf
-	local f="$1" ctf="$2" body="$LF_RUN/mangle.rules.$$" want="$LF_RUN/mchains.want.$$" z old h b
-	MANGLE_HOOKS=""; MANGLE_HOOKS_END=""
+	local f="$1" ctf="$2" body="$LF_RUN/mangle.rules.$$" want z old h b
+	MANGLE_HOOKS=""; MANGLE_HOOKS_END=""; OUT=""
 	{
 		if [ "$ctf" = 1 ]; then
-			echo ":LF_CTF_IN - [0:0]"
-			echo ":LF_CTF_OUT - [0:0]"
+			o ":LF_CTF_IN - [0:0]"
+			o ":LF_CTF_OUT - [0:0]"
 			for z in $ZONES_ON; do
 				zone_load "$z"
 				ipt_ctf_zone "$z" "$f"
 			done
 			MANGLE_HOOKS="PREROUTING:LF_CTF_IN POSTROUTING:LF_CTF_OUT"
+			o_flush
 		fi
 		fw_mangle_extra "$f"
+		o_flush
 	} > "$body"
-	awk '/^:/ { print substr($1, 2) }' "$body" > "$want"
+	want=" $(awk '/^:/ { printf "%s ", substr($1, 2) }' "$body")"
 	echo "*mangle"
-	for old in $(ipt_chains "$f" mangle); do grep -qx "$old" "$want" || echo ":$old - [0:0]"; done
+	for old in $(ipt_chains "$f" mangle); do case "$want" in *" $old "*) ;; *) echo ":$old - [0:0]";; esac; done
 	# every chain declared before any rule refers to it
 	grep '^:' "$body"
 	grep -v '^:' "$body"
@@ -747,14 +832,14 @@ ipt_mangle() { # family ctf
 		ipt_jump "$f" mangle "${h%%:*}" "${h#*:}" 1 end
 	done
 	for old in $(ipt_chains "$f" mangle); do
-		grep -qx "$old" "$want" && continue
+		case "$want" in *" $old "*) continue;; esac
 		for b in PREROUTING INPUT FORWARD OUTPUT POSTROUTING; do
 			ipt_jump "$f" mangle "$b" "$old" 0
 		done
 		echo "-X $old"
 	done
 	echo "COMMIT"
-	rm -f "$body" "$want"
+	rm -f "$body"
 }
 
 # platform hooks (nothing to do on FreshTomato): before the rules are written,
@@ -783,16 +868,19 @@ fw_build() {
 	rm -f "$LF_RUN/v6.off"
 	FW_V6=""; fw_v6
 	$IPSET list -t 2>/dev/null | lfawk ipset_headers > "$LF_RUN/sets.have"
-	: > "$LF_RUN/sets.want"
+	SETS_HAVE="
+$(cat "$LF_RUN/sets.have" 2>/dev/null)
+"
+	SETS_WANT=""; OUT=""
 	{
 		for f in $(fw_families); do
 			if [ "$f" = 4 ]; then
-				printf '%s\n' 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 \
-					192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3
+				ipset_fill lf_priv4 hash:net inet "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.168.0.0/16 198.18.0.0/15 198.51.100.0/24 203.0.113.0/24 224.0.0.0/3"
 			else
-				printf '%s\n' ::/127 ::ffff:0:0/96 2001:db8::/32 fc00::/7 fe80::/10 ff00::/8
-			fi | ipset_fill "lf_priv$f" hash:net "$(ipset_fam "$f")"
+				ipset_fill lf_priv6 hash:net inet6 "::/127 ::ffff:0:0/96 2001:db8::/32 fc00::/7 fe80::/10 ff00::/8"
+			fi
 			ipset_want "lf_priv$f"
+			[ "$f" = 4 ] && { ipset_fill lf_relay4 hash:net inet "$LF_RELAYS"; ipset_want lf_relay4; }
 			for z in $ZONES_ON; do
 				zone_load "$z"
 				[ "$Z_MODE" = enforce ] && [ "$Z_HAS_REGION" = 0 ] && [ "$f" = 4 ] && \
@@ -801,13 +889,16 @@ fw_build() {
 				[ "$ZONE_DEVS" = 0 ] && [ "$f" = 4 ] && log warning "zone $z: no valid device address, zone is inactive"
 			done
 		done
+		o_flush
 	} > "$FW_RULES.ipset"
+	OUT="$SETS_WANT"; o_flush > "$LF_RUN/sets.want"; OUT=""
 	ipt_rules
 }
 
 # sets first (the rules refer to them), then the rules, then old sets away
 fw_commit() {
-	local n
+	local n want
+	rm -f "$LF_RUN/sets.wait"
 	ipset_restore "$FW_RULES.ipset" || return 1
 	ipset_restore "$FW_SETS" || return 1
 	ipt_load_all || return 1
@@ -815,8 +906,13 @@ fw_commit() {
 	if ! fw_v6 && have "$IP6T_BIN" && $IP6T -n -L LF_FWD >/dev/null 2>&1; then
 		ipt_remove 6
 	fi
+	want="
+$(cat "$LF_RUN/sets.want")
+"
 	for n in $($IPSET list -n 2>/dev/null); do
-		case "$n" in lf_*) grep -qx "$n" "$LF_RUN/sets.want" || $IPSET destroy "$n" 2>/dev/null;; esac
+		case "$n" in lf_*) case "$want" in *"
+$n
+"*) ;; *) $IPSET destroy "$n" 2>/dev/null;; esac;; esac
 	done
 	return 0
 }
@@ -900,7 +996,7 @@ uptime_s() { awk '{ printf "%d", $1 }' /proc/uptime; }
 
 # the kernel build and module netem works with ("works" holds for these only)
 netem_id() {
-	echo "$(uname -r 2>/dev/null) $(uname -v 2>/dev/null | tr -c 'A-Za-z0-9.:+\n' '_') $(cksum 2>/dev/null < "$LF_NETEM_KO" | awk '{ print $1 }')"
+	echo "$(uname -r 2>/dev/null) $(uname -v 2>/dev/null | tr -c 'A-Za-z0-9.:+\n' '_') $({ cksum || md5sum; } 2>/dev/null < "$LF_NETEM_KO" | awk '{ print $1 }')"
 }
 netem_ok() { [ -f "$LF_NETEM_OK" ] && [ "$(cat "$LF_NETEM_OK" 2>/dev/null)" = "$(netem_id)" ]; }
 
@@ -1058,11 +1154,11 @@ lagd_args() {
 	echo "-d $(us_ms "$dl") -j $(us_ms "$jt") -l $Z_LAG_LOSS"
 }
 
-lagd_pid() { # zone -> pid if running
-	local p
-	p="$(cat "$LF_RUN/lagd.$1.pid" 2>/dev/null)"
+lagd_runs() { # zone
+	local p=""
+	read -r p 2>/dev/null < "$LF_RUN/lagd.$1.pid"
 	# really lf-lagd (not a finished one waiting to be reaped, nor a reused pid)
-	[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null && echo "$p"
+	[ -n "$p" ] && grep -q lf-lagd "/proc/$p/cmdline" 2>/dev/null
 }
 
 lagd_start() { # zone queue -> 0 when it runs
@@ -1071,9 +1167,10 @@ lagd_start() { # zone queue -> 0 when it runs
 	"$LF_LAGD" -q "$q" $(lagd_args) </dev/null >/dev/null 2>"$LF_RUN/lagd.$z.log" 8>&- 9>&- &
 	p=$!
 	echo "$p" > "$LF_RUN/lagd.$z.pid"
-	# it binds its queue at once - a failure shows within a moment
-	while [ "$n" -lt 4 ]; do
-		sleep 1
+	# it binds its queue at once - a failure shows within a moment (looked at
+	# every tenth of a second, where the firmware can wait that short a time)
+	while [ "$n" -lt 40 ]; do
+		usleep 100000 2>/dev/null || { sleep 1; n=$((n + 9)); }
 		kill -0 "$p" 2>/dev/null || break
 		grep -q "delay" "$LF_RUN/lagd.$z.log" 2>/dev/null && return 0
 		n=$((n + 1))
@@ -1106,7 +1203,7 @@ lagd_check() {
 	for zn in $(cat "$LF_RUN/lag.zones" 2>/dev/null); do
 		z="${zn%%:*}"; n="${zn#*:}"
 		[ -f "$LF_RUN/lag.$z.err" ] && continue
-		[ -n "$(lagd_pid "$z")" ] && continue
+		lagd_runs "$z" && continue
 		r="$(cat "$LF_RUN/lagd.$z.restarts" 2>/dev/null)"; r=$((${r:-0} + 1))
 		echo "$r" > "$LF_RUN/lagd.$z.restarts"
 		if [ "$r" -gt 3 ]; then
@@ -1276,7 +1373,7 @@ fw_remove() {
 	for n in $($IPSET list -n 2>/dev/null); do
 		case "$n" in lf_*) $IPSET destroy "$n" 2>/dev/null;; esac
 	done
-	rm -f "$LF_RUN/ctf.on" "$LF_RUN/sets.last" "$LF_RUN/zones.applied"
+	rm -f "$LF_RUN/ctf.on" "$LF_RUN/sets.last" "$LF_RUN/zones.applied" "$LF_RUN/sets.wait"
 	# (what ip6tables could not do is found out again at the next start)
 	rm -f "$LF_RUN/v6.off" "$LF_RUN/v6.noset" "$LF_RUN/v6.noct"
 	ipt_lag_clear
@@ -1315,26 +1412,51 @@ fw_zone_servers() {
 
 # (each type on its own ports: its devices' addresses in <zone>.mip.<tag>)
 fw_zone_mip() {
-	local z="$1" f g m
+	local z="$1" g a l4 l6 v6=0
+	OUT=""
+	fw_v6 && v6=1
 	for g in "" $Z_GROUPS; do
 		G_TAG=""; [ -n "$g" ] && group_tag "$g"
-		m="$LF_RUN/$z.mip${G_TAG:+.$G_TAG}"
-		for f in $(fw_families); do
-			if [ "$f" = 4 ]; then grep -v ':' "$m" 2>/dev/null; else grep ':' "$m" 2>/dev/null; fi | \
-				ipset_fill "lf_${z}_${G_TAG}mip$f" hash:ip "$(ipset_fam "$f")"
-		done
+		l4=""; l6=""
+		while read -r a; do
+			case "$a" in '') ;; *:*) l6="$l6 $a";; *) l4="$l4 $a";; esac
+		done 2>/dev/null < "$LF_RUN/$z.mip${G_TAG:+.$G_TAG}"
+		ipset_fill "lf_${z}_${G_TAG}mip4" hash:ip inet "$l4"
+		[ "$v6" = 0 ] || ipset_fill "lf_${z}_${G_TAG}mip6" hash:ip inet6 "$l6"
 	done
+	o_flush
 }
 
-fw_load_sets() { [ -s "$1" ] && $IPSET list -n lf_priv4 >/dev/null 2>&1 && ipset_restore "$1"; }
+# Only the lines for sets the firewall has stay in the file (fw-nft.sh does the
+# same): a zone that was just made or switched on is in the saved settings a
+# moment before "reload" makes its sets. A learning pass right then met "the
+# second set does not exist" - and ipset stops there, so the zones after it
+# went without their servers. Returns 1 when some were left out: when no
+# "reload" brings their sets within a minute, fw_complete has them built.
+sets_known() { # file
+	$IPSET list -n 2>/dev/null > "$LF_RUN/sets.names"
+	[ -s "$LF_RUN/sets.names" ] || { rm -f "$LF_RUN/sets.names"; return 0; }
+	if awk -v f="$LF_RUN/sets.names" 'BEGIN { while ((getline l < f) > 0) h[l] = 1; close(f) }
+		{ n = $2; sub(/_t$/, "", n) } (n in h) { print; next } { m = 1 } END { exit m }' "$1" > "$1.known"; then
+		rm -f "$1.known" "$LF_RUN/sets.names"
+		return 0
+	fi
+	rm -f "$LF_RUN/sets.names"
+	mv "$1.known" "$1"
+	return 1
+}
 
-# the zone's game connections in the connection table (-v family=4|6|"")
-ipt_ct() { # zone fam
-	local ct="$LF_CONNTRACK"
-	[ -r "$ct" ] || ct=/proc/net/ip_conntrack
-	[ -r "$ct" ] && [ -s "$LF_RUN/$1.dev" ] || return 0
-	ct_sift "$1" "$ct" | lfawk ct_packets -v devs="$LF_RUN/$1.dev" -v family="$2" -v proto="$Z_PROTO" \
-		-v lp="$Z_LPORT" -v rp="$Z_RPORT" -v pp="$Z_PORT" -v gdev="$LF_RUN/$1.gdev" -v gports="$Z_GPORTS"
+# (what had to be left out is written again next pass: 1, without an error)
+fw_load_sets() {
+	[ -s "$1" ] && $IPSET list -n lf_priv4 >/dev/null 2>&1 || return 1
+	if sets_known "$1"; then
+		rm -f "$LF_RUN/sets.wait"
+		ipset_restore "$1"
+		return
+	fi
+	[ -s "$LF_RUN/sets.wait" ] || now > "$LF_RUN/sets.wait"
+	ipset_restore "$1"
+	return 1
 }
 
 # ip6tables without the SET target: IPv6 servers are learned from the
@@ -1345,12 +1467,12 @@ ipt_v6_active() { # zone -> "<addr> <seconds since its count grew> <packets>"
 	local z="$1" st="$LF_RUN/$1.ct6" t
 	t="$(awk '{ printf "%d", $1 }' /proc/uptime)"
 	[ -f "$st" ] || : > "$st"
-	ipt_ct "$z" 6 | awk -v t="$t" -v f="$st" -v w="$LF_NOW_TIMEOUT" -v out="$st.new" '
+	ct_sent "$z" 6 | awk -v t="$t" -v f="$st" -v w="$LF_NOW_TIMEOUT" -v out="$st.new" '
 		BEGIN { while ((getline l < f) > 0) { split(l, a, " "); pk[a[1]] = a[2]; lc[a[1]] = a[3] } printf "" > out }
 		$2 < 0 { next }
 		{ last = (($1 in pk) && $2 == pk[$1]) ? lc[$1] : t
 		  print $1, $2, last > out
-		  if (t - last <= w) printf "%s %d %d\n", $1, t - last, $2 }'
+		  if (t - last <= w) printf "%s %d %.0f\n", $1, t - last, $2 }'
 	mv "$st.new" "$st" 2>/dev/null
 }
 
@@ -1361,8 +1483,18 @@ fw_seen() {
 	} | lfawk ipset_members
 	if v6_from_conntrack; then
 		zone_load "$1"
-		ipt_ct "$1" 6 | awk '{ print $1 }'
+		ct_sent "$1" 6 | awk '{ print $1 }'
 	fi
+}
+
+# ...and of a zone that blocks relays, the ones its devices sent to on the zone's own ports
+# (read after fw_seen: a server is put in here first, and stays a little longer)
+fw_own() { # zone (zone_load done)
+	{
+		$IPSET list "lf_${1}_own4" 2>/dev/null
+		fw_v6 && $IPSET list "lf_${1}_own6" 2>/dev/null
+	} | lfawk ipset_members
+	if v6_from_conntrack; then ct_sent "$1" 6 own | awk '{ print $1 }'; fi
 }
 
 # the learning loop's 2-second check, cheap: has the zone talked to a server it
@@ -1387,6 +1519,7 @@ fw_new_reset() {
 
 fw_now() {
 	local z="$1" ls="$LF_RUN/$1.now.$$" pk="$LF_RUN/$1.ctp.$$"
+	NOW_LIST=1   # (the packet counts are from the connection list - see active_rates)
 	# An idle zone needs no packet counts. Check the same ipset snapshot
 	# we will parse before scanning the router's entire connection table.
 	{
@@ -1394,7 +1527,7 @@ fw_now() {
 		fw_v6 && $IPSET list "lf_${z}_now6" 2>/dev/null
 	} > "$ls" || :
 	if grep -q '^[[:space:]]*[[:xdigit:]]*[.:]' "$ls"; then
-		ipt_ct "$z" "" > "$pk"
+		ct_sent "$z" > "$pk"
 		lfawk ipset_ages -v window="$LF_NOW_TIMEOUT" -v pk="$pk" < "$ls"
 	fi
 	rm -f "$ls" "$pk"
@@ -1412,10 +1545,12 @@ fw_open_left() {
 
 fw_override() {
 	local z="$1" f fa
+	OUT=""
 	for f in $(fw_families); do
-		fa="$(ipset_fam "$f")"
-		one_per_line "$(addr_list "$f" $Z_ALLOW)" | ipset_fill "lf_${z}_fa$f" hash:net "$fa"
-		one_per_line "$(addr_list "$f" $Z_BLOCK)" | ipset_fill "lf_${z}_fb$f" hash:net "$fa"
+		fa=inet; [ "$f" = 6 ] && fa=inet6
+		ipset_fill "lf_${z}_fa$f" hash:net "$fa" "$(addr_list "$f" $Z_ALLOW)"
+		ipset_fill "lf_${z}_fb$f" hash:net "$fa" "$(addr_list "$f" $Z_BLOCK)"
+		o_flush
 	done > "$LF_RUN/override.ipset"
 	ipset_restore "$LF_RUN/override.ipset" || return 1
 	rm -f "$LF_RUN/override.ipset"
@@ -1439,7 +1574,7 @@ fw_diag() {
 fw_status_json() {
 	printf '"platform":"tomato","lag_supported":%s,"offload":false,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)"
 	# "lag_step": the queue timer's step (the page says the lag is timed that coarsely)
-	printf '"kernel":"%s","netem":%s,"lag_step":%s,' "$(uname -r 2>/dev/null)" "$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo true || echo false)" "$(lag_timer_step)"
+	printf '"kernel":"%s","netem":%s,"lag_step":%s,' "$KREL" "$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo true || echo false)" "$(lag_timer_step)"
 	printf '"ipv6":"%s",' "$(if [ -f "$LF_RUN/v6.off" ]; then echo off; elif ! fw_v6; then echo none; elif [ -f "$LF_RUN/v6.noset" ]; then echo no-learning; else echo on; fi)"
 	printf '"ctf":%s,"conntrack":%s,"tc":%s,"pkg":"",' "$(fw_ctf && echo true || echo false)" \
 		"$(have conntrack && echo true || echo false)" "$(have "$TC" && echo true || echo false)"

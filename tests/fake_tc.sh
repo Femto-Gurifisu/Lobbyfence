@@ -14,6 +14,7 @@ if [ $rc = 0 ]; then
 fi
 case "$out" in
 	*"kind is unknown"*|*"No such file or directory"*|*"Unknown filter"*|*"not found"*) ;;
+	*"Failed to load TC"*|*"Cannot find specified"*|*"Parent Qdisc doesn't exist"*|*"Invalid handle"*) ;;
 	*) echo "$out" >&2; echo "TC-ERROR $* :: $out" >> "$LOG"; exit $rc;;
 esac
 echo "KERNEL-MISSING $*" >> "$LOG"

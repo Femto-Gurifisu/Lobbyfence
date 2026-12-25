@@ -16,6 +16,17 @@ t "IPv6: eight groups at most, :: once, groups of 1-4 hex digits" "6 2001:db8::1
 	"$(echo '2001:db8::1 :: ::ffff:1.2.3.4 1:2:3:4:5:6:7:8 1:2:3:4:5:6:7:8:9 12345::1 2001:db8:::1 ::: 1::2::3 :1:2 1:2:3:4:5:6:7' | ra addrs | tr '\n' '|')"
 t "a /0 (everything) is not an address to allow or block" "bad 0.0.0.0/0|bad ::/0|4 10.0.0.0/8|" "$(echo '0.0.0.0/0 ::/0 10.0.0.0/8' | ra addrs | tr '\n' '|')"
 t "typed IPv4 with leading zeros is tidied (C libraries read it differently)" "4 192.168.1.5|4 10.0.0.0/8|" "$(echo '192.168.001.05 010.0.0.0/08' | ra addrs | tr '\n' '|')"
+A='AA:BB:CC:DD:EE:02 192.168.1.9 10.0.0.0/8 192.168.001.9 fd00::/64 hello aa-bb-cc-dd-ee-01 10.1.2.3 1.2.3.4/33 192.168.1.10 fd00::5'
+t "addr_split: a zone's devices by kind, each once, sorted; what is no address goes to a file" \
+	"G_DEV4='10.0.0.0/8, 10.1.2.3, 192.168.1.10, 192.168.1.9'|G_DEV6='fd00::/64, fd00::5'|G_MACS='aa:bb:cc:dd:ee:01, aa:bb:cc:dd:ee:02'|hello|1.2.3.4/33|" \
+	"$(rm -f /tmp/lf_bad.$$; echo "$A" | ra addr_split -v vars=1 -v badf=/tmp/lf_bad.$$ | tr '\n' '|'; tr '\n' '|' < /tmp/lf_bad.$$)"
+t "addr_split: for nft, addresses inside a listed subnet are left out (it refuses overlaps)" "10.0.0.0/8, 192.168.1.10, 192.168.1.9|fd00::/64" \
+	"$(echo "$A" | ra addr_split -v only=4 -v nft=1)|$(echo "$A" | ra addr_split -v only=6 -v nft=1)"
+t "addr_split: the MACs only; as they come, one per line; and as the page wants them" \
+	'aa:bb:cc:dd:ee:01, aa:bb:cc:dd:ee:02/10.0.0.1 fd00::1 192.168.1.5 /"10.0.0.1","fd00::1","192.168.1.5"' \
+	"$(echo "$A" | ra addr_split -v only=mac)/$(echo '10.0.0.1 fd00::1 x 192.168.1.05' | ra addr_split -v only=ip | tr '\n' ' ')/$(echo '10.0.0.1 fd00::1 x 192.168.1.05' | ra addr_split -v only=json)"
+t "addr_split: nothing in, nothing out; the variables are set all the same" "|G_DEV4='' G_DEV6='' G_MACS='' " \
+	"$(echo | ra addr_split -v only=4)|$(echo | ra addr_split -v vars=1 | tr '\n' ' ')"
 t "server addresses with leading zeros are not taken (imports, lists)" "45.10.0.1|" "$(echo '45.10.0.1 045.10.0.1' | ra public | tr '\n' '|')"
 
 t "addrs recognises MAC addresses" "mac aa:bb:cc:dd:ee:ff 4 10.0.0.1 mac 01:02:03:0a:0b:0c" \
@@ -72,6 +83,18 @@ printf '1.1.1.1 100\n2.2.2.2 50\n' > /tmp/lf_old.$$
 printf '2.2.2.2\n3.3.3.3\n' > /tmp/lf_new.$$
 t "merge adds, touches and expires" "2.2.2.2 1000|3.3.3.3 1000|1 1 1 0" \
 	"$(ra merge -v now=1000 -v expire=850 -v statf=/tmp/lf_st.$$ /tmp/lf_old.$$ /tmp/lf_new.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+# a zone that blocks relays looks at every high port too: -v ownf says which servers were used on its own ports
+printf '1.1.1.1 100\n2.2.2.2 50 any\n4.4.4.4 50 any\n5.5.5.5 60\n' > /tmp/lf_mk.$$
+printf '2.2.2.2\n3.3.3.3\n6.6.6.6\n4.4.4.4\n5.5.5.5\n' > /tmp/lf_new2.$$; printf '2.2.2.2\n6.6.6.6\n9.9.9.9\n' > /tmp/lf_own.$$
+t "merge: a new server not seen on the zone's own ports gets a mark, one seen there loses it - one known without keeps being the game's" \
+	"1.1.1.1 100|2.2.2.2 1000|4.4.4.4 1000 any|5.5.5.5 1000|3.3.3.3 1000 any|6.6.6.6 1000|2 3 0 0" \
+	"$(ra merge -v now=1000 -v ownf=/tmp/lf_own.$$ -v statf=/tmp/lf_st.$$ /tmp/lf_mk.$$ /tmp/lf_new2.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+t "merge: a zone that looks at its own ports only - every server seen is the game's, a mark from before goes" \
+	"1.1.1.1 100|2.2.2.2 1000|4.4.4.4 50 any|5.5.5.5 60|3.3.3.3 1000|1 1 0 0" \
+	"$(ra merge -v now=1000 -v ownf= -v statf=/tmp/lf_st.$$ /tmp/lf_mk.$$ /tmp/lf_new.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+t "merge: nothing seen on its own ports, or no such file: marked" "7.7.7.7 5 any|8.8.8.8 5 any|" \
+	"$(echo 7.7.7.7 | ra merge -v now=5 -v ownf=/dev/null /dev/null - | tr '\n' '|')$(echo 8.8.8.8 | ra merge -v now=5 -v ownf=/nonexistent/lf /dev/null - | tr '\n' '|')"
+rm -f /tmp/lf_mk.$$ /tmp/lf_new2.$$ /tmp/lf_own.$$
 : > /tmp/lf_empty.$$
 t "merge into empty list" "2.2.2.2 5|3.3.3.3 5|2 0 0 0" \
 	"$(ra merge -v now=5 -v statf=/tmp/lf_st.$$ /tmp/lf_empty.$$ /tmp/lf_new.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
@@ -156,7 +179,22 @@ t "conntrack: next pass - only what was sent since (a still connection adds noth
 sed 's/packets=170 /packets=20 /' /tmp/lf_ct2.$$ > /tmp/lf_ct3.$$; mv /tmp/lf_cn.$$ /tmp/lf_cl.$$
 t "conntrack: a connection that started over counts from 0" "udp/30000 1 20 1 20|" \
 	"$(ra ct_ports -v devs=/tmp/lf_dev.$$ -v proto=udp -v ctlast=/tmp/lf_cl.$$ -v ctnext=/dev/null < /tmp/lf_ct3.$$ | grep udp/30000 | tr '\n' '|')"
-rm -f /tmp/lf_cl.$$ /tmp/lf_cn.$$ /tmp/lf_ct2.$$ /tmp/lf_ct3.$$
+# Linux 4.9 to 6.17 leave a connection out of the list now and then (one for every expired
+# one they meet while it is read): it is counted once all the same
+cn() { ra ct_ports -v now="$1" -v devs=/tmp/lf_dev.$$ -v proto="${2:-udp}" -v ctlast=/tmp/lf_cl.$$ -v ctnext=/tmp/lf_cn.$$ | grep -e udp/30000 -e tcp/443 | tr '\n' '|'; mv /tmp/lf_cn.$$ /tmp/lf_cl.$$; : > /tmp/lf_cn.$$; }
+rm -f /tmp/lf_cl.$$; : > /tmp/lf_cn.$$
+grep -v dport=30000 /tmp/lf_ct.$$ > /tmp/lf_ct4.$$
+t "conntrack: a connection the list leaves out for a pass is not counted again" "udp/30000 1 120 1 120||udp/30000 1 170 1 50|" \
+	"$(cn 1000 < /tmp/lf_ct.$$; printf '|'; cn 1020 < /tmp/lf_ct4.$$; cn 1040 < /tmp/lf_ct2.$$)"
+t "...nor after two passes, one of them with an empty list" "||udp/30000 1 170 1 0|" \
+	"$(cn 1060 < /tmp/lf_ct4.$$; printf '|'; cn 1080 < /dev/null; printf '|'; cn 1100 < /tmp/lf_ct2.$$)"
+t "...only as long as the router keeps it: its count is gone then, and the list stays short" "1|0" \
+	"$(cn 1274 < /tmp/lf_ct4.$$; grep -c '|30000 ' /tmp/lf_cl.$$ | tr '\n' '|'; cn 1276 < /tmp/lf_ct4.$$; grep -c '|30000 ' /tmp/lf_cl.$$ | tr -d '\n')"
+t "...5 minutes at most (a web connection the list says lives for hours)" "tcp/443 1 10 1 10|1|0" \
+	"$(rm -f /tmp/lf_cl.$$; cn 2000 both < /tmp/lf_ct.$$ | sed 's/^udp[^|]*|//'; grep -v dport=443 /tmp/lf_ct.$$ > /tmp/lf_ct5.$$; cn 2299 both < /tmp/lf_ct5.$$ > /dev/null; grep -c '|443 ' /tmp/lf_cl.$$ | tr '\n' '|'; cn 2300 both < /tmp/lf_ct5.$$ > /dev/null; grep -c '|443 ' /tmp/lf_cl.$$ | tr -d '\n')"
+t "...counts kept by an older version (no time in them) are still used" "udp/30000 1 170 1 50|" \
+	"$(printf 'udp|192.168.1.100|3074|45.10.0.1|30000 120\n' > /tmp/lf_cl.$$; cn 3000 < /tmp/lf_ct2.$$)"
+rm -f /tmp/lf_cl.$$ /tmp/lf_cn.$$ /tmp/lf_ct2.$$ /tmp/lf_ct3.$$ /tmp/lf_ct4.$$ /tmp/lf_ct5.$$
 t "ipset ages: unknown packet count is -1" "45.10.0.1 3 120|80.20.0.1 13 -1|" \
 	"$(printf '45.10.0.1 120\n' > /tmp/lf_pk.$$; printf 'Name: lf_game_now4\nType: hash:ip\nMembers:\n45.10.0.1 timeout 12\n80.20.0.1 timeout 2\n' | ra ipset_ages -v window=15 -v pk=/tmp/lf_pk.$$ | tr '\n' '|')"
 # the nft "now" set: each server's packets from its counter; a kernel without
@@ -179,6 +217,9 @@ printf '1.2.3.4 1700000000\n5.6.7.8\nzzz\n9.9.9.9 x y\n10.0.0.1 5\n1.2.3.4 7\n26
 t "clean server list: bad / private / duplicate addresses dropped, garbled times -> now" "1.2.3.4 1700000000|5.6.7.8 99|9.9.9.9 99|2606:4700::1111 8|" \
 	"$(ra clean_ips -v now=99 -v statf=/tmp/lf_st.$$ /tmp/lf_ip.$$ | tr '\n' '|')"
 t "clean server list: damaged lines counted" "3" "$(cat /tmp/lf_st.$$)"
+t "clean server list: the mark of a server not seen on the game's own ports stays, anything else there goes" \
+	"1.2.3.4 5 any|5.6.7.8 6|2606:4700::1111 99 any|" \
+	"$(printf '1.2.3.4 5 any\n5.6.7.8 6 xyz\n2606:4700::1111 x any\n' | ra clean_ips -v now=99 -v statf= | tr '\n' '|')"
 t "debug report: MAC addresses partly hidden, same device same number, IPv6 untouched" \
 	"dev 70:9e:29:**:**:01 and 70:9e:29:**:**:01, 00:11:22:**:**:02|v6 2001:db8:aa:bb:cc:dd:ee:ff stays|" \
 	"$(printf 'dev 70:9E:29:AB:CD:EF and 70:9e:29:ab:cd:ef, 00:11:22:33:44:55\nv6 2001:db8:aa:bb:cc:dd:ee:ff stays\n' | ra maskmac | tr '\n' '|')"
@@ -212,6 +253,12 @@ printf 'lobbyfence-servers 1\ngame apex Apex Legends\n9.9.9.9 47.1 8.5 CH 1\ngam
 t "export: ...a server both learned and kept counted once; a game with no zone has no name there" \
 	"# builtin apex 1 Apex|# builtin cod 1|lobbyfence-servers 1|game fortnite Fortnite EU|8.8.8.8 37.75 -97.82 US 500 imported|" \
 	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs4.$$ /tmp/lf_gb4.$$ | grep -v '^# [^b]' | grep -v '^# $' | tr '\n' '|')"
+printf '4.4.4.4 10 20 FR 50 fortnite own\n5.5.5.5 10 20 FR 50 fortnite own\n6.6.6.6 10 20 FR 50 fortnite\n9.9.9.9 47.1 8.5 CH 50 fortnite own\n' > /tmp/lf_gs5.$$
+printf 'lobbyfence-servers 1\ngame cod Call of Duty\n4.4.4.4 1 1 FR 1\n6.6.6.6 1 1 FR 1\n9.9.9.9 1 1 CH 1\ngame fortnite Fortnite\n9.9.9.9 1 1 CH 1\n' > /tmp/lf_gb5.$$
+t "export: a server kept from a zone set to the wrong game stays the game's that the built-in list has it under (not Fortnite's too); imported ones as they came" \
+	"# builtin fortnite 1 Fortnite EU|lobbyfence-servers 1|game fortnite Fortnite EU|5.5.5.5 10 20 FR 50|6.6.6.6 10 20 FR 50 imported|" \
+	"$(ra export /dev/null /tmp/lf_gn.$$ /dev/null /tmp/lf_gs5.$$ /tmp/lf_gb5.$$ | grep -v '^# [^b]' | grep -v '^# $' | tr '\n' '|')"
+rm -f /tmp/lf_gs5.$$ /tmp/lf_gb5.$$
 t "export: nothing left out - no such comment" "" \
 	"$(ra export /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ | grep -i 'builtin')"
 rm -f /tmp/lf_gs4.$$ /tmp/lf_gb4.$$
@@ -227,6 +274,17 @@ t "export: a zone's server already filed under another game stays that game's (n
 	"lobbyfence-servers 1|game apex Apex|9.9.9.9 47.1 8.5 CH 600|8.8.8.8 37.75 -97.82 US 600 imported|game fortnite Fortnite EU|4.4.4.4 10 20 FR 50|8.8.8.8 37.75 -97.82 US 50|" \
 	"$(ra export /tmp/lf_gc3.$$ /tmp/lf_gn.$$ /tmp/lf_gp3.$$ /tmp/lf_gs3.$$ /tmp/lf_gb3.$$ | grep -v '^#' | tr '\n' '|')"
 rm -f /tmp/lf_gc3.$$ /tmp/lf_gp3.$$ /tmp/lf_gs3.$$ /tmp/lf_gb3.$$
+# servers not confirmed as the game's are in a list of their own ("<game>_allports"): a server that is
+# in the game's own list by now - seen on its own ports, imported or built in - is in that one only
+printf '1.1.1.9 1 2 US 9\n2.2.2.9 1 2 US 9\n3.3.3.9 1 2 US 9\n4.4.4.9 1 2 US 9\n5.5.5.9 1 2 US 9\n6.6.6.9 1 2 US 9\n' > /tmp/lf_uc.$$
+printf 'apex_allports Zone\napex Zone\n' > /tmp/lf_un.$$
+printf 'apex_allports 1.1.1.9 7\napex 2.2.2.9 7\napex_allports 3.3.3.9 7\napex 4.4.4.9 7\napex_allports 5.5.5.9 7\n' > /tmp/lf_up.$$
+printf '2.2.2.9 1 2 US 3 apex_allports own\n3.3.3.9 1 2 US 3 apex\n4.4.4.9 1 2 US 3 apex_allports\n6.6.6.9 1 2 US 3 apex_allports own\n6.6.6.9 1 2 US 3 cod own\n' > /tmp/lf_us.$$
+printf 'lobbyfence-servers 1\ngame apex Apex Legends\n5.5.5.9 1 2 US 1\n' > /tmp/lf_ub.$$
+t "export: servers not confirmed as the game's in a list of their own, last - one confirmed since in the game's only" \
+	"game apex Zone|2.2.2.9 1 2 US 7|4.4.4.9 1 2 US 7|3.3.3.9 1 2 US 3 imported|game cod|6.6.6.9 1 2 US 3|game apex_allports Zone|1.1.1.9 1 2 US 7|6.6.6.9 1 2 US 3|" \
+	"$(ra export /tmp/lf_uc.$$ /tmp/lf_un.$$ /tmp/lf_up.$$ /tmp/lf_us.$$ /tmp/lf_ub.$$ | grep -v '^#\|^lobbyfence' | tr '\n' '|')"
+rm -f /tmp/lf_uc.$$ /tmp/lf_un.$$ /tmp/lf_up.$$ /tmp/lf_us.$$ /tmp/lf_ub.$$
 t "export: says what the file is (comments for whoever opens it)" "yes" \
 	"$(ra export -v when=today /tmp/lf_gc.$$ /tmp/lf_gn.$$ /tmp/lf_gp.$$ /tmp/lf_gs.$$ | grep -q '^# exported today' && echo yes)"
 t "shared_in: checked line by line - private, off-globe, broken and future-dated entries" \
@@ -263,6 +321,92 @@ t "ports_show: a typed port with a leading 0 is the decimal port (BusyBox 1.33's
 	"$(printf 'udp/3074 1 500 100 100 1\nudp/1596 1 5 100 100 1\n' | ra ports_show -v rp='03074' | tr '\n' '|')"
 t "clean_ports: damaged lines left out and counted" "udp/10200 1 500 100 100 1 500|udp/27019 2 8 100 100 1 8|1" \
 	"$(ra clean_ports -v statf=/tmp/lf_st.$$ /tmp/lf_pt.$$ | tr '\n' '|')$(cat /tmp/lf_st.$$)"
+# a game that goes on over TCP with a server that is blocked over UDP (Marvel Rivals, as seen on a GL.iNet router)
+printf '192.168.8.163\n' > /tmp/lf_adev.$$
+cat > /tmp/lf_act.$$ <<'EOF'
+ipv4     2 tcp      6 7424 ESTABLISHED src=192.168.8.163 dst=35.236.255.68 sport=50054 dport=12101 packets=120 bytes=1 src=35.236.255.68 dst=10.0.0.9 sport=12101 dport=50054 packets=102 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7439 ESTABLISHED src=192.168.8.163 dst=8.221.54.43 sport=58312 dport=7791 packets=15000 bytes=1 src=8.221.54.43 dst=10.0.0.9 sport=7791 dport=58312 packets=15975 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7406 ESTABLISHED src=192.168.8.163 dst=8.221.54.43 sport=50023 dport=443 packets=840 bytes=1 src=8.221.54.43 dst=10.0.0.9 sport=443 dport=50023 packets=84 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 udp      17 170 src=192.168.8.163 dst=8.221.53.34 sport=9308 dport=7788 packets=31612 bytes=1 src=8.221.53.34 dst=10.0.0.9 sport=7788 dport=9308 packets=31000 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 udp      17 170 src=192.168.8.163 dst=8.221.52.9 sport=9308 dport=9999 packets=60 bytes=1 src=8.221.52.9 dst=10.0.0.9 sport=9999 dport=9308 packets=50 bytes=1 [ASSURED] mark=0 use=2
+EOF
+printf '8.221.54.43 out 37.43 -78.65 US 100\n8.221.53.34 in 37.43 -78.65 US 100\n8.221.52.9 unloc - - -- 100\n' > /tmp/lf_asrv.$$
+: > /tmp/lf_acl.$$
+an() { ra ct_ports -v now=1000 -v devs=/tmp/lf_adev.$$ -v proto=udp -v rp='7700-7799' -v zlist=/tmp/lf_asrv.$$ -v zblocks=1 -v zstrict=1 \
+	-v aroundf=/tmp/lf_aar.$$ -v ctlast=/tmp/lf_acl.$$ -v ctnext=/tmp/lf_acn.$$ "$@" < /tmp/lf_act.$$ | tr '\n' '|'; cat /tmp/lf_aar.$$ 2>/dev/null; : > /tmp/lf_aar.$$; }
+: > /tmp/lf_aar.$$
+t "around: TCP to one of the zone's servers is listed (the lobby's and the web's not), and what goes on with a blocked one is marked" \
+	"tcp/7791 1 15000 0 15000 1|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60 1|1000 tcp/7791 udp/9999" "$(an)"
+t "around: a server not located yet is not blocked in a zone that is not strict" "tcp/7791 1 15000 0 15000 1|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60|1000 tcp/7791" "$(an -v zstrict=0)"
+t "around: that port filtered over TCP too: covered, nothing gets around there" "tcp/7791 1 15000 1 15000|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60 1|1000 udp/9999" "$(an -v tcp='7700-7799')"
+t "around: a zone that only watches blocks nothing" "tcp/7791 1 15000 0 15000|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60|" "$(an -v zblocks=)"
+t "around: a server always allowed, by its network" "tcp/7791 1 15000 0 15000|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60|" "$(an -v zallow='1.2.3.4 8.221.48.0/21')"
+t "around: a server inside the region, always blocked by hand (UDP on other ports)" "tcp/7791 1 15000 1 15000|udp/7788 1 31612 0 31612 1|udp/9999 1 60 0 60 1|1000 udp/7788 udp/9999" \
+	"$(an -v tcp=7791 -v rp=5000 -v zblock='8.221.53.34')"
+printf 'tcp|192.168.8.163|58312|8.221.54.43|7791 14960 1\n' > /tmp/lf_acl.$$
+t "around: a few packets only (40 since the pass before) are not a game going on" "tcp/7791 1 15000 0 40|udp/7788 1 31612 1 31612|udp/9999 1 60 0 60|" "$(an -v zallow=8.221.52.9)"
+: > /tmp/lf_acl.$$
+t "a zone for UDP with TCP ports: their packets count (the live rates)" "8.221.54.43 15000|8.221.53.34 31612|" \
+	"$(ra ct_packets -v devs=/tmp/lf_adev.$$ -v proto=udp -v tcp='7700-7799' -v rp='7700-7799' < /tmp/lf_act.$$ | tr '\n' '|')"
+t "...without them only UDP's" "8.221.53.34 31612|" "$(ra ct_packets -v devs=/tmp/lf_adev.$$ -v proto=udp -v rp='7700-7799' < /tmp/lf_act.$$ | tr '\n' '|')"
+t "the report lists all TCP ports but the web's" "tcp/12101 1 120 0|tcp/7791 1 15000 0|udp/7788 1 31612 1|udp/9999 1 60 0|" \
+	"$(ra ct_ports -v devs=/tmp/lf_adev.$$ -v proto=udp -v tcpall=1 -v rp='7700-7799' < /tmp/lf_act.$$ | tr '\n' '|')"
+printf 'udp/3074 1 53 900 990 38 58\ntcp/7000 1 90 900 990 2 90 990\n' > /tmp/lf_apt.$$
+printf 'udp/3074 1 53 1 0\ntcp/7791 1 15000 0 15000 1\nudp/44998 1 44856 1 0\nudp/7788 1 31612 1 -1\n' > /tmp/lf_apn.$$
+ra ports_merge -v now=1000 /tmp/lf_apt.$$ /tmp/lf_apn.$$ > /tmp/lf_apm.$$
+t "ports_merge: when it got around is kept; a port of a connection that is over does not come (back) into the list" \
+	"udp/3074 1 53 900 1000 39 58|tcp/7000 1 90 900 990 2 90 990|tcp/7791 1 15000 1000 1000 1 15000 1000|udp/7788 1 31612 1000 1000 1 0|" "$(tr '\n' '|' < /tmp/lf_apm.$$)"
+t "ports_show: over TCP only the ports filtered there are covered; a covered one gets around nothing" \
+	"udp/3074 1 53 900 1000 39 0 58|tcp/7000 1 90 900 990 2 1 90|tcp/7791 1 15000 1000 1000 1 0 15000 1000|udp/7788 1 31612 1000 1000 1 1 0|" \
+	"$(ra ports_show -v proto=udp -v tcp=7000 -v rp='7700-7799' /tmp/lf_apm.$$ | tr '\n' '|')"
+t "ports_show: a zone for UDP and TCP covers both on its ports" "tcp/7791 1 15000 1000 1000 1 1 15000|" "$(ra ports_show -v proto=both -v rp='7700-7799' /tmp/lf_apm.$$ | grep tcp/7791 | tr '\n' '|')"
+t "clean_ports: the mark stays" "tcp/7791 1 15000 1000 1000 1 15000 1000|" "$(ra clean_ports /tmp/lf_apm.$$ | grep tcp/7791 | tr '\n' '|')"
+printf '139.95.29.134 100\n139.95.70.1 100\n8.221.54.43 100\n' > /tmp/lf_nip.$$
+printf '139.95.29.134 51.5 -0.12 GB 1\n139.95.70.1 39.04 -77.48 US 1\n8.221.54.43 37.43 -78.65 US 1\n' > /tmp/lf_ngeo.$$
+t "nowhere: an accelerator's address has no place, whatever a geolocation service said" "139.95.29.134 unloc - - -- 100|139.95.70.1 out 39.04 -77.48 US 100|8.221.54.43 out 37.43 -78.65 US 100|" \
+	"$(ra classify -v circles='51.5,-0.12,500' -v nowhere=139.95.0.0/18 /tmp/lf_ngeo.$$ /tmp/lf_nip.$$ | tr '\n' '|')"
+: > /tmp/lf_ngeo.$$
+t "nowhere: ...and no lookup is spent on it" "139.95.70.1|8.221.54.43|" "$(ra pending -v now=1 -v retry=1 -v nowhere=139.95.0.0/18 /tmp/lf_ngeo.$$ /tmp/lf_nip.$$ | tr '\n' '|')"
+RL='139.95.0.0/18 75.2.0.0/17 166.117.0.0/16 99.83.108.0/23 99.83.128.0/17'
+printf '139.95.29.134 100\n166.117.234.156 100\n99.83.109.7 100\n99.83.111.7 100\n75.2.200.1 100\n' > /tmp/lf_nip.$$
+printf '166.117.234.156 47.6 -122.3 US 1\n99.83.109.7 47.6 -122.3 US 1\n99.83.111.7 47.6 -122.3 US 1\n75.2.200.1 47.6 -122.3 US 1\n' > /tmp/lf_ngeo.$$
+t "relays: a zone that blocks them - its own state, whatever a geolocation service said; the networks next to them are not theirs" \
+	"139.95.29.134 relay - - -- 100|166.117.234.156 relay - - -- 100|99.83.109.7 relay - - -- 100|99.83.111.7 in 47.6 -122.3 US 100|75.2.200.1 in 47.6 -122.3 US 100|5 2 3 0 0|" \
+	"$(ra classify -v circles='47.6,-122.3,500' -v nowhere=139.95.0.0/18 -v relays="$RL" -v countf=/tmp/lf_ncnt.$$ /tmp/lf_ngeo.$$ /tmp/lf_nip.$$ | tr '\n' '|'; tr '\n' '|' < /tmp/lf_ncnt.$$)"
+t "relays: any other zone goes by the location" "139.95.29.134 unloc - - -- 100|166.117.234.156 in 47.6 -122.3 US 100|" \
+	"$(ra classify -v circles='47.6,-122.3,500' -v nowhere=139.95.0.0/18 /tmp/lf_ngeo.$$ /tmp/lf_nip.$$ | head -n 2 | tr '\n' '|')"
+rm -f /tmp/lf_ncnt.$$
+cat > /tmp/lf_act.$$ <<'EOF'
+ipv4     2 udp      17 170 src=192.168.8.163 dst=166.117.234.156 sport=9308 dport=33237 packets=7245 bytes=1 src=166.117.234.156 dst=10.0.0.9 sport=33237 dport=9308 packets=7000 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 udp      17 170 src=192.168.8.163 dst=166.117.234.157 sport=9309 dport=7500 packets=900 bytes=1 src=166.117.234.157 dst=10.0.0.9 sport=7500 dport=9309 packets=900 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7430 ESTABLISHED src=192.168.8.163 dst=166.117.234.156 sport=9310 dport=46920 packets=800 bytes=1 src=166.117.234.156 dst=10.0.0.9 sport=46920 dport=9310 packets=800 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7430 ESTABLISHED src=192.168.8.163 dst=166.117.234.156 sport=9311 dport=10201 packets=700 bytes=1 src=166.117.234.156 dst=10.0.0.9 sport=10201 dport=9311 packets=700 bytes=1 [ASSURED] mark=0 use=2
+EOF
+printf '166.117.234.156 relay - - -- 100\n' > /tmp/lf_asrv.$$
+cat >> /tmp/lf_act.$$ <<'EOF'
+ipv4     2 udp      17 170 src=192.168.8.163 dst=8.221.48.210 sport=9309 dport=40338 packets=600 bytes=1 src=8.221.48.210 dst=10.0.0.9 sport=40338 dport=9309 packets=600 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7430 ESTABLISHED src=192.168.8.163 dst=8.221.48.210 sport=9312 dport=40339 packets=500 bytes=1 src=8.221.48.210 dst=10.0.0.9 sport=40339 dport=9312 packets=500 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7430 ESTABLISHED src=192.168.8.163 dst=8.221.48.211 sport=9313 dport=40340 packets=400 bytes=1 src=8.221.48.211 dst=10.0.0.9 sport=40340 dport=9313 packets=400 bytes=1 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7430 ESTABLISHED src=192.168.8.163 dst=159.153.64.1 sport=9314 dport=42230 packets=300 bytes=1 src=159.153.64.1 dst=10.0.0.9 sport=42230 dport=9314 packets=300 bytes=1 [ASSURED] mark=0 use=2
+EOF
+printf '8.221.48.210 out 37.43 -78.65 US 100\n8.221.48.211 in 37.43 -78.65 US 100\n' >> /tmp/lf_asrv.$$
+t "against relays: any server on a high UDP port is covered; over TCP the ones it blocks are - one inside is not, another game's login is not listed" \
+	"udp/40338 1 600 1 600|tcp/40339 1 500 1 500|tcp/40340 1 400 0 400|" "$(an -v relays="$RL" -v relayport="10000 20000" | tr '|' '\n' | grep -E '/(40338|40339|40340|42230) ' | tr '\n' '|')"
+t "against relays: ...what the device sends on a high UDP port counts" "8.221.48.210 600|" \
+	"$(ra ct_packets -v devs=/tmp/lf_adev.$$ -v proto=udp -v rp='7700-7799' -v relayport="10000 20000" < /tmp/lf_act.$$ | grep '^8.221.48.210 ' | tr '\n' '|')$(ra ct_packets -v devs=/tmp/lf_adev.$$ -v proto=udp -v rp='7700-7799' < /tmp/lf_act.$$ | grep '^8.221.48.210 ')"
+t "against relays: the list of ports seen says they are covered" "udp/40338 1 1|tcp/40339 1 1|udp/7500 1 0|tcp/10201 1 0|" \
+	"$(printf 'udp/40338 1 500 100 100 1\ntcp/40339 1 500 100 100 1\nudp/7500 1 500 100 100 1\ntcp/10201 1 500 100 100 1\n' | ra ports_show -v proto=udp -v rp='7700-7799' -v relayport="10000 20000" | awk '{ print $1, $2, $7 }' | tr '\n' '|')"
+sed -i '/8\.221\.48\.21[01]\|159\.153\.64\.1/d' /tmp/lf_act.$$ /tmp/lf_asrv.$$
+t "relays: covered on the ports relays use - from 10000 on over UDP, from 20000 on over TCP -, another game's lower one is not" \
+	"udp/33237 1 7245 1 7245|udp/7500 1 900 0 900|tcp/46920 1 800 1 800|tcp/10201 1 700 0 700 1|1000 tcp/10201" "$(an -v relays="$RL" -v relayport="10000 20000")"
+t "relays: ...a zone that doesn't block them" "udp/33237 1 7245 0 7245 1|udp/7500 1 900 0 900|tcp/46920 1 800 0 800 1|tcp/10201 1 700 0 700 1|1000 udp/33237 tcp/46920 tcp/10201" "$(an)"
+printf '139.95.29.134 51.5 -0.12 GB\n166.117.234.156 47.6 -122.3 US\n8.221.54.43 37.43 -78.65 US\n' > /tmp/lf_ngeo.$$; printf 'marvelrivals Marvel Rivals\nvalorant VALORANT\n' > /tmp/lf_nn.$$
+printf 'marvelrivals 139.95.29.134 100\nmarvelrivals 166.117.234.156 100\nmarvelrivals 8.221.54.43 100\nvalorant 166.117.234.156 100\n' > /tmp/lf_nip.$$; : > /tmp/lf_nk.$$
+t "nowhere: ...and it is in no servers file, nor are the relays of a game with servers of its own" "game marvelrivals Marvel Rivals|8.221.54.43 37.43 -78.65 US 100|game valorant VALORANT|166.117.234.156 47.6 -122.3 US 100|" \
+	"$(ra export -v nowhere=139.95.0.0/18 -v relays="$RL" /tmp/lf_ngeo.$$ /tmp/lf_nn.$$ /tmp/lf_nip.$$ /tmp/lf_nk.$$ | grep -v '^#\|^lobbyfence' | tr '\n' '|')"
+rm -f /tmp/lf_nn.$$ /tmp/lf_nk.$$
+rm -f /tmp/lf_adev.$$ /tmp/lf_act.$$ /tmp/lf_asrv.$$ /tmp/lf_acl.$$ /tmp/lf_acn.$$ /tmp/lf_aar.$$ /tmp/lf_apt.$$ /tmp/lf_apn.$$ /tmp/lf_apm.$$ /tmp/lf_nip.$$ /tmp/lf_ngeo.$$
+
 # totals: what each pass added (5th field from ct_ports) is added up; the peak stays the most in one pass
 printf 'udp/10200 1 900 100 200 2 1500\n' > /tmp/lf_pt.$$
 printf 'udp/10200 1 700 1 650\nudp/10600 2 30 0 30\nudp/27019 1 -1 0 -1\n' > /tmp/lf_pn.$$

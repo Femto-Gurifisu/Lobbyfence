@@ -13,6 +13,7 @@ $(sed -n '/^num_fix() {/,/^}/p' "$HERE/../files/usr/sbin/lobbyfence")
 log() { :; }
 addr_list() { [ "\$1" = 4 ] && echo 192.168.1.100; }
 mac_list() { :; }
+zone_nets() { echo 45.12.0.0/24; echo 45.13.128.0/17; }   # (a strict zone: the data centres inside the region)
 . "\$LF_SHARE/fw-merlin.sh"
 ipt_target_ok() { return 0; }          # the router's kernel has SKIPLOG and NFQUEUE
 fw_families() { echo 4; }
@@ -56,6 +57,7 @@ have() { type "\$1" >/dev/null 2>&1; }
 log() { echo "\$*" >> "$d/log"; }
 addr_list() { [ "\$1" = 4 ] && echo 192.168.1.100; }
 mac_list() { :; }
+zone_nets() { echo 45.12.0.0/24; echo 45.13.128.0/17; }   # (a strict zone: the data centres inside the region)
 . "\$LF_SHARE/fw-merlin.sh"
 modprobe() { [ "$2" = 1 ] && [ "\$1" = xt_SKIPLOG ] && echo "xt_SKIPLOG 16384 0 - Live 0x0" >> "\$LF_PROC_MODULES"; [ "$2" = 1 ]; }
 insmod() { echo "insmod \$*" >> "$d/insmod"; return 1; }

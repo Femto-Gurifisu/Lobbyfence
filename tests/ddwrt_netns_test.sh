@@ -246,7 +246,15 @@ sleep 3
 # Save & Apply while the watchdog runs alongside (seen on a real R7000 with FreshTomato:
 # the watchdog started a second loop in the moment the reload had stopped the first - the
 # reload waited 30 s, stopped it by force, and that went on record as a crash)
-loops() { pgrep -f "$LF_HOME/bin/lobbyfence-main daemon" | wc -l | tr -d ' '; }
+# (its own short-lived helpers - subshells - go by its name too: not counted)
+loops() {
+	c=0
+	for p in $(pgrep -f "$LF_HOME/bin/lobbyfence-main daemon"); do
+		pp="$(sed 's/.*) . \([0-9]*\) .*/\1/' "/proc/$p/stat" 2>/dev/null)"
+		[ -n "$pp" ] && ! tr '\0' ' ' 2>/dev/null < "/proc/$pp/cmdline" | grep -q "lobbyfence-main daemon" && c=$((c + 1))
+	done
+	echo "$c"
+}
 rm -f "$LF_HOME/data/crash.log" "$LF_RUN/crash.log"
 ( i=0; while [ $i -lt 400 ] && [ ! -f "$W/wd.stop" ]; do lf watchdog; i=$((i + 1)); done ) & wdp=$!
 t0=$(date +%s); lf reload; rc=$?; took=$(( $(date +%s) - t0 ))
@@ -292,6 +300,28 @@ ipt -S LF_game_o4 | grep -q -- "--add-set lf_game_nw4 dst" && ipt -S LF_game_i4 
 probe 62.0.0.2 >/dev/null
 lf cycle
 [ -z "$(ips list lf_game_nw4 | sed '1,/^Members:/d')" ] && pass "learning pass empties the quick-check set" || fail "nw after cycle: $(ips list lf_game_nw4 | tail -3)"
+
+# an update on a full flash (the copy that fails is played here): nothing changes, and the filter goes on
+mkdir -p "$W/nocp"
+printf '#!/bin/sh\nfor a; do :; done\ncase "$a" in *servers.txt.new) echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec %s cp "$@"\n' "$TOMATO_SH" > "$W/nocp/cp"
+chmod 755 "$W/nocp/cp"
+p0="$(cat "$LF_RUN/daemon.pid" 2>/dev/null)"
+out="$(inr env PATH="$W/nocp:$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 LF_NVRAM="$LF_NVRAM" "$TOMATO_SH" sh "$HERE/../ddwrt/install.sh" 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "Nothing was changed: the version you have goes on running" && [ -z "$(find "$W/jffs" -name '*.new' -o -name .room)" ] \
+	&& pass "an update on a full flash says so and leaves nothing behind" || fail "full flash: rc $rc $out $(find "$W/jffs" -name '*.new')"
+[ -n "$p0" ] && [ "$(cat "$LF_RUN/daemon.pid" 2>/dev/null)" = "$p0" ] && inr kill -0 "$p0" 2>/dev/null && [ ! -e "$LF_RUN/stopped" ] && ipt -C FORWARD -j LF_FWD 2>/dev/null \
+	&& pass "...the learning loop and the rules go on as if nothing happened" || fail "after the refused update: loop $p0 -> $(cat "$LF_RUN/daemon.pid" 2>&1), $(ls "$LF_RUN" | grep stopped)"
+
+# "Always allow" on a full flash (a folder in the way of the new file plays it): refused, the settings as they were
+mkdir "$LF_HOME/lobbyfence.conf.tmp"; c0="$(md5sum < "$LF_HOME/lobbyfence.conf")"
+out="$(inr env PATH="$TPATH" "$LF_HOME/lobbyfence" allow game 9.9.9.9 2>&1)"; rc=$?
+rmdir "$LF_HOME/lobbyfence.conf.tmp"
+out2="$(inr env PATH="$TPATH" LF_CONF_RESERVE=999999999 "$LF_HOME/lobbyfence" block game 9.9.9.9 2>&1)"; rc2=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "could not be saved" && [ "$rc2" -ne 0 ] && echo "$out2" | grep -q "flash is full" && [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" = "$c0" ] \
+	&& ! ips test lf_game_fa4 9.9.9.9 2>/dev/null && ! ips test lf_game_fb4 9.9.9.9 2>/dev/null \
+	&& pass "Always allow / block on a full flash: refused with the reason, no setting lost" || fail "rule on a full flash: $rc $out / $rc2 $out2"
+lf allow game 9.9.9.9 >/dev/null && ips test lf_game_fa4 9.9.9.9 2>/dev/null && lf unlist game 9.9.9.9 >/dev/null && ! ips test lf_game_fa4 9.9.9.9 2>/dev/null \
+	&& [ "$(md5sum < "$LF_HOME/lobbyfence.conf")" != x ] && pass "...with room it is saved, and taken off again" || fail "rule with room"
 
 # --- 7g. "Any mobile game" preset: TCP 443 + mobile game ports (a phone's game lobby on HTTPS)
 tprobe() { p="$1"; shift; inl python3 "$HERE/udp.py" tcpprobe "$p" "$@" | tr '\n' ' ' | sed 's/ $//'; }
@@ -458,7 +488,7 @@ lfl() { inr env PATH="$TPATH" LF_LAG_SUPPORTED=1 LF_TC="$HERE/fake_tomato_tc.sh"
 tcs() { cat "$W/tc/dev/$1" 2>/dev/null; }
 cfg set lobbyfence.game.lag_jitter=10; cfg set lobbyfence.game.lag_loss=1.5; cfg set lobbyfence.game.lag_direction=both
 lfl apply || fail "apply with lag"
-[ ! -e "$LF_HOME/.netem-loading" ] && [ ! -e "$LF_HOME/.netem-ok" ] && pass "nothing to load: no module, no trial" || fail "trial files on DD-WRT"
+[ -e "$LF_HOME/.netem-loading" ] && [ ! -e "$LF_HOME/.netem-ok" ] && pass "netem in use: guarded (a restart meanwhile, and it is not used again)" || fail "guard: $(ls -a "$LF_HOME" | grep netem)"
 ipt -S LF_game_o4 | grep -q -- "-j MARK --set-xmark 0x1000000/0x7f000000" && ipt -S LF_game_i4 | grep -q -- "-j MARK --set-xmark 0x1000000/0x7f000000" \
 	&& pass "game packets marked in both directions (real iptables)" || fail "marks: $(ipt -S LF_game_o4 | head -4)"
 tcs rl | grep -q "^qdisc prio 7a: root" && tcs rw | grep -q "^qdisc prio 7a: root" \
@@ -476,15 +506,15 @@ tcs rl | grep -q "^qdisc prio 7a: root" && pass "queue put back after a network 
 # a kernel without netem (another build): reported, nothing left behind
 rm -rf "$W/tc/dev"; touch "$W/tc/no-netem"
 lfl apply
-st "z=d['zones'][0]; assert z['lag']['error']=='nonetem', z['lag']; assert z['lag']['detail']=='RTNETLINK answers: No such file or directory', z['lag']" && [ -z "$(tcs rl)$(tcs rw)" ] \
-	&& pass "kernel without netem: reported with the kernel's words, queues taken back" || fail "no netem: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
+st "assert d['lag_kind']=='nfqueue' and d['lag_why']=='nonetem', d; z=d['zones'][0]; assert z['lag']['active'] and z['lag']['error']=='', z['lag']" && [ -z "$(tcs rl)$(tcs rw)" ] \
+	&& pass "kernel without netem: lf-lagd adds the lag instead (and why), queues taken back" || fail "no netem: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
 rm -f "$W/tc/no-netem"
 # QoS owns the WAN queue: refuse, change nothing
 cfg set lobbyfence.game.lag_direction=up
 echo "qdisc htb 1: root refcnt 2 r2q 10 default 40" > "$W/tc/dev/rw"
 lfl apply
-st "z=d['zones'][0]; assert z['lag']['error']=='busy', z['lag']" && grep -q "htb 1:" "$W/tc/dev/rw" \
-	&& pass "QoS on: lag refused with a reason, QoS queue untouched" || fail "busy: $(cat "$W/tc/dev/rw")"
+st "assert d['lag_kind']=='nfqueue' and d['lag_why']=='busy', d; z=d['zones'][0]; assert z['lag']['active'] and z['lag']['error']=='', z['lag']" && grep -q "htb 1:" "$W/tc/dev/rw" \
+	&& pass "QoS on: lf-lagd adds the lag instead (and why), QoS queue untouched" || fail "busy: $(head -c 400 "$LF_RUN/status.json") $(cat "$W/tc/dev/rw")"
 rm -f "$W/tc/dev/rw"
 cfg set lobbyfence.game.lag_direction=down
 lfl apply
@@ -693,7 +723,7 @@ grep -q "boom: a fatal error" "$LF_HOME/data/crash.log" && grep -q "^last step: 
 	&& pass "the record has the error output and the step it was at" || fail "crash record: $(cat "$LF_HOME/data/crash.log" | head -20)"
 lf cycle
 expect "status.json: one crash on record" "1" "$(st "print(d['problems']['crashes'])")"
-st "assert 'stopped unexpectedly' in d['problems']['error'] and d['problems']['error_time'] > 0" && pass "status.json: the last error for the page" || fail "problems: $(st "print(d['problems'])")"
+st "assert 'unexpected stop' in d['problems']['error'] and d['problems']['error_time'] > 0" && pass "status.json: the last error for the page" || fail "problems: $(st "print(d['problems'])")"
 lf debug | grep -q "boom: a fatal error" && pass "the report shows the crash" || fail "crash not in the report"
 out="$(cgi "$TOKEN" "exec debug clear")"
 lf cycle
@@ -749,6 +779,10 @@ lf web >/dev/null 2>&1
 [ -z "$(ours)" ] && grep -q "LAN address (nvram lan_ipaddr) is not set" "$LF_RUN/log" \
 	&& pass "no LAN address: the web server is not started (it would listen on every interface)" || fail "web without LAN IP: $(ours)"
 echo "$lan" > "$W/nvram/lan_ipaddr"
+lf web-stop; ln -s "$(date +%s)" "$LF_RUN/web.lock"
+lf web >/dev/null 2>&1
+[ -z "$(ours)" ] && [ -L "$LF_RUN/web.lock" ] && pass "a start under way is left alone (its time is read without readlink)" || fail "a second start went on beside the first: $(ours)"
+rm -f "$LF_RUN/web.lock"
 ln -s "$(( $(date +%s) - 300 ))" "$LF_RUN/web.lock"
 lf web >/dev/null 2>&1
 [ -n "$(ours)" ] && pass "a start lock left by a start that died is taken over" || fail "stale symlink lock blocked the start"

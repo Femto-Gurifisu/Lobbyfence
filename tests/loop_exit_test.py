@@ -1,6 +1,7 @@
 """Offline loop lifecycle tests. Run python3 tests/loop_exit_test.py busybox [package-root backend]."""
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,7 @@ lock_acquire() { :; }
 lock_release() { :; }
 logger() { :; }
 now() { echo 1800000000; }
-cs_now() { echo 10025; }
+cs_now() { eval "$1=10025"; }
 is_loop() { [ "$1" = "$live" ]; }
 flash_room() { return 1; }
 persist() { [ "$interrupt" != yes ] || exit 91; echo persisted > saved; }
@@ -85,6 +86,7 @@ cron_off() { :; }
 daemon_pid() { [ -f done ] || echo 4201; }
 loop_is() { [ "$force" != no ]; }
 sleep() { :; }
+usleep() { :; }
 fake_kill() {
     echo "$*" >> signals
     if [ "$1" = -9 ] || [ "$force" = no ]; then touch done; fi
@@ -133,6 +135,28 @@ def check(ok, message):
     print("PASS:", fw, message)
 
 
+# Once a signal has come in, "read" never returns in BusyBox 1.38's shell (DD-WRT's since late
+# 2026): nothing that the loop does on its way out may use it - nor anything it calls for that.
+def on_the_way_out():
+    text = "\n".join([lib] + [(root / "files/usr/share/lobbyfence" / f).read_text("utf8") for f in ("fw-%s.sh" % fw,)])
+    known = {m[1]: m[2] for m in re.finditer(r"^([a-z_0-9]+)\(\) \{(.*?)(?:^\}|\}$)", text, re.S | re.M)}
+    todo, seen = ["loop_stop"], set()
+    while todo:
+        name = todo.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        code = "\n".join(line for line in known[name].splitlines() if not line.lstrip().startswith("#"))
+        yield name, code
+        todo += [w for w in re.findall(r"[a-z_0-9]+", code) if w in known]
+
+
+path = dict(on_the_way_out())
+used = [name for name, code in path.items() if re.search(r"(^|[\s;&|(])read\s", code)]
+assert not used and {"persist", "lock_acquire", "loop_request", "lf_logfile"} <= set(path), ("read after a signal", used, sorted(path))
+print("PASS:", fw, "nothing the loop does on its way out uses \"read\"")
+
+
 def recovery():
     return shell('crash_check; crash_check; debug_loop; crash_summary; report_sig > current; report_new empty current')
 
@@ -174,6 +198,36 @@ do_daemon
             child.wait(timeout=10)
     check(read("daemon.exit").strip().endswith(" running") and "cause unknown" in recovery(),
           "an external hard stop without signal evidence stays unknown")
+    # A router at its limit for the memory of all programs (FreshTomato, Asus: overcommit_memory 2; an RT-AX82U's
+    # loop ended twice, 270 MB free): the crash record says so, from what the shell said or from the numbers.
+    proc = wd / "proc"
+    (proc / "sys/vm").mkdir(parents=True)
+    env["LF_PROC"] = "./proc"
+    limit = "its limit for the memory of all programs"
+    for name, event, strict, used, err, when, want in (
+            ("can't fork, strict limit", "running", 2, 300000, "main: line 1: can't fork", 1799999000, f"unexpected stop (the router could not start another program: {limit} was reached - a swap file helps)"),
+            ("can't fork, exit status", "2", 2, 300000, "main: line 1: can't fork", 1799999000, f"unexpected exit (status 2: the router could not start another program: {limit} was reached - a swap file helps)"),
+            ("can't fork, no such limit", "2", 0, 300000, "main: line 1: can't fork", 1799999000, "unexpected exit (status 2: the router could not start another program)"),
+            ("an earlier run's can't fork", "running", 2, 300000, "main: line 1: can't fork", 1799990000, "unexpected stop (cause unknown)"),
+            ("at the limit, not a word", "running", 2, 495000, "", 0, f"unexpected stop (cause unknown - the router is at {limit}, a swap file helps)"),
+            ("as full, no such limit", "running", 0, 495000, "", 0, "unexpected stop (cause unknown)"),
+            ("a word about something else", "running", 2, 300000, "awk: a warning", 1799999000, "unexpected stop (cause unknown)")):
+        fresh(event=event)
+        shell("debug_clear")
+        (proc / "sys/vm/overcommit_memory").write_text(f"{strict}\n")
+        (proc / "meminfo").write_text(f"MemTotal:         509408 kB\nMemAvailable:     273080 kB\nCommitLimit:      509408 kB\nCommitted_AS:     {used} kB\n")
+        (proc / "loadavg").write_text("0.70 0.81 0.85 1/212 5035\n")
+        if err:
+            (wd / "run/daemon.err").write_text(err + "\n")
+            os.utime(wd / "run/daemon.err", (when, when))
+        fresh_records = {"daemon.alive": "4201 1799997600", "daemon.exit": "4201 1799997600 10025 " + event}
+        for f, v in fresh_records.items():
+            (wd / "run" / f).write_text(v + "\n")
+        out = recovery()
+        check(f"last stop: {want}\n" in out and want in read("crash.log") and "programs running: 212 (limit" in read("crash.log")
+              and f"{used // 1024} MB" + (" (limit 497 MB)" if strict == 2 else " (no limit)") in read("crash.log"), f"{name}: {want}")
+    shell("debug_clear")
+    del env["LF_PROC"]
     for test, rc in (("fatal", 23), ("zero", 0), ("interrupted", 91), ("clean", 0), ("external", 0)):
         fresh()
         (wd / "run/daemon.alive").unlink()

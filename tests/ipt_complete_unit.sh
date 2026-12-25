@@ -126,7 +126,7 @@ config zone 'call_of_duty'
 	option proto 'udp'
 	list port '3074-3079'
 	option platform 'ps'
-	list circle '52.4162,22.0344,400'
+	list circle '52.52,13.4,400'
 EOF
 : > "$W/ct"
 # the main script the way the Merlin wrapper runs it - with Asus's umask 0
@@ -209,6 +209,8 @@ log() { echo "\$*" >> "$W/log2"; }
 addr_list() { :; }
 mac_list() { echo c0:15:1b:aa:bb:01; }
 num_fix() { :; }
+words_fix() { :; }
+zone_nets() { echo 45.12.0.0/24; echo 45.13.128.0/17; }   # (a strict zone: the data centres inside the region)
 . "\$LF_SHARE/fw-merlin.sh"
 FW_V6=1
 zl() { Z_ID=game; Z_PROTO=udp; Z_LPORT=""; Z_RPORT=3074; Z_PORT=""; Z_BURST=0; Z_STRICT=1; Z_MODE=enforce; Z_LAG=0; Z_LAG_DIR=both; Z_DEV=c0:15:1b:aa:bb:01; Z_ALLOW=""; Z_BLOCK=""; Z_GROUPS=""; }
@@ -267,6 +269,8 @@ log() { echo "\$*" >> "$W/log3"; }
 addr_list() { :; }
 mac_list() { echo c0:15:1b:aa:bb:01; }
 num_fix() { :; }
+words_fix() { :; }
+zone_nets() { echo 45.12.0.0/24; echo 45.13.128.0/17; }   # (a strict zone: the data centres inside the region)
 . "\$LF_SHARE/fw-merlin.sh"
 FW_V6=1
 zone_load() { Z_ID=game; Z_PROTO=udp; Z_LPORT=""; Z_RPORT=3074; Z_PORT=""; Z_BURST=0; Z_STRICT=1; Z_MODE=enforce; Z_LAG=0; Z_LAG_DIR=both; Z_DEV=c0:15:1b:aa:bb:01; Z_ALLOW=""; Z_BLOCK=""; Z_GROUPS=""; }
@@ -301,6 +305,8 @@ log() { echo "\$*" >> "$W/log4"; }
 addr_list() { :; }
 mac_list() { echo c0:15:1b:aa:bb:01; }
 num_fix() { :; }
+words_fix() { :; }
+zone_nets() { echo 45.12.0.0/24; echo 45.13.128.0/17; }   # (a strict zone: the data centres inside the region)
 . "\$LF_SHARE/fw-merlin.sh"
 FW_V6=1
 zone_load() { Z_ID=game; Z_PROTO=udp; Z_LPORT=""; Z_RPORT=3074; Z_PORT=""; Z_BURST=0; Z_STRICT=1; Z_MODE=enforce; Z_LAG=0; Z_LAG_DIR=both; Z_DEV=c0:15:1b:aa:bb:01; Z_ALLOW=""; Z_BLOCK=""; Z_GROUPS=""; }
@@ -374,7 +380,7 @@ rm -f "$W/bin/ip" "$W/run/daemon.err" "$W/run/daemon.alive" "$W/run/daemon.pid"
 mkdir -p "$W/run4/state"
 {
 	echo "LF_RUN=\"$W/run4\"; LF_STATE=\"$W/run4/state\"; LF_VERSION=x; Z_CIRCLES=\"1,2,3\""
-	sed -n '/^now() {/p; /^is_uint() {/p; /^classify_zone() {/,/^}/p' "$REPO/files/usr/sbin/lobbyfence"
+	sed -n '/^now() {/p; /^is_uint() {/p; /^zone_relays() {/p; /^classify_zone() {/,/^}/p' "$REPO/files/usr/sbin/lobbyfence"
 	echo 'lfawk() { sf=""; while [ $# -gt 0 ]; do case "$1" in statef=*) sf="${1#statef=}";; esac; shift; done'
 	echo '	echo "1.2.3.4 in" > "$sf"; echo "1.2.3.4 50 8 DE 1 in"; return 139; }'
 	echo 'echo "5.6.7.8 50 8 DE 1 out" > "$LF_RUN/z.servers"'

@@ -230,11 +230,33 @@ def main():
                               and cat0["This router's reports are marked %s."].replace("%s", "3f9a1c2e") in page.locator("#modal .lf-reports").inner_text(),
                               page.locator("#modal .lf-reports").inner_text()[:200])
                     look("the window of " + selector)
+                    if selector == "button.lf-portsseen":
+                        page.locator("#modal .lf-ports-shareopen").click()
+                        look("Share these ports")
+                        # (all it can warn about: a relay's port, Steam's relays, players' towns, more ports than used)
+                        page.evaluate("""() => { const v = window.view, s = uciState[v.zone]; window.__was = [ v.servers, JSON.stringify(s), v.dirty, v.pendingApply ]; ui.hideModal();
+                            v.dirty = {}; v.pendingApply = false;
+                            Object.assign(s, { game: 'any_udp', remote_port: [ '3400-3499', '7000-12000' ] }); delete s.port; delete s.local_port;
+                            window.__execWas = window.__execResult;
+                            window.__execResult = { code: 0, stdout: 'udp/7777 1 9000 1700000000 1700000600 30 1 9000\\nudp/3478 1 60 1700000000 1700000600 30 1 90\\n' };
+                            v.servers = [ 0, 1, 2, 3, 4, 5, 6, 7 ].map(i => ({ ip: '93.184.' + i + '.7', state: 'in', lat: 44 + i, lon: 5 + i, cc: 'FR', ts: 1700000600 }))
+                                .concat({ ip: '155.133.248.4', state: 'in', lat: 50.11, lon: 8.68, cc: 'DE', ts: 1700000600 });
+                            v.openPortsSeen(); }""")
+                        page.wait_for_function("document.querySelectorAll('#modal .lf-ports-pick').length === 2")
+                        page.locator("#modal .lf-ports-shareopen").click()
+                        check("%s: Share these ports: every warning" % lang, page.locator("#modal .lf-ports-sharewarn p").count() == 5, page.locator("#modal .lf-ports-sharewarn").inner_text())
+                        look("Share these ports, with every warning")
+                        page.evaluate("() => { const v = window.view; v.servers = window.__was[0]; Object.assign(uciState[v.zone], JSON.parse(window.__was[1])); v.dirty = window.__was[2]; v.pendingApply = window.__was[3]; window.__execResult = window.__execWas; }")
+                        # (the form's own text stays English: it is what is sent)
+                        page.evaluate("document.querySelector('#modal .lf-ports-share').querySelectorAll('div[style*=\"display\"], p').forEach(e => { e.style.display = ''; })")
+                        look("Share these ports, with everything shown")
+                        if os.environ.get("LF_I18N_SHOTS"):
+                            page.locator("#modal").screenshot(path=os.path.join(os.environ["LF_I18N_SHOTS"], "share-%s.png" % lang))
                     page.evaluate("ui.hideModal()")
             # and windows opened by buttons found by their text (in the page's language)
             cat = json.loads(catalog)
             opened = []
-            for en in ["New zone…", "Home", "Manage lists…", "What does this do?", "Ports…", "Change…", "Devices…"]:
+            for en in ["New zone…", "Manage lists…", "What does this do?", "Ports…", "Change…", "Devices…"]:
                 t = cat.get(en, en)
                 found = page.evaluate("""(t) => { const b = Array.from(document.querySelectorAll('#root button'))
                     .find(b => b.innerText.trim() === t || b.getAttribute('title') === t); if (b) b.click(); return !!b; }""", t)
@@ -243,6 +265,11 @@ def main():
                     page.wait_for_timeout(300)
                     look("the window of " + en)
                     page.evaluate("ui.hideModal(); document.querySelectorAll('.lf-overlay, .lf-dialog').forEach(e => e.remove())")
+            for how in ("view.openHome()", "view.openCircleAt()", "view.setDrawMode('circle')", "view.toggleViewMenu(true)"):
+                page.evaluate(how)
+                page.wait_for_timeout(200)
+                look(how)
+                page.evaluate("ui.hideModal(); view.setDrawMode(null); view.toggleViewMenu(false)")
             buttons = page.evaluate("Array.from(document.querySelectorAll('#root button')).map(b => b.innerText.trim()).filter(Boolean)")
             check("%s: the page's buttons are in the language (%d)" % (lang, len(buttons)),
                   not [b for b in buttons if english_words(b, lang_words)], [b for b in buttons if english_words(b, lang_words)])

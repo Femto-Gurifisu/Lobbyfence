@@ -105,6 +105,45 @@ hits="$(inr nft list chain inet lobbyfence z_game_x | awk '/counter packets/{for
 lf cycle
 expect "no repeated lookups" 1 "$(wc -l < "$W/geo_calls.log" | tr -d ' ')"
 
+# --- 2b. a learning pass between "settings saved" and "apply": the new zone's sets
+# are not in the firewall yet. That was "nft rejected ... No such file or directory"
+# (shown on the page, sent as a report), and refused the other zones' servers with it
+cp "$W/etc/config/lobbyfence" "$W/config.keep"
+cfg set lobbyfence.late=zone
+cfg set lobbyfence.late.enabled=1
+cfg add_list lobbyfence.late.device=192.168.1.201
+cfg add_list lobbyfence.late.device=aa:bb:cc:dd:ee:77
+cfg add_list lobbyfence.late.remote_port=9998
+cfg commit lobbyfence
+inr nft flush set inet lobbyfence z_game_in4; rm -f "$W/run/sets.last"; : > "$W/run/sets.force"
+rm -f "$W/run/last_error"
+lf cycle
+[ ! -s "$W/run/last_error" ] && ! grep -q "nft rejected" "$W/run/log" && pass "a new zone saved, its rules not loaded yet: the learning pass says nothing" \
+	|| fail "a new zone before its apply: $(cat "$W/run/last_error" 2>/dev/null)"
+expect "...the other zones' servers are updated all the same" 1 "$(inr nft list set inet lobbyfence z_game_in4 | grep -c 45.10.0.1)"
+[ -s "$W/run/sets.wait" ] && pass "...and the pass remembers that it waits for them" || fail "no sets.wait"
+lf allow late 203.0.113.9 >/dev/null && [ ! -s "$W/run/last_error" ] && pass "...Always allow for the new zone: taken, no error" || fail "allow before apply: $(cat "$W/run/last_error" 2>/dev/null)"
+lf apply
+expect "...its apply loads it, with what was allowed" 1 "$(inr nft list set inet lobbyfence z_late_fa4 | grep -c 203.0.113.9)"
+lf cycle
+[ ! -e "$W/run/sets.wait" ] && [ ! -s "$W/run/last_error" ] && pass "...nothing left to wait for" || fail "still waiting after the apply"
+# no apply ever comes (settings changed by hand): the pass builds the rules itself, after a minute
+cfg set lobbyfence.hand=zone; cfg set lobbyfence.hand.enabled=1
+cfg add_list lobbyfence.hand.device=192.168.1.202; cfg add_list lobbyfence.hand.remote_port=9997; cfg commit lobbyfence
+lf cycle; lf cycle
+inr nft list set inet lobbyfence z_hand_in4 >/dev/null 2>&1 && fail "rules built at once, without waiting for apply" || pass "saved by hand, no apply: waited for at first"
+echo "$(($(date +%s) - 61))" > "$W/run/sets.wait"
+lf cycle
+inr nft list set inet lobbyfence z_hand_in4 >/dev/null 2>&1 && [ ! -e "$W/run/sets.wait" ] && [ ! -s "$W/run/last_error" ] \
+	&& pass "...a minute later the learning pass puts them in place" || fail "the zone saved by hand never got its rules"
+cp "$W/config.keep" "$W/etc/config/lobbyfence"
+lf apply
+
+# a full flash (played with a reserve nothing can meet): Always allow is refused with the reason, no setting changes
+cp "$W/etc/config/lobbyfence" "$W/config.keep"
+out="$(LF_CONF_RESERVE=999999999 inr $LF allow game 9.9.9.9 2>&1)"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "flash is full" && cmp -s "$W/config.keep" "$W/etc/config/lobbyfence" && pass "Always allow on a full flash: refused with the reason, no setting changed" || fail "full flash: $rc $out"
+
 # --- 3. enforce
 cfg set lobbyfence.game.mode=enforce; cfg commit lobbyfence
 lf apply
@@ -374,6 +413,78 @@ unset LF_TC LF_IP
 else
 	echo "SKIP: lag simulator checks (no tc program)"
 fi
+
+# --- 7i. MediaTek's hardware acceleration (GL.iNet's firmware) takes connections over and hides them from the
+# firewall: its limit for that is raised above what a game sends, and it leaves connections with a connection
+# helper alone (those going out): the game's get one that does nothing for them - nobody else's
+inr nft list table inet lobbyfence | grep -q "ct helper" && fail "hnat: a helper without the accelerator" || pass "hnat: nothing on a router without it"
+mkdir -p "$W/hnat"
+printf '%s\n' "addr=0x1|ppe=0|index=7|state=BIND|type=IPv4 HNAPT|192.168.1.100:4000->45.10.0.1:3074=>203.0.113.9:4000->45.10.0.1:3074|aa:bb:cc:dd:ee:01=>aa:bb:cc:dd:ee:02|etype=0x0800" \
+	"addr=0x2|ppe=0|index=8|state=UNBIND|type=IPv4 HNAPT|45.10.0.1:3074->203.0.113.9:4000=>0.0.0.0:0->0.0.0.0:0|" "addr=0x3|ppe=0|index=9|state=BIND|type=IPv4 HNAPT|192.168.1.7:1->1.2.3.4:443=>203.0.113.9:1->1.2.3.4:443|" > "$W/hnat/all_entry"
+echo untouched > "$W/hnat/hnat_setting"
+export LF_HNAT="$W/hnat"
+# (with address translation, as a real router has it: a helper works on those connections' packets)
+inr nft -f - <<'NFT'
+table inet hnatcheck {
+	chain nat {
+		type nat hook postrouting priority 100; policy accept;
+		oifname "rw" masquerade
+	}
+}
+NFT
+# (connections to a server port that have the helper, asked from the kernel)
+helped() { inr python3 "$HERE/cthelper.py" "$1" | grep -c " amanda$"; }
+talk() { inl python3 -c "import socket,sys
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.settimeout(2); s.connect((sys.argv[1], int(sys.argv[2]))); n = 0
+for m in (b'x', b'CONNECT ', b'\\x00\\x01abc\\x00octet\\x00', b'', bytes(range(256)) * 4, b'x'):
+    s.send(m)
+    if s.recv(2048) == m: n += 1
+print(n)" "$@"; }
+kill $SRV $SRV2 2>/dev/null; pkill -f "^python3 .*udp.py serve (3074|5555)" 2>/dev/null; sleep 0.2
+inw python3 "$HERE/udp.py" serve_from 3074 & SRV=$!
+inw python3 "$HERE/udp.py" serve_from 5555 & SRV2=$!
+lf apply; sleep 0.4
+expect "hnat: its limit raised above what a game sends" "1 200" "$(cat "$W/hnat/hnat_setting")"
+expect "hnat: the game works, whatever is in its packets" 6 "$(talk 45.10.0.1 3074)"
+expect "...another program on the same device too" 6 "$(talk 45.10.0.1 5555)"
+expect "hnat: the game's connection has the helper that keeps it out of the accelerator" 1 "$(helped 3074)"
+expect "...no other program's has" 0 "$(helped 5555)"
+expect "hnat: a server outside the region is blocked as ever" "80.20.0.1 blocked" "$(probe 80.20.0.1)"
+lf status > /dev/null
+grep -q '"hnat"' "$W/run/status.json" && fail "hnat: a warning though it is kept out" || pass "hnat: no warning on the page"
+printf 'nf_conntrack 1 0 - Live 0x0\necm 1236992 0 - Live 0x0\nqca_nss_drv 1 0 - Live 0x0\n' > "$W/modules"
+export LF_PROC_MODULES="$W/modules"; lf debug > "$W/hnat.txt" 2>/dev/null; unset LF_PROC_MODULES
+grep -q "^hardware acceleration (Qualcomm): loaded: ecm$" "$W/hnat.txt" && pass "the report says when Qualcomm's accelerator is loaded" || fail "ecm: $(grep -i qualcomm "$W/hnat.txt")"
+grep -q "hardware acceleration (MediaTek HNAT): takes a connection over from 200 packets a second on (set by LobbyFence; its own limit is 30)" "$W/hnat.txt" \
+	&& grep -q 'connection helper "amanda" for the game.s connections: yes' "$W/hnat.txt" \
+	&& grep -q "45.10.0.1: taken over (BIND) 1, only seen (UNBIND) 1" "$W/hnat.txt" && pass "hnat: the report says what the accelerator does with the server in use" || fail "hnat report: $(grep -A4 -i hnat "$W/hnat.txt" | head -8)"
+grep -A6 "MediaTek HNAT" "$W/hnat.txt" | grep -q "203.0.113\|aa:bb:cc\|1.2.3.4\|192.168.1.7" && fail "hnat report: other connections or addresses in it" || pass "...and nothing of the network's other connections"
+# its driver loaded anew has its own limit back (its folder is newer than LobbyFence's note then): set again
+echo "its own" > "$W/hnat/hnat_setting"; lf cycle
+expect "hnat: the limit is not set again on every pass" "its own" "$(cat "$W/hnat/hnat_setting")"
+touch -d "2020-01-01 00:00" "$W/run/hnat.limit"; touch "$W/hnat"; lf cycle
+expect "...but when its driver was loaded anew" "1 200" "$(cat "$W/hnat/hnat_setting")"
+# (a restart, as an update does: the limit must not go back for that second - a match under way would be taken over)
+echo "left alone" > "$W/hnat/hnat_setting"; lf teardown restart
+expect "hnat: LobbyFence restarted - the limit stays" "left alone" "$(cat "$W/hnat/hnat_setting")"
+lf apply
+expect "...and is set when it is back" "1 200" "$(cat "$W/hnat/hnat_setting")"
+lf teardown stop
+expect "hnat: LobbyFence stopped - its own limit is back" "1 30" "$(cat "$W/hnat/hnat_setting")"
+# a firmware with neither: the rules load without the helper, the page and the report say so
+rm -f "$W/hnat/hnat_setting"
+LF_HNAT_HELPER=nosuch lf apply
+inr nft list table inet lobbyfence | grep -q "chain forward" && ! inr nft list table inet lobbyfence | grep -q "ct helper" && pass "hnat, no such helper here: the rules load without it" || fail "hnat without a helper: the rules"
+lf status > /dev/null
+python3 -c "import json,sys; s=json.load(open(sys.argv[1])); assert s['hnat'] is True and s['offload'] is True and s['conntrack'] in (True, False), s" "$W/run/status.json" && pass "...the page can warn" || fail "status: $(head -c 300 "$W/run/status.json")"
+LF_HNAT_HELPER=nosuch lf debug > "$W/hnat.txt" 2>/dev/null
+grep -q "30 packets a second on (its own limit - LobbyFence can.t set it here)" "$W/hnat.txt" && grep -q 'connection helper "nosuch" for the game.s connections: no (package kmod-nf-nathelper-extra)' "$W/hnat.txt" \
+	&& pass "...and the report says why" || fail "report without a helper: $(grep -A3 HNAT "$W/hnat.txt" | head -5)"
+unset LF_HNAT; inr nft delete table inet hnatcheck; rm -rf "$W/hnat"
+kill $SRV $SRV2 2>/dev/null; pkill -f "^python3 .*udp.py serve_from (3074|5555)" 2>/dev/null; sleep 0.2
+inw python3 "$HERE/udp.py" serve 3074 & SRV=$!
+inw python3 "$HERE/udp.py" serve 5555 & SRV2=$!
+lf apply; sleep 0.4
 
 # --- 8. status json, list, whereis
 lf status >/dev/null
@@ -649,9 +760,18 @@ grep -q '^45\.32\.7\.134 40\.4993 -74\.399 US ' "$W/run/state/geo.cache" \
 expect "...and sorted out straight away (New Jersey: outside the region)" "45.32.7.134 blocked" "$(probe 45.32.7.134)"
 out="$(lf builtin-servers)"
 [ "$(echo "$out" | head -1)" = "lobbyfence-builtin 1" ] && echo "$out" | grep -qx 'game apex Apex Legends' && echo "$out" | grep -qx 'game cod Call of Duty series' \
-	&& [ "$(echo "$out" | grep -c '^[0-9]')" = "$(grep -c '^[0-9]' "$LF_SHARE/servers.txt")" ] && ! echo "$out" | grep -q '^#' \
-	&& echo "$out" | grep -qx '45\.32\.7\.134 US' && [ "$(echo "$out" | wc -c)" -lt 262144 ] \
-	&& pass "builtin-servers: the list LobbyFence comes with, address and country by game (for the Servers file window, under rpcd's 256 KB)" || fail "builtin-servers: $(echo "$out" | head -3)"
+	&& [ "$(echo "$out" | awk '$1 == "count" { n += $3 } END { print n }')" = "$(grep -c '^[0-9]' "$LF_SHARE/servers.txt")" ] && ! echo "$out" | grep -q '^#' \
+	&& [ "$(echo "$out" | wc -c)" -lt 65536 ] \
+	&& pass "builtin-servers: the list LobbyFence comes with, how many in each country and the first of each game (for the Servers file window, far under rpcd's 256 KB)" || fail "builtin-servers: $(echo "$out" | head -3)"
+# (the same from the list itself: each game's countries, the most first, and 500 of its servers in that order)
+{ echo "lobbyfence-builtin 1"; printf '%s\n' "$out" | grep '^game ' | while read -r l; do
+	echo "$l"; g="${l#game }"; g="${g%% *}"
+	awk -v g="$g" '$1 == "game" { on = $2 == g; next } on && /^[0-9]/ { print $1, $4 }' "$LF_SHARE/servers.txt" > "$W/bi"
+	awk '{ n[$2]++ } END { for (c in n) print "count", c, n[c] }' "$W/bi" | LC_ALL=C sort -k3,3nr -k2,2
+	awk 'NR == FNR { n[$2]++; next } { printf "%d %s %d %s\n", 99999 - n[$2], $2, FNR, $1 }' "$W/bi" "$W/bi" | LC_ALL=C sort -k1,1n -k2,2 -k3,3n | head -n 500 | awk '{ print $4, $2 }'
+done; } > "$W/bi.want"
+printf '%s\n' "$out" > "$W/bi.got"
+cmp -s "$W/bi.want" "$W/bi.got" && pass "...in the window's order, 500 of each game at most" || fail "builtin-servers' order: $(diff "$W/bi.want" "$W/bi.got" | head -4)"
 cp "$W/data/shared.cache" "$W/shared.before"
 printf '<html>a web page</html>\n' > "$W/notservers.txt"
 lf import-servers "$W/notservers.txt" >/dev/null; rc=$?
@@ -692,7 +812,7 @@ rm -f "$W/run/game.ports.at"   # (a pass in 13b may have tallied moments ago: on
 probe 45.10.0.1 > /dev/null
 inr env LF_CONNTRACK="$W/ct.txt" $LF cycle 2>>"$W/stderr.log"
 out="$(lf ports game)"
-echo "$out" | head -1 | grep -q '^udp/41215 2 1600 [0-9]* [0-9]* 1 [01] 1600$' && echo "$out" | grep -q '^udp/3074 1 120 ' && ! echo "$out" | grep -q 'udp/5000' \
+echo "$out" | head -1 | grep -q '^udp/41215 2 1600 [0-9]* [0-9]* 1 [01] 1600\( [0-9]*\)*$' && echo "$out" | grep -q '^udp/3074 1 120 ' && ! echo "$out" | grep -q 'udp/5000' \
 	&& pass "ports: the device's server ports tallied, busiest first, other devices left out" || fail "ports: $out"
 sleep 1; probe 45.10.0.1 > /dev/null
 inr env LF_CONNTRACK="$W/ct.txt" $LF cycle 2>>"$W/stderr.log"
@@ -700,12 +820,12 @@ lf ports game | grep -q '^udp/41215 2 1600 [0-9]* [0-9]* 1 ' && pass "ports: tal
 rm -f "$W/run/game.ports.at"
 probe 45.10.0.1 > /dev/null
 inr env LF_CONNTRACK="$W/ct.txt" $LF cycle 2>>"$W/stderr.log"
-lf ports game | grep -q '^udp/41215 2 1600 [0-9]* [0-9]* 2 [01] 1600$' && pass "ports: seen again -> 2 passes (nothing sent since: the total stays)" || fail "ports again: $(lf ports game)"
+lf ports game | grep -q '^udp/41215 2 1600 [0-9]* [0-9]* 2 [01] 1600\( [0-9]*\)*$' && pass "ports: seen again -> 2 passes (nothing sent since: the total stays)" || fail "ports again: $(lf ports game)"
 # the game keeps sending: the total counts it, the peak follows the busiest pass
 sed -i 's/packets=900 /packets=1500 /' "$W/ct.txt"
 sleep 1; rm -f "$W/run/game.ports.at"; probe 45.10.0.1 > /dev/null
 inr env LF_CONNTRACK="$W/ct.txt" $LF cycle 2>>"$W/stderr.log"
-lf ports game | grep -q '^udp/41215 2 2200 [0-9]* [0-9]* 3 [01] 2200$' && pass "ports: the packets the game sent since the pass before are added" || fail "ports total: $(lf ports game | head -2)"
+lf ports game | grep -q '^udp/41215 2 2200 [0-9]* [0-9]* 3 [01] 2200\( [0-9]*\)*$' && pass "ports: the packets the game sent since the pass before are added" || fail "ports total: $(lf ports game | head -2)"
 lf persist
 lf teardown; rm -rf "$W/run/state"; lf apply
 lf ports game | grep -q '^udp/41215 ' && pass "ports: kept on flash, back after a restart" || fail "ports restore: $(ls "$W/data/zones")"
@@ -713,16 +833,137 @@ lf ports game clear | grep -q cleared && [ -z "$(lf ports game)" ] && [ ! -f "$W
 lf ports nosuchzone; [ $? -ne 0 ] && pass "ports: unknown zone refused" || fail "ports bad zone"
 sed -i '/nosuchzone/d' "$W/stderr.log" 2>/dev/null
 
+# --- 13c3. a game that goes on over TCP when its server is blocked over UDP (Marvel Rivals): the port table and
+# the status say so, and with that port set (tcp_port) it is blocked there too - and only there
+cp "$W/etc/config/lobbyfence" "$W/conf.before-tcp"; cp "$W/run/state/game.ips" "$W/ips.before-tcp"; cp "$W/run/state/geo.cache" "$W/geo.before-tcp"
+inw python3 "$HERE/udp.py" tcpserve 3075 >/dev/null 2>&1 & T1=$!
+inw python3 "$HERE/udp.py" tcpserve 8443 >/dev/null 2>&1 & T2=$!
+sleep 0.5
+tprobe() { p="$1"; shift; inl python3 "$HERE/udp.py" tcpprobe "$p" "$@" | tr '\n' ' ' | sed 's/ $//'; }
+cfg set lobbyfence.game.mode=enforce; cfg set lobbyfence.game.strict=1; cfg commit lobbyfence
+lf apply; probe 45.10.0.1 80.20.0.1 > /dev/null; lf cycle
+expect "a zone for UDP: the server is blocked over UDP" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
+expect "...and still reached over TCP" "80.20.0.1 ok" "$(tprobe 3075 80.20.0.1)"
+cat > "$W/ct2.txt" <<'CTEOF'
+ipv4     2 tcp      6 7439 ESTABLISHED src=192.168.1.100 dst=80.20.0.1 sport=58312 dport=3075 packets=5000 bytes=9000 src=80.20.0.1 dst=10.99.0.1 sport=3075 dport=58312 packets=5100 bytes=9100 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7439 ESTABLISHED src=192.168.1.100 dst=80.20.0.1 sport=58313 dport=443 packets=700 bytes=9000 src=80.20.0.1 dst=10.99.0.1 sport=443 dport=58313 packets=700 bytes=9100 [ASSURED] mark=0 use=2
+ipv4     2 tcp      6 7439 ESTABLISHED src=192.168.1.100 dst=52.1.2.3 sport=58314 dport=10201 packets=900 bytes=9000 src=52.1.2.3 dst=10.99.0.1 sport=10201 dport=58314 packets=900 bytes=9100 [ASSURED] mark=0 use=2
+CTEOF
+rm -f "$W/run/game.ports.at"
+inr env LF_CONNTRACK="$W/ct2.txt" $LF cycle 2>>"$W/stderr.log"
+out="$(lf ports game)"
+echo "$out" | grep -q '^tcp/3075 1 5000 [0-9]* [0-9]* 1 0 5000 [0-9]*$' && ! echo "$out" | grep -q 'tcp/443\|tcp/10201' \
+	&& pass "ports: over TCP the one with a blocked server, marked (the web's and the lobby's left out)" || fail "ports over TCP: $out"
+python3 -c "import json,sys; z=[z for z in json.load(open(sys.argv[1]))['zones'] if z['id']=='game'][0]; assert z['around']['ports']=='tcp/3075' and z['around']['time'] > 1e9, z.get('around')" "$W/run/status.json" \
+	&& pass "status.json says the game gets around the zone" || fail "status around: $(cat "$W/run/status.json")"
+out="$(inr env LF_CONNTRACK="$W/ct2.txt" $LF diag 2>&1)"
+echo "$out" | grep -q "^    \* tcp/3075: 1 server(s), 5000 packets$" && echo "$out" | grep -q "^    \* tcp/10201: 1 server(s), 900 packets$" && ! echo "$out" | grep -q "tcp/443" \
+	&& pass "diag: the device's TCP ports too (not the web's)" || fail "diag over TCP: $(echo "$out" | grep -A6 'server ports')"
+cfg add_list lobbyfence.game.tcp_port=3070-3079; cfg commit lobbyfence
+lf apply || fail "apply with tcp_port"
+expect "that port filtered over TCP too: the server outside is blocked there, the one inside works" "45.10.0.1 ok 80.20.0.1 blocked" "$(tprobe 3075 45.10.0.1 80.20.0.1)"
+expect "...its other TCP ports are left alone" "80.20.0.1 ok" "$(tprobe 8443 80.20.0.1)"
+expect "...UDP as before" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
+expect "...the router's own TCP services are left alone" "0" "$(inr nft list chain inet lobbyfence forward | grep -c 'l4proto tcp.*iifname')"
+grep -q '"around"' "$W/run/status.json" && fail "around still in the status after the change" || pass "...and nothing gets around any more"
+lf ports game | grep -q '^tcp/3075 1 5000 [0-9]* [0-9]* 1 1 5000$' && pass "ports: now one of the zone's ports" || fail "ports, covered: $(lf ports game)"
+# (a server the zone doesn't know)
+sed -i '/^61\.0\.0\.1 /d' "$W/run/state/game.ips"; : > "$W/run/game.new"; inr nft flush set inet lobbyfence z_game_seen4; lf cycle
+grep -q '^61\.0\.0\.1 ' "$W/run/state/game.ips" && fail "test setup: 61.0.0.1 still known"
+expect "...a new server first met over TCP is blocked in strict mode" "61.0.0.1 blocked" "$(tprobe 3075 61.0.0.1)"
+lf cycle
+grep -q '^61\.0\.0\.1 ' "$W/run/state/game.ips" && pass "...and learned" || fail "not learned over TCP: $(cat "$W/run/state/game.ips")"
+lf diag | grep -q "^zone game .*udp, ports: server .*, over TCP too: server 3070-3079$" && pass "diag names the ports it filters over TCP" || fail "diag: $(lf diag | grep '^zone game')"
+cfg set lobbyfence.game.proto=both; cfg commit lobbyfence; lf apply || fail "apply with proto both and tcp_port"
+expect "a zone for UDP and TCP: those ports are more of its own" "80.20.0.1 blocked 80.20.0.1 blocked 80.20.0.1 ok" "$(tprobe 3075 80.20.0.1) $(probe 80.20.0.1) $(tprobe 8443 80.20.0.1)"
+# relays (block_relays): a game that reaches its blocked server through an accelerator, on another high UDP port each time
+cp "$W/conf.before-tcp" "$W/etc/config/lobbyfence"; cfg set lobbyfence.game.mode=enforce; cfg set lobbyfence.game.strict=1; cfg commit lobbyfence
+for s in 166.117.234.156 75.2.96.95 75.2.200.1 139.95.29.134; do inw $IP addr add $s/32 dev veth1; inr $IP route add $s/32 via 10.99.0.2; done
+inw python3 "$HERE/udp.py" serve_from 33237 & T3=$!
+inw python3 "$HERE/udp.py" serve 7500 & T4=$!
+inw python3 "$HERE/udp.py" tcpserve 33237 >/dev/null 2>&1 & T5=$!
+inw python3 "$HERE/udp.py" tcpserve 10201 >/dev/null 2>&1 & T6=$!
+sleep 0.5
+lf apply
+expect "relays: over TCP as well" "166.117.234.156 ok" "$(tprobe 33237 166.117.234.156)"
+expect "relays: a zone that doesn't block them leaves them alone outside its ports" "166.117.234.156 ok 75.2.96.95 ok" "$(probe_port 33237 166.117.234.156 75.2.96.95)"
+cfg set lobbyfence.game.block_relays=1; cfg commit lobbyfence
+lf apply || fail "apply with block_relays"
+expect "block_relays: blocked on any high UDP port, Alibaba's and Amazon's" "166.117.234.156 blocked 75.2.96.95 blocked 139.95.29.134 blocked" "$(probe_port 33237 166.117.234.156 75.2.96.95 139.95.29.134)"
+expect "...on a low one they are not a relay's (other games' servers are there)" "166.117.234.156 ok 80.20.0.1 ok" "$(probe_port 7500 166.117.234.156 80.20.0.1)"
+expect "...any other server on a high UDP port goes by its location, like on the zone's own ports" "80.20.0.1 blocked 45.10.0.1 ok" "$(probe_port 33237 80.20.0.1 45.10.0.1)"
+expect "...over TCP too, on a port as high as theirs: the relays and the servers outside" "166.117.234.156 blocked 75.2.96.95 blocked 80.20.0.1 blocked 45.10.0.1 ok" "$(tprobe 33237 166.117.234.156 75.2.96.95 80.20.0.1 45.10.0.1)"
+expect "...one the zone does not know is left alone there (another game's login)" "75.2.200.1 ok" "$(tprobe 33237 75.2.200.1)"
+expect "...a login or lobby on a lower one is left alone" "166.117.234.156 ok 80.20.0.1 ok" "$(tprobe 10201 166.117.234.156 80.20.0.1)"
+expect "...a network next to theirs is not theirs: a server nobody knows yet, which this strict zone blocks" "75.2.200.1 blocked" "$(probe_port 33237 75.2.200.1)"
+expect "...and on the zone's own ports" "166.117.234.156 blocked 45.10.0.1 ok" "$(probe 166.117.234.156 45.10.0.1)"
+lf cycle
+grep -q '^166\.117\.234\.156 relay ' "$W/run/game.servers" && pass "...the zone's list says what they are" || fail "relay in the list: $(cat "$W/run/game.servers")"
+# (whose server it is shows only on the zone's own ports: one met on a high port is marked, until it is used on those)
+mark() { awk -v ip="$1" '$1 == ip { print ip, ($3 == "" ? "-" : $3) }' "$W/run/state/game.ips"; }
+a="$(mark 75.2.200.1), $(mark 45.10.0.1)"
+probe 75.2.200.1 > /dev/null; lf cycle
+[ "$a, $(mark 75.2.200.1)" = "75.2.200.1 any, 45.10.0.1 -, 75.2.200.1 -" ] && pass "a server met on a high port only is marked (never sent as the game's) - until the game uses it on the zone's own ports" \
+	|| fail "marks: $a, $(mark 75.2.200.1): $(inr nft list set inet lobbyfence z_game_own4)"
+lf allow game 166.117.0.0/16 > /dev/null
+expect "...one you always allow gets through" "166.117.234.156 ok 75.2.96.95 blocked" "$(probe_port 33237 166.117.234.156 75.2.96.95)"
+lf unlist game 166.117.0.0/16 > /dev/null
+cfg set lobbyfence.game.strict=0; cfg commit lobbyfence; lf apply
+expect "...also in a zone that is not strict" "166.117.234.156 blocked 80.20.0.1 blocked 45.10.0.1 ok 75.2.200.1 ok" "$(probe_port 33237 166.117.234.156 80.20.0.1 45.10.0.1 75.2.200.1)"
+cfg set lobbyfence.game.mode=monitor; cfg commit lobbyfence; lf apply
+expect "...a zone that only watches lets them through" "166.117.234.156 ok 80.20.0.1 ok" "$(probe_port 33237 166.117.234.156 80.20.0.1)"
+a="$(python3 -c "import json,sys; z=[z for z in json.loads(sys.argv[1])['zones'].items() if z[0]=='game'][0][1]; print(z['packets'], z['blocked'])" "$(lf live)")"
+expect "...and counts each packet once" "4 4" "$a"
+cfg add_list lobbyfence.game.remote_port=33200-33299; cfg commit lobbyfence; lf apply
+probe_port 33237 166.117.234.156 80.20.0.1 > /dev/null
+a="$(python3 -c "import json,sys; z=[z for z in json.loads(sys.argv[1])['zones'].items() if z[0]=='game'][0][1]; print(z['packets'], z['blocked'])" "$(lf live)")"
+expect "...also when that port is one of the zone's own as well" "4 4" "$a"
+kill $T3 $T4 $T5 $T6 2>/dev/null
+for s in 166.117.234.156 75.2.96.95 75.2.200.1 139.95.29.134; do inr $IP route del $s/32 via 10.99.0.2; inw $IP addr del $s/32 dev veth1; done
+# the data centres' networks (networks.txt): a new server in one of them is placed without a lookup, and a strict
+# zone lets one inside its region through from the first packet - not only once it is placed
+cp "$W/conf.before-tcp" "$W/etc/config/lobbyfence"; cfg set lobbyfence.game.mode=enforce; cfg set lobbyfence.game.strict=1; cfg commit lobbyfence
+mkdir -p "$W/share9"; cp "$LF_SHARE"/* "$W/share9/"
+printf 'lobbyfence-networks 1\n@1 50.1 8.7 DE\n@2 40.71 -74.01 US\n45.12 0/24:1 1/24:2\n45.13 128/17:1\n' > "$W/share9/networks.txt"
+lfn() { inr env LF_SHARE="$W/share9" $LF "$@" 2>>"$W/stderr.log"; }
+DC="45.12.0.1 45.12.0.9 45.12.1.1 45.12.1.9 45.13.0.1 45.13.200.1"
+for s in $DC; do inw $IP addr add $s/32 dev veth1; inr $IP route add $s/32 via 10.99.0.2; done
+lfn apply || fail "apply with the data centres' networks"
+expect "data centres: a new server in one inside the region gets through at once; one outside, or in no known one, does not" \
+	"45.12.0.1 ok 45.13.200.1 ok 45.12.1.1 blocked 45.13.0.1 blocked" "$(probe 45.12.0.1 45.13.200.1 45.12.1.1 45.13.0.1)"
+expect "...the ones it knows as before" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
+lfn cycle
+grep -q '^45\.12\.0\.1 50\.1 8\.7 DE ' "$W/run/state/geo.cache" && grep -q '^45\.12\.1\.1 40\.71 -74\.01 US ' "$W/run/state/geo.cache" && ! grep -q '^45\.13\.0\.1 ' "$W/run/state/geo.cache" \
+	&& grep -q "located 3 server address(es) by their data centre's network (no lookup)" "$W/run/log" && pass "...and are placed by it, the lookup service switched off" || fail "placed by network: $(grep '^45\.1[23]' "$W/run/state/geo.cache") / $(tail -3 "$W/run/log")"
+expect "...then their own place decides, the same" "45.12.0.1 ok 45.13.200.1 ok 45.12.1.1 blocked 45.13.0.1 blocked" "$(probe 45.12.0.1 45.13.200.1 45.12.1.1 45.13.0.1)"
+sed -i 's/^45\.13\.200\.1 .*/45.13.200.1 40.71 -74.01 US 1797278000/' "$W/run/state/geo.cache"; : > "$W/run/game.new"; lfn cycle
+expect "...one that is somewhere else itself goes by that" "45.13.200.1 blocked 45.12.0.1 ok" "$(probe 45.13.200.1 45.12.0.1)"
+lfn diag | grep -q "^  data centre networks inside its region: 2 (" && pass "...diag says how many there are" || fail "diag: $(lfn diag | grep 'data centre')"
+cfg delete lobbyfence.game.circle; cfg add_list lobbyfence.game.circle=40.7,-74,300; cfg commit lobbyfence; lfn apply
+expect "...another region: the ones inside that" "45.12.1.9 ok 45.12.0.9 blocked" "$(probe 45.12.1.9 45.12.0.9)"
+cfg set lobbyfence.game.strict=0; cfg commit lobbyfence; lfn apply
+inr nft list set inet lobbyfence z_game_dc4 >/dev/null 2>&1 && fail "a zone that is not strict has the networks" || pass "...a zone that is not strict lets an unknown server through anyway: no list"
+for s in $DC; do inr $IP route del $s/32 via 10.99.0.2; inw $IP addr del $s/32 dev veth1; done
+kill $T1 $T2 2>/dev/null
+cp "$W/conf.before-tcp" "$W/etc/config/lobbyfence"; cp "$W/ips.before-tcp" "$W/run/state/game.ips"; cp "$W/geo.before-tcp" "$W/run/state/geo.cache"; : > "$W/run/game.new"
+lf apply; lf ports game clear > /dev/null
+rm -f "$W/run/geo.backoff" "$W/run/geo.error" "$W/run/geo.calls"   # (the lookup service is switched off at this point: it would be left alone for a while)
+
 # --- 13d. a zone switched to another game: its servers stay filed under the old game
 lf cycle
 [ -s "$W/run/state/game.ips" ] && pass "zone has learned servers before the switch" || fail "no servers before the switch"
+# (one only this router knows. 45.32.7.134, played on before, is in the list LobbyFence comes with: a Call of Duty server)
+grep -q '^45\.32\.7\.134 ' "$W/run/state/game.ips" || fail "no Call of Duty server in the zone before the switch"
+echo "45.11.0.7 $(date +%s)" >> "$W/run/state/game.ips"; echo "45.11.0.7 48.14 11.58 DE $(date +%s)" >> "$W/run/state/geo.cache"
 cfg set lobbyfence.game.game=apex; cfg commit lobbyfence
 lf apply
 [ ! -s "$W/run/state/game.ips" ] && pass "switched game: the zone learns the new game's servers anew" || fail "switch: $(cat "$W/run/state/game.ips")"
 lf export > "$W/servers2.txt"
-awk '$1 == "game" { g = $2; next } /^45\.32\.7\.134 / { print g, NF }' "$W/servers2.txt" | grep -qx "fortnite 5" \
+awk '$1 == "game" { g = $2; next } /^45\.11\.0\.7 / { print g, NF }' "$W/servers2.txt" | grep -qx "fortnite 5" \
 	&& ! grep -q '^game apex' "$W/servers2.txt" \
 	&& pass "switched game: the old servers stay under the old game, as found by this router" || fail "switch export: $(cat "$W/servers2.txt")"
+grep -q '^45\.32\.7\.134 ' "$W/servers2.txt" && fail "a Call of Duty server is listed as Fortnite's: $(cat "$W/servers2.txt")" \
+	|| pass "...but not a Call of Duty server the zone picked up (the list LobbyFence comes with has it)"
 awk '$1 == "game" { g = $2; next } /^45\.10\.0\.1 / { print g, NF, $6 }' "$W/servers2.txt" | grep -qx "fortnite 6 imported" \
 	&& pass "...and one that came from an imported servers file stays imported" || fail "switch export, imported: $(cat "$W/servers2.txt")"
 grep -q "game changed from fortnite to apex" "$W/run/log" && pass "switched game: logged" || fail "switch log: $(tail -3 "$W/run/log")"
@@ -830,7 +1071,7 @@ ipv4     2 udp      17 175 src=192.168.1.101 dst=45.10.0.1 sport=50010 dport=555
 ipv4     2 udp      17 175 src=192.168.1.101 dst=80.20.0.2 sport=50011 dport=41000 packets=50 bytes=900 src=80.20.0.2 dst=10.99.0.1 sport=41000 dport=50011 packets=40 bytes=900 [ASSURED] mark=0 use=2
 CTEOF
 lf ports game clear > /dev/null; lf ports game ps clear | grep -q 'cleared the ports seen for zone game (ps)' || fail "ports <zone> <type> clear"
-rm -f "$W/run/game.ports.at"
+rm -f "$W/run/game.ports.at" "$W/run/game.ctlast"
 probe 45.10.0.1 > /dev/null
 inr env LF_CONNTRACK="$W/ct2.txt" $LF cycle 2>>"$W/stderr.log"
 out="$(lf ports game)"; outps="$(lf ports game ps)"

@@ -97,4 +97,26 @@ printf 'IP address HW type Flags HW address Mask Device\n192.168.0.90 0x1 0x2 00
 o="$($SH "$W/t.sh" lan)"
 [ "$o" = "ip 00:e4:21:aa:bb:01 192.168.0.90" ] && pass "UniFi OS (no default route in the main table): the internet side's neighbours left out" || fail "unifi wan: $o"
 rm -f "$W/unifi"
+# OpenWrt / GL.iNet: LuCI's own list, mixed in by the map page, also has the router's network cards and
+# its neighbours on the internet side: their MACs go along, for the page to leave them out
+cat > "$W/bin/ip" <<'EOT'
+#!/bin/sh
+case "$*" in
+	"-4 route show default") echo "default via 198.51.100.1 dev eth1 proto static src 198.51.100.7 metric 10";;
+	"-4 neigh show") echo "198.51.100.1 dev eth1 lladdr 00:1c:73:aa:bb:99 REACHABLE"; echo "192.168.8.119 dev br-lan lladdr 30:c5:99:aa:bb:01 REACHABLE"; echo "198.51.100.9 dev eth1  FAILED";;
+esac
+EOT
+printf 'IP address HW type Flags HW address Mask Device\n192.168.8.119 0x1 0x2 30:c5:99:aa:bb:01 * br-lan\n198.51.100.1 0x1 0x2 00:1c:73:aa:bb:99 * eth1\n198.51.100.2 0x1 0x2 00:1c:73:aa:bb:98 * eth1\n' > "$W/arp"
+mkdir -p "$W/luci" "$W/net/lo" "$W/net/br-lan" "$W/net/eth1"
+echo 00:00:00:00:00:00 > "$W/net/lo/address"; echo 94:83:c4:aa:bb:b9 > "$W/net/br-lan/address"; echo 94:83:C4:AA:BB:B7 > "$W/net/eth1/address"
+cat >> "$W/t.sh" <<EOT
+lfawk() { local op="\$1"; shift; awk -v op="\$op" -f "$HERE/../files/usr/share/lobbyfence/lobbyfence.awk" "\$@"; }
+$(sed -n '/^not_lan() {/,/^}/p; /^do_devices() {/,/^}/p' "$HERE/../files/usr/sbin/lobbyfence")
+[ "\$1" != devices ] || do_devices
+EOT
+o="$(LF_LUCI="$W/luci" LF_NETDEVS="$W/net" $SH "$W/t.sh" devices)"
+[ "$o" = '[{"mac":"30:c5:99:aa:bb:01","name":"","ipv4":["192.168.8.119"],"ipv6":[],"notlan":["94:83:c4:aa:bb:b9","94:83:c4:aa:bb:b7","00:1c:73:aa:bb:99","00:1c:73:aa:bb:98"]}]' ] \
+	&& pass "the device list: the LAN's devices, and the MACs of the router and of its internet side to leave out" || fail "devices: $o"
+o="$(LF_LUCI="$W/none" LF_NETDEVS="$W/net" $SH "$W/t.sh" devices)"
+[ "$o" = '[{"mac":"30:c5:99:aa:bb:01","name":"","ipv4":["192.168.8.119"],"ipv6":[]}]' ] && pass "...only where there is LuCI" || fail "devices without LuCI: $o"
 [ "$F" = 0 ] && echo "ALL NEIGHBOUR TABLE TESTS PASSED" || { echo "SOME NEIGHBOUR TABLE TESTS FAILED"; exit 1; }

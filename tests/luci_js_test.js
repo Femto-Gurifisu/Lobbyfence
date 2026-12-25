@@ -46,8 +46,8 @@ const stubs = {
 	network: { getHostHints: () => Promise.resolve(null) }
 };
 const HELPERS = [ 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
-	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
-	'themedStyle', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
+	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'rangesText', 'playedMinutes', 'portsShareText', 'seenOnMap', 'peerGame', 'inServerNetwork', 'inNetworks', 'RELAY_NETWORKS', 'RELAY_PORTS', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
+	'themedStyle', 'drawableNames', 'readableLabels', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
 	'mercY', 'normalizePolygon', 'inPolygon', 'parsePolygons', 'formatPolygon', 'v4num', 'v6groups', 'cidrMatch', 'inList',
 	'edgeKind', 'alignedKind', 'straightenPolygon', 'mercArea', 'satelliteStyle', 'useCachedMapTiles', 'globeOverview',
@@ -236,7 +236,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 
 	await check('device address validation', () => {
 		[ '192.168.1.50', '10.0.0.0/24', 'fd00::100', '2001:db8::/64' ].forEach((a) => assert(h.validAddress(a), a));
-		[ '', 'console', '192.168.1', '300.1.1.1', '1.2.3.4/33', 'fd00::1::2', 'fd00::/129' ].forEach((a) => assert(!h.validAddress(a), a));
+		[ '', 'console', '192.168.1', '300.1.1.1', '1.2.3.4/33', '0.0.0.0/0', '1.2.3.4/00', 'fd00::1::2', 'fd00::/129', '::/0' ].forEach((a) => assert(!h.validAddress(a), a));
 	});
 	await check('every preset is well formed', () => {
 		const groups = h.PRESET_GROUPS.map((g) => g[0]), ids = new Set();
@@ -298,13 +298,30 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		});
 		assert.deepStrictEqual(P('sf6').either, [ '30840-30859', '30870-30879' ]);             // Capcom's ports, as players report them
 		assert(/reported by players/.test(h.presetSummary(P('sf6'))) && /either side/.test(h.presetSummary(P('sf6'))));
-		[ 'marvelrivals', 'battlefield', 'eafc', 'pubg', 'arcraiders', 'dbd' ].forEach((id) => {
+		[ 'battlefield', 'eafc', 'pubg', 'arcraiders', 'dbd' ].forEach((id) => {
 			const p = P(id);
 			assert(p && p.group === 'pc' && h.needsPlatform(p), id);
 			assert.deepStrictEqual(p.remote, [ '1024-65535' ], id + ': every UDP port until measured');
 			assert(/match ports not known yet/.test(h.presetSummary(p)) && /Ports…/.test(h.presetSummary(p)), id + ' says so');
 			assert(p.burst == null, id + ': general advice');
 		});
+	});
+	await check('Marvel Rivals: its ports on a PlayStation, filtered over TCP too, relays always blocked - in a new zone and with the game', () => {
+		const p = h.presetById('marvelrivals'), ps = h.presetOn(p, 'ps');
+		const TCP = [ '7700-7799', '8800-8899' ];
+		assert.deepStrictEqual([ p.proto, p.remote, p.tcp, p.relays ], [ 'udp', [ '1024-65535' ], TCP, true ]);
+		assert.deepStrictEqual([ ps.remote, ps.tcp, ps.relays, ps.wide ], [ [ '7700-7799', '9900-9999' ], TCP, true, false ]);
+		[ p, ps ].forEach((x) => assert(/over TCP too: 7700-7799, 8800-8899/.test(h.presetSummary(x)) && /relays are blocked: every server on a UDP port from 10000 on/.test(h.presetSummary(x)), h.presetSummary(x)));
+		const u = fakeUci({ globals: { '.name': 'globals', '.type': 'globals', enabled: '0' } });
+		const sid = h.createZone(u, { label: 'Marvel Rivals', device: '10.0.0.5', remotePorts: ps.remote, game: 'marvelrivals', platform: 'ps' });
+		assert.deepStrictEqual([ u.secs[sid].tcp_port, u.secs[sid].block_relays, u.secs[sid].allow_ip ], [ TCP, '1', undefined ]);
+		u.secs[sid].tcp_port.push('9000');
+		h.setGameAllow(u, sid, 'marvelrivals', ps);
+		assert.deepStrictEqual(u.secs[sid].tcp_port, [ '7700-7799', '8800-8899', '9000' ], 'the same game: what is set stays');
+		h.setGameAllow(u, sid, 'marvelrivals', h.presetById('cod'));
+		assert.deepStrictEqual([ u.secs[sid].tcp_port, u.secs[sid].block_relays, u.secs[sid].allow_ip ], [ undefined, undefined, [ '185.34.106.0/23' ] ], 'another game: both were the old one\'s');
+		h.setGameAllow(u, sid, 'cod', p);
+		assert.deepStrictEqual([ u.secs[sid].tcp_port, u.secs[sid].block_relays, 'allow_ip' in u.secs[sid] ], [ TCP, '1', false ]);
 	});
 	await check('preset ports match the published numbers', () => {
 		const P = (id) => h.presetById(id);
@@ -330,6 +347,9 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.deepStrictEqual(h.presetOn(P('apex'), 'pc').remote, [ '7700-7799', '8100-8199', '9000-9099', '10000-10599', '10700-10899', '15000-15099', '22200-22299', '27000-27199', '49000-49099' ]);
 		assert.deepStrictEqual(h.presetOn(P('apex'), 'ps').remote, [ '1000-1099', '1900-1999', '3000-3199', '7700-7799', '8100-8199', '10000-10999', '27000-27199', '27500-27599', '34100-34199' ]);
 		assert.deepStrictEqual(h.presetOn(P('apex'), 'xbox').remote, [ '1024-65535' ], 'Xbox not measured: every port');
+		assert.deepStrictEqual(h.presetOn(P('overwatch'), 'ps').remote, [ '26500-26599' ], 'Overwatch on PlayStation: as measured');
+		assert(!h.presetOn(P('overwatch'), 'ps').wide && /PlayStation/.test(h.presetOn(P('overwatch'), 'ps').source), 'and said so');
+		[ 'pc', 'xbox', 'switch' ].forEach((t) => assert.deepStrictEqual(h.presetOn(P('overwatch'), t).remote, [ '3478-3479', '5060', '5062', '6250', '12000-64000' ], 'Overwatch elsewhere: Blizzard\'s ports'));
 		assert.deepStrictEqual(h.presetOn(P('apex'), 'switch').remote, [ '1024-65535' ], 'Nintendo Switch not measured: every port');
 		assert.deepStrictEqual(h.presetOn(P('cod'), 'ps').either, [ '3074-3079' ], 'same ports on every device type');
 		assert(!h.presetOn(P('fortnite'), 'ps').wide && P('fortnite').wide, 'presetOn does not change the preset itself');
@@ -693,14 +713,45 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(by('building')['fill-outline-color'], m.building);
 		assert.strictEqual(by('place_city')['text-color'], m.label);
 		assert.strictEqual(by('water_name')['text-color'], m.waterLabel);
-		assert.strictEqual(by('water_name')['text-halo-color'], m.halo);
+		// thin letters: an edge in their own colour (they were a pale mix with the map behind them); bold ones keep the rim
+		assert.deepStrictEqual([ by('water_name')['text-halo-color'], by('water_name')['text-halo-width'] ], [ m.waterLabel, 0.3 ]);
+		assert.deepStrictEqual([ by('place_city')['text-halo-color'], by('place_city')['text-halo-width'] ], [ m.label, 0.2 ]);
+		const bold = (id) => { const l = h.themedStyle({ version: 8, sources: {}, layers: [ { id, type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ 'Noto Sans Bold' ] },
+			paint: { 'text-halo-width': 1 } } ] }, h.THEMES.midnight).layers[0].paint; return [ l['text-color'], l['text-halo-color'], l['text-halo-width'] ]; };
+		assert.deepStrictEqual(bold('label_country_1'), [ m.label, m.halo, 1.5 ]);
+		assert.deepStrictEqual(bold('lf-label-continent'), [ m.label, m.halo, 1.5 ]);
+		assert.deepStrictEqual(bold('label_city_capital'), [ m.label, m.label, 0.05 ], 'capitals not weaker than the towns around them');
 		[ 'center', 'zoom', 'bearing', 'pitch' ].forEach((k) => assert(!(k in out), k));
 		assert.strictEqual(sample.layers[0].paint['background-color'], '#fff', 'input untouched');
 	});
-	await check('Light keeps the original colours', () => {
-		const out = h.themedStyle(sample, h.THEMES.light);
-		assert.deepStrictEqual(out.layers, sample.layers);
+	await check('Light keeps the original colours; its pale sea, river and path names are darker', () => {
+		const sm = JSON.parse(JSON.stringify(sample));
+		sm.layers.push({ id: 'waterway_line_label', type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ 'Noto Sans Italic' ] }, paint: { 'text-color': 'hsl(0,0%,66%)' } },
+			{ id: 'highway-name-path', type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ 'Noto Sans Regular' ] }, paint: { 'text-color': 'hsl(30,0%,62%)' } },
+			{ id: 'label_country_1', type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ 'Noto Sans Bold' ] }, paint: { 'text-color': '#000', 'text-halo-color': '#fff', 'text-halo-width': 1 } },
+			{ id: 'label_city_capital', type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ 'Noto Sans Bold' ] }, paint: { 'text-color': '#000', 'text-halo-color': '#fff', 'text-halo-width': 1 } },
+			{ id: 'highway-shield-us-interstate', type: 'symbol', layout: { 'text-field': '{ref}', 'icon-image': 'x' } });
+		const out = h.themedStyle(sm, h.THEMES.light), by = (id) => out.layers.find((l) => l.id === id).paint, n = h.THEMES.light.names;
+		assert.deepStrictEqual(out.layers.filter((l) => l.type !== 'symbol'), sm.layers.filter((l) => l.type !== 'symbol'));
 		assert(!('center' in out));
+		assert.strictEqual(by('place_city')['text-color'], '#333');
+		assert.strictEqual(by('place_city')['text-halo-color'], '#333');
+		[ 'water_name', 'waterway_line_label' ].forEach((id) => assert.strictEqual(by(id)['text-color'], n.water, id));
+		assert.strictEqual(by('highway-name-path')['text-color'], n.path);
+		assert.deepStrictEqual(by('label_country_1'), { 'text-color': '#000', 'text-halo-color': '#fff', 'text-halo-width': 1 });
+		assert.deepStrictEqual(by('label_city_capital'), { 'text-color': '#000', 'text-halo-color': '#000', 'text-halo-width': 0.05 });
+		assert(!Object.keys(by('highway-shield-us-interstate') || {}).length, 'road signs as they are');
+	});
+	await check('road signs: the number dark on the white sign in every style (in the names\' light colour the signs were blank)', () => {
+		[ 'highway-shield-non-us', 'highway-shield-us-interstate', 'road_shield_us' ].forEach((id) => {
+			const base = { version: 8, sources: {}, layers: [ { id, type: 'symbol', layout: { 'text-field': '{ref}', 'icon-image': 'road_3', 'text-font': [ 'Noto Sans Regular' ] } } ] };
+			h.THEME_ORDER.filter((k) => h.THEMES[k].map).forEach((k) => {
+				const l = h.themedStyle(base, h.THEMES[k]).layers[0];
+				assert.strictEqual(l.paint['text-color'], '#17181b', k);
+				assert(!l.paint['text-halo-width'] && !l.paint['text-halo-color'], k + ' no rim');
+				assert(!('text-transform' in l.layout) && !('text-letter-spacing' in l.layout), k + ': fits its sign');
+			});
+		});
 	});
 	await check('no ice fills in any theme (Antarctica the same at every zoom)', () => {
 		const ice = JSON.parse(JSON.stringify(sample));
@@ -752,16 +803,23 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		const calls = [];
 		const ctx = { dirty: { a: true, b: true }, circles: { a: [ { lat: 1, lon: 2, r: 3 } ], b: [] }, polygons: { a: [], b: [ [ [ 1, 1 ], [ 2, 1 ], [ 2, 2 ] ] ] } };
 		const u = { set: (...a) => calls.push([ 'set' ].concat(a)), unset: (...a) => calls.push([ 'unset' ].concat(a)),
-			get: () => ({}), save: () => Promise.resolve('saved') };
+			get: () => ({}), save: () => Promise.resolve('saved'), changes: () => Promise.resolve(waiting) };
+		let waiting = {};
 		const m2 = loadView('map.js', Object.assign({}, stubs, { uci: u }));
-		ctx.writeRegions = m2.writeRegions;
+		ctx.writeRegions = m2.writeRegions; ctx.saveUci = m2.saveUci; ctx.updateNotice = () => {};
 		assert.strictEqual(await m2.handleSave.call(ctx), 'saved');
-		assert.strictEqual(ctx.pendingApply, false);
+		await new Promise((r) => setTimeout(r, 0));
+		assert.strictEqual(ctx.pendingApply, false, 'nothing waits on the router');
 		assert.deepStrictEqual(calls, [
 			[ 'set', 'lobbyfence', 'a', 'circle', [ '1.0000,2.0000,3' ] ], [ 'unset', 'lobbyfence', 'a', 'polygon' ],
 			[ 'unset', 'lobbyfence', 'b', 'circle' ], [ 'set', 'lobbyfence', 'b', 'polygon', [ '1.0000,1.0000;1.0000,2.0000;2.0000,2.0000' ] ]
 		]);
 		assert.deepStrictEqual(ctx.dirty, {});
+		// "Save" without Apply: what is saved still waits for Save & Apply
+		waiting = { lobbyfence: [ [ 'set', 'a', 'mode', 'strict' ] ] };
+		await m2.handleSave.call(ctx);
+		await new Promise((r) => setTimeout(r, 0));
+		assert.strictEqual(ctx.pendingApply, true, 'the router has changes that are not applied');
 	});
 
 	await check('every edit is saved (staged) right away, once per burst of edits', async () => {
@@ -821,6 +879,37 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.deepStrictEqual(st.layers.slice(3).map((l) => l.id), layers.slice(0, 3).map((l) => l.id));
 		assert(st.layers.slice(3).every((l) => l.minzoom === 9 && !l.layout['icon-image']));
 		assert.strictEqual(layers[0].layout['icon-image'], 'dot');
+	});
+	await check('names whose second line the map\'s type can\'t draw (Canadian syllabics): the first line alone', () => {
+		const pos = [ 'case', [ 'has', 'name:nonlatin' ], [ 'concat', [ 'get', 'name:latin' ], '\n', [ 'get', 'name:nonlatin' ] ], [ 'coalesce', [ 'get', 'name_en' ], [ 'get', 'name' ] ] ];
+		const step = [ 'step', [ 'zoom' ], [ 'get', 'name_en' ], 3, pos ], plain = [ 'get', 'name' ];
+		const st = h.drawableNames({ layers: [ { id: 'a', type: 'symbol', layout: { 'text-field': pos } }, { id: 'b', type: 'symbol', layout: { 'text-field': step } },
+			{ id: 'c', type: 'symbol', layout: { 'text-field': plain } }, { id: 'd', type: 'symbol' }, { id: 'e', type: 'line' }, { id: 'f', type: 'symbol', layout: { 'text-field': '{name}' } } ] });
+		const tf = st.layers[0].layout['text-field'];
+		assert(tf[0] === 'case' && tf[3] === pos && JSON.stringify(tf[2]) === '["get","name:latin"]');
+		assert(st.layers[1].layout['text-field'] === step && st.layers[2].layout['text-field'] === plain && st.layers[5].layout['text-field'] === '{name}');
+		// the same comparison MapLibre makes (code by code): syllabics yes, every other script no
+		const cut = (t) => t >= tf[1][2][2] && t < tf[1][3][2];
+		assert.deepStrictEqual([ tf[1][2][0], tf[1][3][0], tf[1][1] ], [ '>=', '<', [ 'has', 'name:latin' ] ]);
+		assert(cut('\u1472\u158f\u1585 - - \'') && cut('\u1403\u1583\u14d7\u1403\u1466'));
+		assert(![ '\u041c\u043e\u0441\u043a\u0432\u0430', '\u4e1c\u4eac', '\u12a2\u1275', '\u0645\u0635\u0631', '\u10e1\u10d0', '\u17a0', '\uc11c\uc6b8', '' ].some(cut));
+	});
+	await check('Satellite: the sea names too; every name in the bold type with a strong dark rim', () => {
+		const layer = (id, font, src) => ({ id, type: 'symbol', 'source-layer': src, layout: { 'text-field': '{name}', 'text-font': [ font ] }, paint: { 'text-halo-width': 1 } });
+		const base = { sources: {}, layers: [ layer('waterway_line_label', 'Noto Sans Italic', 'waterway'), layer('water_name_point_label', 'Noto Sans Italic', 'water_name'),
+			layer('water_name_line_label', 'Noto Sans Italic', 'water_name'), layer('poi_r1', 'Noto Sans Regular', 'poi'), layer('poi-level-1', 'Noto Sans Regular', 'poi'),
+			layer('label_city', 'Noto Sans Regular', 'place'), layer('label_country_1', 'Noto Sans Bold', 'place') ] };
+		const st = h.satelliteStyle(base), names = st.layers.slice(3);
+		// ("point" has "poi" in it: the sea names were left out with the points of interest)
+		assert.deepStrictEqual(names.map((l) => l.id), [ 'waterway_line_label', 'water_name_point_label', 'water_name_line_label', 'label_city', 'label_country_1' ]);
+		names.forEach((l) => {
+			assert.deepStrictEqual(l.layout['text-font'], [ 'Noto Sans Bold' ], l.id);
+			assert(l.paint['text-halo-width'] >= 2 && /^rgba\(0,0,0,0\.9/.test(l.paint['text-halo-color']), l.id);
+			assert.strictEqual(l.paint['text-color'], /water/.test(l.id) ? '#bcd6ff' : '#ffffff', l.id);
+		});
+		assert.deepStrictEqual(base.layers[0].layout['text-font'], [ 'Noto Sans Italic' ], 'input untouched');
+		// a basemap without a bold type: as it is
+		assert.deepStrictEqual(h.satelliteStyle({ sources: {}, layers: [ base.layers[5] ] }).layers[3].layout['text-font'], [ 'Noto Sans Regular' ]);
 	});
 	await check('Antarctica gets a label in the theme\'s country-label style; Fit includes it', () => {
 		const base = { version: 8, glyphs: 'g', sources: {}, layers: [
@@ -916,6 +1005,60 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.deepStrictEqual(country.layout['text-field'].slice(0, 2), [ 'step', [ 'zoom' ] ]);
 		assert.strictEqual(country.layout['text-field'][4][0], 'case');
 	});
+	await check('names on the map stand out from land and sea in every style', () => {
+		const lum = (hex) => { const c = [ 1, 3, 5 ].map((i) => { const v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+		const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+		Object.keys(h.THEMES).forEach((k) => {
+			const m = h.THEMES[k].map;
+			if (!m) return;
+			assert(ratio(m.label, m.land) >= 10 && ratio(m.label, m.water) >= 8, k + ' names');
+			assert(ratio(m.waterLabel, m.water) >= (h.THEMES[k].dark ? 8 : 6.5), k + ' sea names ' + ratio(m.waterLabel, m.water).toFixed(2));
+			// (and the seas quieter than the countries)
+			assert(ratio(m.waterLabel, m.water) < ratio(m.label, m.water), k + ' seas louder than the countries');
+			// what is right behind the letters is darker (lighter on the light map) than the land around them, never a glow
+			assert(ratio(m.label, m.glow || m.halo) >= 7, k + ' halo');
+		});
+		const l = h.THEMES.light;
+		assert(ratio(l.names.water, l.sea) >= 5 && ratio(l.names.path, '#f2f3f0') >= 5, 'Light: sea and path names');
+	});
+	await check('the panel\'s text stands out in every style: small print, warnings, errors, links, buttons', () => {
+		const lum = (hex) => { const c = [ 1, 3, 5 ].map((i) => { const v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+		const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+		const css = fs.readFileSync(path.join(VIEWS, 'map.js'), 'utf8');
+		const usual = (k) => { const m = new RegExp('var\\(--lf-' + k + ',(#[0-9a-f]{6})\\)').exec(css); assert(m, 'the usual ' + k); return m[1]; };
+		h.THEME_ORDER.forEach((k) => {
+			const u = h.THEMES[k].ui;
+			[ 'panel', 'bg' ].forEach((on) => {
+				assert(ratio(u.text, u[on]) >= 7, k + ' text on ' + on);
+				assert(ratio(u.muted, u[on]) >= 4.5, k + ' small print on ' + on + ' ' + ratio(u.muted, u[on]).toFixed(2));
+				[ 'warn', 'bad', 'good' ].forEach((c) => assert(ratio(u[c] || usual(c), u[on]) >= 4.5, k + ' ' + c + ' on ' + on + ' ' + ratio(u[c] || usual(c), u[on]).toFixed(2)));
+				assert(ratio(u.link || u.accent, u[on]) >= 4.5, k + ' links on ' + on);
+			});
+			assert(ratio(u.text, u.btn) >= 7 && ratio(u.text, u.hover) >= 7, k + ' buttons');
+			assert(ratio(u['accent-text'], u.accent) >= 4.5, k + ' the pressed button ' + ratio(u['accent-text'], u.accent).toFixed(2));
+			// Share ports…: tinted with the accent, more so when pointed at
+			const tints = css.match(/lf-shareportsbtn[^']*background:color-mix\(in srgb,var\(--lf-accent\) (\d+)%,var\(--lf-btn\)\)/g).map((t) => +/background:[^)]*\) (\d+)%/.exec(t)[1] / 100);
+			assert.strictEqual(tints.length, 2);
+			tints.forEach((p) => {
+				const on = '#' + [ 1, 3, 5 ].map((i) => Math.round(parseInt(u.accent.substr(i, 2), 16) * p + parseInt(u.btn.substr(i, 2), 16) * (1 - p)).toString(16).padStart(2, '0')).join('');
+				assert(ratio(u.text, on) >= 4.5 && ratio(u.link || u.accent, on) >= 3, k + ' Share ports… at ' + p + ': text ' + ratio(u.text, on).toFixed(2) + ', icon ' + ratio(u.link || u.accent, on).toFixed(2));
+			});
+		});
+	});
+	await check('names at a readable size at every zoom, the basemap untouched', () => {
+		const layer = (size, more) => ({ id: 'a', type: 'symbol', layout: Object.assign({ 'text-field': '{name}', 'text-size': size }, more) });
+		const grow = [ 'interpolate', [ 'linear' ], [ 'zoom' ], 1, 9, 4, 17 ];
+		assert.deepStrictEqual(h.readableLabels({ layers: [ layer(grow) ] }, 11, 1).layers[0].layout['text-size'], [ 'interpolate', [ 'linear' ], [ 'zoom' ], 1, 11, 4, 17 ]);
+		assert.deepStrictEqual(grow, [ 'interpolate', [ 'linear' ], [ 'zoom' ], 1, 9, 4, 17 ]);
+		assert.deepStrictEqual(h.readableLabels({ layers: [ layer([ 'step', [ 'zoom' ], 8, 5, 14 ]) ] }, 12, 1.5).layers[0].layout['text-size'], [ 'step', [ 'zoom' ], 12, 5, 21 ]);
+		assert.strictEqual(h.readableLabels({ layers: [ layer(10) ] }, 12, 1).layers[0].layout['text-size'], 12);
+		assert(!('text-size' in h.readableLabels({ layers: [ { id: 'i', type: 'symbol', layout: { 'icon-image': 'x' } } ] }, 12, 1).layers[0].layout));
+		h.readableLabels({ layers: [ { id: 'l', type: 'line' }, { id: 's', type: 'symbol' } ] }, 12, 1);
+		// a big map has the room for a size up
+		const base = { version: 8, sources: {}, layers: [ layer(grow, { 'text-font': [ 'Noto Sans Bold' ] }) ] };
+		const at = (w) => v.styleFor.call({ theme: () => h.THEMES.midnight, baseStyle: base, globe: false, mapWrap: { clientWidth: w } }).layers.find((l) => l.id === 'a').layout['text-size'][4];
+		assert.deepStrictEqual([ at(1000), at(1499), at(1500), at(2400) ], [ 11, 11, 12, 12 ]);
+	});
 	await check('Storm and Retro arcade themes', () => {
 		[ 'storm', 'arcade' ].forEach((k) => { assert(h.THEMES[k].dark); assert.strictEqual(h.THEMES[k].fx, k); });
 		assert(h.THEMES.arcade.map.upper, 'arcade names in capitals');
@@ -926,8 +1069,9 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert(h.THEMES.cyberpunk.map.glow && h.THEMES.cyberpunk.map.coast, 'neon: glowing names and coastlines');
 		assert(!('tactical' in h.THEMES), 'Tactical is gone'); assert.strictEqual(h.THEMES.pirate.fx, 'pirate');
 		assert.strictEqual(h.THEMES.winter.fx, 'winter'); assert.strictEqual(h.THEMES.terminal.fx, 'terminal');
-		// glowing names: a blurred halo in the glow colour; sea names keep the plain halo
-		const base = { version: 8, sources: {}, layers: [ { id: 'place_city', type: 'symbol', paint: {} }, { id: 'water_name', type: 'symbol', paint: {} } ] };
+		// glowing names (countries): a blurred halo in the glow colour; sea names in bold type keep the plain halo
+		const boldly = { 'text-field': '{name}', 'text-font': [ 'Noto Sans Bold' ] };
+		const base = { version: 8, sources: {}, layers: [ { id: 'place_country', type: 'symbol', layout: boldly, paint: {} }, { id: 'water_name', type: 'symbol', layout: boldly, paint: {} } ] };
 		const w = h.themedStyle(base, h.THEMES.winter);
 		assert.strictEqual(w.layers[0].paint['text-halo-color'], h.THEMES.winter.map.glow);
 		assert(w.layers[0].paint['text-halo-blur'] > 0);
@@ -955,7 +1099,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			servers: h.parseServers('1.1.1.1 in 10 10 DE 1\n2.2.2.2 in 20 20 FR 1\n'),
 			live: { time: 1, zones: { z: { active: { '1.1.1.1': 0, '2.2.2.2': 15 }, active_window: 15 } } },
 			classify: v.classify, classifyFast: v.classifyFast, beginClassify: v.beginClassify, endClassify: v.endClassify, effective: v.effective, ruleFor: v.ruleFor, visibleServers: v.visibleServers, inRange: v.inRange,
-			routerNow: v.routerNow, activeSet: v.activeSet, activeWindow: v.activeWindow, rateSet: v.rateSet, isActive: v.isActive };
+			routerNow: v.routerNow, activeSet: v.activeSet, activeWindow: v.activeWindow, rateSet: v.rateSet, isActive: v.isActive, isBlocked: () => false };
 		const f = Object.fromEntries(v.serverFeatures.call(ctx).map((x) => [ x.properties.ips, x.properties.fade ]));
 		assert(f['1.1.1.1'] > 0.9 && f['2.2.2.2'] <= 0.31, JSON.stringify(f));
 	});
@@ -1013,6 +1157,85 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert(/^# LobbyFence whitelist/.test(text) && /My game/.test(text));
 		assert.deepStrictEqual(h.parseAddressList(text).list, [ '1.2.3.4', 'fd00::/8' ]);
 	});
+	await check('a server allowed while a refresh is on its way stays allowed: the status read before has the old lists', async () => {
+		let lists = { allow: [], block: [ '45.10.0.1' ] }, asked, answer;
+		const live = () => new Promise((ok) => { answer = () => ok({ code: 0, stdout: '{"time":1,"zones":{}}' }); asked(); });
+		const m = loadView('map.js', Object.assign({}, stubs, { fs: {
+			read: (f) => Promise.resolve(/status/.test(f) ? JSON.stringify({ zones: [ Object.assign({ id: 'z1', rev: 1 }, lists) ] }) : ''),
+			exec: (cmd, args) => {
+				if (args[0] === 'live') return live();
+				lists = { allow: [ '45.10.0.1' ], block: [] };
+				return Promise.resolve({ code: 0, stdout: JSON.stringify(Object.assign({ ok: true }, lists)) });
+			}
+		} }));
+		const v = Object.assign(Object.create(m), { zone: 'z1', servers: [], rules: { allow: [], block: [ '45.10.0.1' ] }, checkUpdated: () => false, editingPanel: () => true });
+		[ 'drawServers', 'renderServers', 'renderRegions', 'renderStatus', 'refreshPopup' ].forEach((f) => { v[f] = () => {}; });
+		const pass = async (meanwhile) => { const go = new Promise((ok) => { asked = ok; }), done = v.refresh(); await go; await meanwhile(); answer(); await done; };
+		await pass(() => v.setRule('allow', [ '45.10.0.1' ]));
+		assert.deepStrictEqual(v.rules, { allow: [ '45.10.0.1' ], block: [] }, 'answered during the refresh');
+		await new Promise((ok) => setTimeout(ok, 5));
+		lists = { allow: [ '45.10.0.1', '9.9.9.9' ], block: [] };      // (another browser's change)
+		await pass(() => {});
+		assert.deepStrictEqual(v.rules, lists, 'the next refresh has the router\'s lists again');
+	});
+	/* ---- Ports… -> Share these ports… (real numbers: five Overwatch matches on a PlayStation) */
+	const T0 = 1798012803, SEEN = [ [ 26523, 11804, 657, 949, 13, 28039 ], [ 26512, 9664, 279, 591, 13, 19328 ], [ 26507, 15287, 21, 1759, 20, 15359 ], [ 26574, 11059, 1173, 1530, 17, 11059 ],
+		[ 26592, 2106, 466, 657, 8, 2941 ], [ 26503, 47, 1124, 1551, 15, 138 ], [ 40192, 388, 1405, 1759, 17, 776 ] ]
+		.map((r) => ({ proto: 'udp', port: r[0], servers: 1, peak: r[1], first: T0 + r[2], last: T0 + r[3], passes: r[4], total: r[5] }));
+	await check('port ranges as text: sorted, touching and overlapping ones joined', () => {
+		assert.strictEqual(h.rangesText([ [ 300, 399 ], [ 100, 199 ], [ 200, 210 ], [ 205, 250 ], [ 5000, 5000 ] ]), '100-250, 300-399, 5000');
+		assert.strictEqual(h.rangesText([]), '');
+	});
+	await check('how long the router watched the game: busy ports of the zone only, two at once not counted double', () => {
+		assert.strictEqual(h.playedMinutes(SEEN, [ [ 26500, 26599 ] ], 20), 23, '71 passes of 20 s');
+		assert.strictEqual(h.playedMinutes(SEEN, [ [ 27000, 27099 ] ], 20), 0, 'nothing seen there');
+		assert.strictEqual(h.playedMinutes([ 26500, 26600 ].map((p) => ({ port: p, peak: 900, first: T0, last: T0 + 580, passes: 30 })), [ [ 26500, 26699 ] ], 20), 10, 'game and voice at the same time: 10 minutes, not 20');
+	});
+	const srv = (ip, lat, lon, ts) => ({ ip, lat, lon, ts: ts == null ? T0 : ts });
+	await check('the map\'s last day of play: servers share a few places, players are each in a town of their own, relays are counted', () => {
+		const amazon = [], homes = [];
+		for (let i = 0; i < 30; i++) amazon.push(srv('3.120.' + i + '.9', 50.11 + i % 3 / 1000, 8.68, T0 - i * 60));
+		for (let i = 0; i < 12; i++) homes.push(srv('93.184.' + i + '.7', 44 + i, 5 + i));
+		assert.deepStrictEqual(h.seenOnMap(amazon), { n: 30, places: 1, known: 30, relays: 0, other: 0, otherPlaces: 0 }, 'a data centre');
+		assert.deepStrictEqual(h.seenOnMap(homes), { n: 12, places: 12, known: 0, relays: 0, other: 12, otherPlaces: 12 }, 'players');
+		assert.deepStrictEqual(h.seenOnMap(amazon.concat(homes, srv('155.133.248.4', 50.11, 8.68), srv('2001:db8::7', 47.5, 19.04))),
+			{ n: 44, places: 14, known: 31, relays: 1, other: 13, otherPlaces: 13 }, 'all at once');
+		assert.deepStrictEqual(h.seenOnMap([ srv('93.184.1.7', 44, 5, T0 - 86401), srv('3.120.1.9', 50.11, 8.68), srv('3.120.2.9', null, null) ]),
+			{ n: 1, places: 1, known: 1, relays: 0, other: 0, otherPlaces: 0 }, 'older than the last day of play, or not located: left out');
+		assert.deepStrictEqual(h.seenOnMap([]), { n: 0, places: 0, known: 0, relays: 0, other: 0, otherPlaces: 0 });
+	});
+	await check('relays: Steam\'s networks and the ports that connect players; peer-to-peer games', () => {
+		assert([ '155.133.252.37', '162.254.195.70', '103.28.54.183', '45.121.184.27' ].every((ip) => h.inNetworks(ip, h.RELAY_NETWORKS) && h.inServerNetwork(ip)), 'Steam');
+		assert(![ '3.120.1.9', '128.116.30.33', '93.184.1.7', '162.254.200.1', 'x' ].some((ip) => h.inNetworks(ip, h.RELAY_NETWORKS)), 'not Steam');
+		assert([ 3478, 3479, 4379, 4380, 19302 ].every((p) => h.inRanges(p, h.RELAY_PORTS)) && ![ 3477, 3482, 4378, 5000, 5349, 7777, 27015, 26523 ].some((p) => h.inRanges(p, h.RELAY_PORTS)));
+		assert.deepStrictEqual(h.PRESETS.filter(h.peerGame).map((p) => p.id).sort(), [ 'dbsz', 'dbx2', 'ggst', 'gta', 'mk1', 'sf6', 'smash', 'tekken8' ]);
+		assert(!h.peerGame(null));
+		/* no game LobbyFence comes with narrow ports for uses such a port, but in a wide official list or peer-to-peer */
+		const odd = h.PRESETS.filter((p) => !h.peerGame(p) && p.group !== 'any').filter((p) => {
+			const r = h.portRanges(p.remote || []);
+			return h.rangesSize(r) <= 1000 && h.RELAY_PORTS.some((x) => h.inRanges(x[0], r));
+		});
+		assert.deepStrictEqual(odd.map((p) => p.id), []);
+	});
+	const MAP = { n: 52, places: 6, known: 50, relays: 3, other: 2, otherPlaces: 1 };
+	await check('what is shared: the game, the kind of device, the ports and their use - no names, addresses or times', () => {
+		const t = h.portsShareText({ game: 'Star\n Racers\t3', types: [ 'ps', 'pc' ], proto: 'udp', ranges: [ [ 26500, 26599 ] ], rows: SEEN, minutes: 23, map: MAP, tested: true, version: 'LobbyFence 1.5.1' });
+		assert.strictEqual(t, [ 'lobbyfence-ports 1', 'game: Star Racers 3', 'device: PlayStation + PC', 'ports: UDP 26500-26599 (100 in all, 6 seen in use)',
+			'tested: in at least 10 full matches, only game servers showed up (ticked by the sender)', 'watched: about 23 min of play on them',
+			'map, last day of play: 52 addresses in 6 places - 50 in known data centres (3 Steam relays), 2 elsewhere in 1 places',
+			'seen (+ in these ports, - outside): port, packets, most in one pass, passes, servers at once',
+			'+ udp/26523 28039 11804 13 1', '+ udp/26512 19328 9664 13 1', '+ udp/26507 15359 15287 20 1', '+ udp/26574 11059 11059 17 1', '+ udp/26592 2941 2106 8 1', '+ udp/26503 138 47 15 1',
+			'- udp/40192 776 388 17 1', 'LobbyFence 1.5.1' ].join('\n'));
+		assert(!/1798\d{6}/.test(t), 'no times');
+		const both = h.portsShareText({ game: 'x', types: [ 'ps' ], proto: 'udp', ranges: [ [ 7700, 7799 ] ], tcp: [ [ 7790, 7799 ] ], minutes: 9, map: MAP, version: 'v',
+			rows: [ [ 'udp', 7788 ], [ 'tcp', 7791 ], [ 'tcp', 7701 ] ].map((r) => ({ proto: r[0], port: r[1], servers: 1, peak: 900, first: T0, last: T0, passes: 2, total: 900 })) });
+		assert(/^ports: UDP 7700-7799 \+ TCP 7790-7799 \(110 in all, 2 seen in use\)$/m.test(both) && /^\+ tcp\/7791 /m.test(both) && /^- tcp\/7701 /m.test(both), both);
+		assert(/^tested: not yet$/m.test(h.portsShareText({ game: 'x', types: [ 'ps' ], ranges: [], rows: [], minutes: 0, map: MAP, version: 'v' })), 'not ticked: said so');
+		const many = [];
+		for (let i = 0; i < 200; i++) many.push({ proto: 'udp', port: 26000 + i * 10, servers: 1, peak: 5000, first: T0, last: T0, passes: 9, total: 123456 });
+		const long = h.portsShareText({ game: 'G'.repeat(500), types: [ 'ps' ], proto: 'both', ranges: [ [ 26000, 26999 ] ], rows: many, minutes: 9999, map: MAP, tested: true, version: 'LobbyFence 1.5.1 Test 26' });
+		assert(encodeURIComponent(long).length < 4200 && /^ports: UDP \+ TCP 26000-26999 \(1000 in all, 100 seen in use\)$/m.test(long) && !/G{61}/.test(long), 'short enough for a link: ' + encodeURIComponent(long).length);
+	});
 	await check('device labels show name, all IPv4, first IPv6 and the MAC', () => {
 		assert.strictEqual(h.deviceLabel({ mac: 'aa:bb:cc:dd:ee:01', name: 'Phone', ipv4: [ '192.168.1.23' ], ipv6: [ '2601::23', '2601::24' ] }),
 			'Phone - 192.168.1.23, 2601::23 +1 - AA:BB:CC:DD:EE:01');
@@ -1021,7 +1244,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 	await check('country counts and filtered rows share one active lookup', () => {
 		let calls = 0;
 		const counts = {}, ctx = {
-			range: 'active', ccFilter: 'DE', inRange: v.inRange, isActive: v.isActive,
+			range: 'active', ccFilter: 'DE', inRange: v.inRange, isActive: v.isActive, isBlocked: () => false,
 			activeSet() { calls++; return { a: 0, b: 1, c: 8 }; }, rateSet() { return { a: 3, b: 2, c: 0 }; },
 			servers: [ { ip: 'a', cc: 'DE' }, { ip: 'b', cc: 'FR' }, { ip: 'c', cc: 'DE' } ]
 		};
@@ -1049,7 +1272,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 	});
 	await check('time filter: active / hour / day / all', () => {
 		const now = 1000000, srv = [ 60, 1800, 7200, 90000, 0 ].map((ago, i) => ({ ip: '1.1.1.' + i, ts: ago ? now - ago : 0 }));
-		const ctx = { zone: 'z', servers: srv, live: { time: now, zones: { z: { active: [ '1.1.1.1' ] } } }, inRange: v.inRange, routerNow: v.routerNow, activeSet: v.activeSet, rateSet: v.rateSet, isActive: v.isActive };
+		const ctx = { zone: 'z', servers: srv, live: { time: now, zones: { z: { active: [ '1.1.1.1' ] } } }, inRange: v.inRange, routerNow: v.routerNow, activeSet: v.activeSet, rateSet: v.rateSet, isActive: v.isActive, isBlocked: () => false };
 		const count = (r) => { ctx.range = r; return v.visibleServers.call(ctx).map((x) => x.ip); };
 		assert.deepStrictEqual(count('active'), [ '1.1.1.1' ], 'active = live traffic, even if seen recently otherwise');
 		assert.deepStrictEqual([ count('hour').length, count('day').length, count('all').length ], [ 2, 3, 5 ]);
@@ -1064,6 +1287,24 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.deepStrictEqual(count('active'), [ '1.1.1.1', '1.1.1.2' ], 'rate >= 1 pkt/s, or a packet in the last 3 s before a rate exists');
 		ctx.live = { time: now };   /* old router without the live list: recently seen */
 		assert.deepStrictEqual(count('active'), [ '1.1.1.0' ]);
+	});
+	await check('a relay the zone always blocks: blocked, unless you allow it', () => {
+		const s = h.parseServers('166.117.234.156 relay - - -- 1\n')[0], ctx = { zone: 'z', circles: { z: [ { lat: 0, lon: 0, r: 20000 } ] }, polygons: {}, countries: [], rules: { allow: [], block: [] },
+			classify: v.classify, ruleFor: v.ruleFor };
+		assert.strictEqual(v.effective.call(ctx, s), 'out');
+		ctx.rules.allow = [ '166.117.0.0/16' ];
+		assert.strictEqual(v.effective.call(ctx, s), 'in');
+	});
+	await check('Active now: a blocked server the game keeps trying stays in the list between its tries', () => {
+		const srv = h.parseServers('1.1.1.1 out 10 10 DE 1\n2.2.2.2 in 50 8 DE 1\n3.3.3.3 unloc - - -- 1\n4.4.4.4 out 10 10 DE 1\n');
+		const ctx = (mode) => ({ zone: 'z', range: 'active', circles: { z: [ { lat: 50, lon: 8, r: 100 } ] }, polygons: { z: [] }, countries: [], rules: { allow: [], block: [] }, servers: srv,
+			live: { time: 1, zones: { z: { active: { '1.1.1.1': 9, '2.2.2.2': 9, '3.3.3.3': 12 }, rate: { '1.1.1.1': 0.1, '2.2.2.2': 0.1, '3.3.3.3': -1 }, active_window: 15 } } },
+			zoneMode: () => mode, classify: v.classify, effective: v.effective, ruleFor: v.ruleFor, inRange: v.inRange, routerNow: v.routerNow,
+			activeSet: v.activeSet, rateSet: v.rateSet, isActive: v.isActive, isBlocked: v.isBlocked });
+		const seen = (mode) => v.visibleServers.call(ctx(mode)).map((x) => x.ip).join();
+		assert.strictEqual(seen('strict'), '1.1.1.1,3.3.3.3', 'strict: outside, and without a place - not the allowed one it only pings, nor one it left');
+		assert.strictEqual(seen('enforce'), '1.1.1.1');
+		assert.strictEqual(seen('monitor'), '', 'nothing is blocked there');
 	});
 	await check('Delete removes the selected shape', () => {
 		let changed = 0;

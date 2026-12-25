@@ -199,22 +199,51 @@ _router_games = [l for l in (REPO / "files/usr/share/lobbyfence/share-games.txt"
 if [g.replace("\\'", "'") for g in _page_games] != _router_games:
     problems.append("files/usr/share/lobbyfence/share-games.txt is not the map page's list of games that may be shared")
 _main = (REPO / "files/usr/sbin/lobbyfence").read_text()
-# a game's own services, always allowed: the router adds them to a zone made
-# before the page did (game_allow_list) - the same as the page's presets
+# what a game brings along besides its ports (its own services, always allowed; server ports
+# filtered over TCP too; whether relays are blocked): the router adds them to a zone made
+# before the page did (game_extras) - the same as the page's presets
 _page_allow = {}
 _presets = re.search(r"\n\tPRESETS = \[\n(.*?)\n\t\];\n", _js, re.S)
 for _m in re.finditer(r"\{ id: '([a-z0-9_]+)'(.*?)(?=\{ id: '|\Z)", _presets.group(1) if _presets else "", re.S):
-    _a = re.search(r"\ballow: \[([^\]]*)\]", _m.group(2))
-    if _a:
-        _page_allow[_m.group(1)] = re.findall(r"'([^']+)'", _a.group(1))
-_fn = re.search(r"^game_allow_list\(\) \{\n(.*?)^\}", _main, re.S | re.M)
+    if re.search(r"\brelays: true\b", _m.group(2)):
+        _page_allow.setdefault(_m.group(1), []).append("block_relays=1")
+    for _k, _o in (("allow", "allow_ip"), ("tcp", "tcp_port")):
+        _a = re.search(r"\b%s: \[([^\]]*)\]" % _k, _m.group(2))
+        if _a:
+            _page_allow.setdefault(_m.group(1), []).extend(f"{_o}={v}" for v in re.findall(r"'([^']+)'", _a.group(1)))
+_fn = re.search(r"^game_extras\(\) \{\n(.*?)^\}", _main, re.S | re.M)
 _router_allow = {g: v.split() for g, v in re.findall(r"^\t\t([a-z0-9_]+)\) echo ([^;]+);;", _fn.group(1) if _fn else "", re.M)}
-if not _page_allow or _page_allow != _router_allow:
-    problems.append(f"the router's game_allow_list ({_router_allow}) is not the map page's presets' allow ({_page_allow})")
+if set(_page_allow) != {"cod", "marvelrivals"} or {g: sorted(v) for g, v in _page_allow.items()} != {g: sorted(v) for g, v in _router_allow.items()}:
+    problems.append(f"the router's game_extras ({_router_allow}) is not the map page's presets' allow, tcp and relays ({_page_allow})")
+# the relays: networks of /16 or smaller, no two that overlap, and none of them where game servers are (the list
+# LobbyFence comes with, the data-centre networks servers may be shared from)
+_nowhere = re.search(r'^LF_NOWHERE="([^"]+)"$', _main, re.M)
+_relays_r = re.search(r'^LF_RELAYS="\$LF_NOWHERE\n([^"]+)"$', _main, re.M)
+try:
+    _rn = [ipaddress.ip_network(n) for n in (_nowhere.group(1) + " " + _relays_r.group(1)).split()]
+    if any(n.prefixlen < 16 for n in _rn) or len(list(ipaddress.collapse_addresses(_rn))) != len(_rn):
+        problems.append("LF_NOWHERE / LF_RELAYS in files/usr/sbin/lobbyfence: a network larger than /16, or two that overlap or touch")
+    if not all(any(ipaddress.ip_address(a) in n for n in _rn) for a in ("139.95.29.134", "75.2.96.95", "166.117.234.156")):
+        problems.append("LF_RELAYS lacks a relay Marvel Rivals was seen on")
+    _sv = [ipaddress.ip_address(l.split()[0]) for l in (REPO / "files/usr/share/lobbyfence/servers.txt").read_text().splitlines() if l[:1].isdigit()]
+    _hit = [str(a) for a in _sv if any(a in n for n in _rn)]
+    if _hit:
+        problems.append(f"game servers LobbyFence comes with are among the relays: {_hit[:5]}")
+except (AttributeError, ValueError) as e:
+    problems.append(f"LF_NOWHERE / LF_RELAYS in files/usr/sbin/lobbyfence: {e}")
 _form = re.search(r"var SHARE_URL = 'https://docs\.google\.com/forms/d/e/([\w-]+)/viewform'", _js)
 if not _form or f"https://docs.google.com/forms/d/e/{_form.group(1)}/formResponse" not in _main:
     problems.append("the router (SHARE_URL in files/usr/sbin/lobbyfence) does not send to the map page's form")
 
+# Share these ports: a form of its own (the servers' form and the reports' form take other text)
+_ports = re.search(r"var PORTS_URL = 'https://docs\.google\.com/forms/d/e/([\w-]{40,})/viewform'", _js)
+if not _ports or _ports.group(1) in _main or not all(re.search(r"\b%s = 'entry\.[0-9]+'" % n, _js) for n in ("PORTS_TESTED", "PORTS_TEXT")):
+    problems.append("map.js PORTS_URL / PORTS_TESTED / PORTS_TEXT are not LobbyFence's form for ports (Share these ports)")
+# (the relays it warns about there: Steam's part of the data-centre networks, no more and no less)
+_relays = re.search(r"var RELAY_NETWORKS = '([^']+)'", _js)
+_valve = re.search(r"^# Valve's relays \(Steam Datagram Relay\)\n((?:[\d./ ]+\n)+)", (REPO / "files/usr/share/lobbyfence/server-networks.txt").read_text(), re.M)
+if not _relays or not _valve or _relays.group(1).split() != _valve.group(1).split():
+    problems.append("map.js RELAY_NETWORKS are not the ones of Valve's relays in server-networks.txt")
 if "var SHARE_URL = 'https://docs.google.com/forms/d/e/" not in _js or "FORM_ID_HERE" in _js:
     problems.append("map.js SHARE_URL is not LobbyFence's Google Form yet (Send to LobbyFence)")
 

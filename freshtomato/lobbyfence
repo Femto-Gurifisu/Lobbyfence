@@ -19,6 +19,25 @@
 # some firmware (Asus) runs scripts with umask 0
 umask 022
 
+# the SSH window a command was typed in can close: that ends nothing half way (a
+# restart would leave LobbyFence off), and not the learning loop started there.
+# Asus's shell has no job control, so all of it gets the window's SIGHUP - and its
+# BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
+trap '' HUP
+
+# the router's own programs come first and an add-on's (/opt: Entware) last, as
+# in everything the router starts itself. In an SSH session Entware puts its own
+# first - and its iptables doesn't know all this firmware's does.
+own_tools_first() {
+	local d own="" opt="" IFS=:
+	for d in $PATH; do
+		case "$d" in "") ;; /opt|/opt/*) opt="$opt:$d";; *) own="$own:$d";; esac
+	done
+	case "$own" in ?*) PATH="${own#:}$opt";; esac
+	export PATH
+}
+own_tools_first
+
 LF_HOME="${LF_HOME:-/jffs/lobbyfence}"
 export LF_HOME
 export LF_SHARE="${LF_SHARE:-$LF_HOME/share}"
@@ -106,7 +125,11 @@ daemon_stop() {
 		kill "$p" 2>/dev/null
 		# it saves the learned servers on the way out
 		n=0
-		while loop_is "$p" && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
+		# (looked at every fifth of a second, where the router can wait so short a time; 30 s at most)
+		while loop_is "$p" && [ "$n" -lt 150 ]; do
+			usleep 200000 2>/dev/null || sleep 0.2 2>/dev/null || { sleep 1; n=$((n + 4)); }
+			n=$((n + 1))
+		done
 		if loop_is "$p" && kill -9 "$p" 2>/dev/null && [ -n "$request" ]; then
 			echo "$request KILL" > "$LF_RUN/daemon.request"
 		fi
@@ -235,7 +258,8 @@ fresh_start() { # reset (the router was reset to its defaults) / fresh (asked fo
 	lf_park "$b" || { log err "could not start fresh: cannot write $b"; return 1; }
 	if [ -f "$LF_SHARE/lobbyfence.conf.default" ]; then
 		cp "$LF_SHARE/lobbyfence.conf.default" "$LF_CONF_FILE"
-		sed -i "s#option data_dir .*#option data_dir '$LF_HOME/data'#" "$LF_CONF_FILE"
+		sed "s#option data_dir .*#option data_dir '$LF_HOME/data'#" "$LF_SHARE/lobbyfence.conf.default" > "$LF_CONF_FILE.new" && \
+			[ -s "$LF_CONF_FILE.new" ] && mv "$LF_CONF_FILE.new" "$LF_CONF_FILE" || rm -f "$LF_CONF_FILE.new"
 	else
 		printf "config globals 'globals'\n\toption enabled '0'\n\toption data_dir '%s'\n" "$LF_HOME/data" > "$LF_CONF_FILE"
 	fi
@@ -364,6 +388,9 @@ debug_extra() {
 
 do_start() {
 	run_dir
+	# what the firewall tools can do is asked again (the answers are kept for the
+	# later commands): one from before can be another program's - see own_tools_first
+	[ -n "$(daemon_pid)" ] || rm -f "$LF_RUN"/target.* "$LF_RUN"/xtw.*
 	reset_check
 	web_install
 	cron_on

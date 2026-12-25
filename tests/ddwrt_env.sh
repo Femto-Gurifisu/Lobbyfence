@@ -54,6 +54,9 @@ PATH="$W/bin:$W/bb" LF_JFFS="$W/jffs" LF_FORCE=1 LF_NOSTART=1 LF_NVRAM="$W/bin/n
 	"$W/busybox-sh" sh "$REPO/ddwrt/install.sh" > "$W/install.log" 2>&1 || {
 	cat "$W/install.log"; exit 1; }
 
+# the router's binary is ARM: a native build of the same source for the tests
+sh "$REPO/asuswrt-merlin/lagd/build.sh" gcc "$W/jffs/lobbyfence/bin/lf-lagd" >/dev/null
+
 cat > "$W/env.sh" <<EOF
 export TPATH="$W/bin:$W/bb"
 export LF_HOME="$W/jffs/lobbyfence"

@@ -17,6 +17,8 @@
 umask 022
 
 set -u
+# (closing the SSH window half way must not leave LobbyFence stopped and half copied)
+trap '' HUP
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 JFFS="${LF_JFFS:-/jffs}"
 DEST="$JFFS/lobbyfence"
@@ -36,6 +38,7 @@ files/usr/share/lobbyfence/update.sh:share/update.sh:644
 files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
+files/usr/share/lobbyfence/networks.txt:share/networks.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
 files/usr/share/lobbyfence/share-games.txt:share/share-games.txt:644
 files/usr/share/lobbyfence/fw-ipt.sh:share/fw-ipt.sh:644
@@ -173,6 +176,24 @@ uninstall() {
 	fi
 }
 
+# The new files could not all be written: away with them. A version that was
+# there goes on running as it is. (All of it from inside LobbyFence's own folder.)
+no_room() {
+	local kb
+	(
+		cd "$DEST" || exit 1
+		rm -rf ./.room
+		echo "$FILES" | while IFS=: read -r src dst mode; do [ -z "$dst" ] || rm -f "./$dst.new"; done
+		[ -x ./lobbyfence ] || rm -rf ./bin ./share ./www
+	)
+	kb="$(df -k "$JFFS" 2>/dev/null | tail -n 1 | awk '{ print $(NF - 2) }')"
+	if [ -x "$DEST/lobbyfence" ]; then
+		die "could not write the new files - is the flash full (${kb:-?} KB free on $JFFS)? Nothing was changed: the version you have goes on running. Make room there, or take it out first (sh $DEST/install.sh remove - your settings stay) and install again."
+	fi
+	rmdir "$DEST/data" "$DEST" 2>/dev/null
+	die "could not write the files - is the flash full (${kb:-?} KB free on $JFFS)?"
+}
+
 case "${1:-install}" in
 	remove|uninstall) uninstall keep; exit 0;;
 	purge) uninstall purge; exit 0;;
@@ -200,27 +221,44 @@ have tc || [ -x /usr/sbin/tc ] || [ -n "${LF_TC:-}" ] || say "note: no tc - the 
 
 # ---------------------------------------------------------------- install
 
-# a running copy saves its learned servers and steps aside first
-if [ -x "$DEST/lobbyfence" ]; then
-	say "updating - stopping the running copy"
-	"$DEST/lobbyfence" stop >/dev/null 2>&1
-fi
-
 mkdir -p "$DEST/bin" "$DEST/share" "$DEST/www/lobbyfence" "$DEST/www/cgi-bin" "$DEST/data" "$HOOKS" || die "cannot write to $DEST"
 # (an earlier install where scripts ran with umask 0 left folders every program
 # could put files into - the ones the router runs as root among them)
 chmod -R go-w "$DEST" 2>/dev/null
-echo "$FILES" | while IFS=: read -r src dst mode; do
-	[ -n "$src" ] || continue
-	[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }
-	cp "$SRC/$src" "$DEST/$dst.new" && chmod "$mode" "$DEST/$dst.new" && mv "$DEST/$dst.new" "$DEST/$dst" || exit 1
-done || die "copying the files failed (JFFS full?)"
 
-# a new version number in the page addresses, so browsers fetch the new files;
-# where LobbyFence lives, for the scripts the web servers run (they get no environment)
+# Every new file is written next to the old one first, and compared. Only when all
+# of them are there do they take the old ones' places: with a full flash nothing
+# changes then, and the version that was there goes on running. (An update ended
+# half way before: the filter off, some files new and some old.)
+# The page's addresses get a new version number, so browsers fetch the new files; and
+# where LobbyFence lives goes into the scripts the web servers run (they get no environment).
 v="$(date +%s)"
-sed -i "s/@LFVER@/$v/g" "$DEST/www/index.html"
-sed -i "s#@LFHOME@#$DEST#g" "$DEST/mypage.sh" "$DEST/www/cgi-bin/lobbyfence.cgi"
+(
+	cd "$DEST" || exit 1
+	page() { sed "s/@LFVER@/$v/g; s#@LFHOME@#$DEST#g" "$1"; }
+	echo "$FILES" | while IFS=: read -r src dst mode; do
+		[ -n "$src" ] || continue
+		[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }
+		case "$dst" in
+			www/index.html|mypage.sh|www/cgi-bin/lobbyfence.cgi) page "$SRC/$src" > "./$dst.new" && page "$SRC/$src" | cmp -s - "./$dst.new";;
+			*) cp "$SRC/$src" "./$dst.new" && cmp -s "$SRC/$src" "./$dst.new";;
+		esac && chmod "$mode" "./$dst.new" || exit 1
+	done || exit 1
+	# (a little room has to be left: for putting them in place, and for the settings)
+	dd if=/dev/urandom bs=1024 count=64 2>/dev/null > ./.room || exit 1
+	rm -f ./.room
+	# (onto the flash for good before they take the old files' places: a power cut would leave empty ones otherwise)
+	sync
+) || no_room
+
+# a running copy saves its learned servers and steps aside
+if [ -x "$DEST/lobbyfence" ]; then
+	say "updating - stopping the running copy"
+	"$DEST/lobbyfence" stop >/dev/null 2>&1
+fi
+( cd "$DEST" && echo "$FILES" | while IFS=: read -r src dst mode; do
+	[ -z "$dst" ] || mv -f "./$dst.new" "./$dst" || exit 1
+done ) || die "the new files could not be put in place"
 
 if [ ! -f "$DEST/lobbyfence.conf" ]; then
 	cp "$SRC/freshtomato/lobbyfence.conf" "$DEST/lobbyfence.conf"
@@ -250,5 +288,6 @@ mypage_add || say "warning: could not add LobbyFence to Status > My Page"
 
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" start >/dev/null 2>&1 || say "warning: start reported a problem - see Status > Syslog"
 
+sync >/dev/null 2>&1 &
 say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 say "open the router's page, then Status > My Page ($(mypage_url)) - it takes you to LobbyFence"

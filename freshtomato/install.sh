@@ -17,6 +17,8 @@
 umask 022
 
 set -u
+# (closing the SSH window half way must not leave LobbyFence stopped and half copied)
+trap '' HUP
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 JFFS="${LF_JFFS:-/jffs}"
 DEST="$JFFS/lobbyfence"
@@ -35,6 +37,7 @@ files/usr/share/lobbyfence/update.sh:share/update.sh:644
 files/usr/share/lobbyfence/release.awk:share/release.awk:644
 files/usr/share/lobbyfence/lobbyfence.awk:share/lobbyfence.awk:644
 files/usr/share/lobbyfence/servers.txt:share/servers.txt:644
+files/usr/share/lobbyfence/networks.txt:share/networks.txt:644
 files/usr/share/lobbyfence/server-networks.txt:share/server-networks.txt:644
 files/usr/share/lobbyfence/share-games.txt:share/share-games.txt:644
 files/usr/share/lobbyfence/fw-ipt.sh:share/fw-ipt.sh:644
@@ -159,6 +162,24 @@ uninstall() {
 	fi
 }
 
+# The new files could not all be written: away with them. A version that was
+# there goes on running as it is. (All of it from inside LobbyFence's own folder.)
+no_room() {
+	local kb
+	(
+		cd "$DEST" || exit 1
+		rm -rf ./.room ./modules.new
+		echo "$FILES" | while IFS=: read -r src dst mode; do [ -z "$dst" ] || rm -f "./$dst.new"; done
+		[ -x ./lobbyfence ] || rm -rf ./bin ./share ./www
+	)
+	kb="$(df -k "$JFFS" 2>/dev/null | tail -n 1 | awk '{ print $(NF - 2) }')"
+	if [ -x "$DEST/lobbyfence" ]; then
+		die "could not write the new files - is the flash full (${kb:-?} KB free on $JFFS)? Nothing was changed: the version you have goes on running. Make room there, or take it out first (sh $DEST/install.sh remove - your settings stay) and install again."
+	fi
+	rmdir "$DEST/data" "$DEST" 2>/dev/null
+	die "could not write the files - is the flash full (${kb:-?} KB free on $JFFS)?"
+}
+
 case "${1:-install}" in
 	remove|uninstall) uninstall keep; exit 0;;
 	purge) uninstall purge; exit 0;;
@@ -184,36 +205,54 @@ fi
 
 # ---------------------------------------------------------------- install
 
-# a running copy saves its learned servers and steps aside first
-if [ -x "$DEST/lobbyfence" ]; then
-	say "updating - stopping the running copy"
-	"$DEST/lobbyfence" stop >/dev/null 2>&1
-fi
-
 mkdir -p "$DEST/bin" "$DEST/share" "$DEST/www/lobbyfence" "$DEST/data" "$HOOKS" || die "cannot write to $DEST"
 # (an earlier install where scripts ran with umask 0 left folders every program
 # could put files into - the ones the router runs as root among them)
 chmod -R go-w "$DEST" 2>/dev/null
-echo "$FILES" | while IFS=: read -r src dst mode; do
-	[ -n "$src" ] || continue
-	[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }
-	cp "$SRC/$src" "$DEST/$dst.new" && chmod "$mode" "$DEST/$dst.new" && mv "$DEST/$dst.new" "$DEST/$dst" || exit 1
-done || die "copying the files failed (JFFS full?)"
 
-# a new version number in the page addresses, so browsers fetch the new files
+# Every new file is written next to the old one first, and compared. Only when all
+# of them are there do they take the old ones' places: with a full flash nothing
+# changes then, and the version that was there goes on running. (An update ended
+# half way before: the filter off, some files new and some old.)
+# The page's addresses get a new version number, so browsers fetch the new files.
 v="$(date +%s)"
-sed -i "s/@LFVER@/$v/g" "$DEST/www/lobbyfence.asp" "$DEST/www/lobbyfence/app.asp"
+(
+	cd "$DEST" || exit 1
+	page() { sed "s/@LFVER@/$v/g" "$1"; }
+	echo "$FILES" | while IFS=: read -r src dst mode; do
+		[ -n "$src" ] || continue
+		[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }
+		case "$dst" in
+			www/lobbyfence.asp|www/lobbyfence/app.asp) page "$SRC/$src" > "./$dst.new" && page "$SRC/$src" | cmp -s - "./$dst.new";;
+			*) cp "$SRC/$src" "./$dst.new" && cmp -s "$SRC/$src" "./$dst.new";;
+		esac && chmod "$mode" "./$dst.new" || exit 1
+	done || exit 1
+	# kernel modules LobbyFence brings (netem for the lag simulator), per kernel version
+	rm -rf ./modules.new
+	for d in "$SRC"/freshtomato/modules/*/; do
+		[ -f "$d/sch_netem.ko" ] || continue
+		k="$(basename "$d")"
+		mkdir -p "./modules.new/$k" && cp "$d/sch_netem.ko" "./modules.new/$k/" && cmp -s "$d/sch_netem.ko" "./modules.new/$k/sch_netem.ko" || exit 1
+	done
+	# (a little room has to be left: for putting them in place, and for the settings)
+	dd if=/dev/urandom bs=1024 count=64 2>/dev/null > ./.room || exit 1
+	rm -f ./.room
+	# (onto the flash for good before they take the old files' places: a power cut would leave empty ones otherwise)
+	sync
+) || no_room
 
-# kernel modules LobbyFence brings (netem for the lag simulator), per kernel version
+# a running copy saves its learned servers and steps aside
+if [ -x "$DEST/lobbyfence" ]; then
+	say "updating - stopping the running copy"
+	"$DEST/lobbyfence" stop >/dev/null 2>&1
+fi
+( cd "$DEST" && echo "$FILES" | while IFS=: read -r src dst mode; do
+	[ -z "$dst" ] || mv -f "./$dst.new" "./$dst" || exit 1
+done ) || die "the new files could not be put in place"
 # (a changed module starts a new trial run - see fw-ipt.sh)
 k="$(uname -r)"
-cmp -s "$SRC/freshtomato/modules/$k/sch_netem.ko" "$DEST/modules/$k/sch_netem.ko" 2>/dev/null || rm -f "$DEST/.netem-ok"
-rm -rf "$DEST/modules"
-for d in "$SRC"/freshtomato/modules/*/; do
-	[ -f "$d/sch_netem.ko" ] || continue
-	k="$(basename "$d")"
-	mkdir -p "$DEST/modules/$k" && cp "$d/sch_netem.ko" "$DEST/modules/$k/" || die "copying the netem module failed"
-done
+cmp -s "$DEST/modules.new/$k/sch_netem.ko" "$DEST/modules/$k/sch_netem.ko" 2>/dev/null || rm -f "$DEST/.netem-ok"
+( cd "$DEST" && rm -rf ./modules && { [ ! -d ./modules.new ] || mv ./modules.new ./modules; } )
 [ -f "$DEST/modules/$(uname -r)/sch_netem.ko" ] || say "note: no netem module for kernel $(uname -r) - the lag simulator is not available"
 
 if [ ! -f "$DEST/lobbyfence.conf" ]; then
@@ -243,5 +282,6 @@ chmod 755 "$HOOKS/lobbyfence.init" "$HOOKS/lobbyfence.fire" "$HOOKS/lobbyfence.s
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" start >/dev/null 2>&1 || say "warning: start reported a problem - see Status > Logs"
 
 [ -n "${LF_NOSTART:-}" ] || "$DEST/lobbyfence" menu 2>&1 | sed 's/^/lobbyfence: menu: /'
+sync >/dev/null 2>&1 &
 say "installed $(sh "$DEST/bin/lobbyfence-main" version) in $DEST"
 say "open http://$(nvram get lan_ipaddr 2>/dev/null || echo '<router>')/ext/lobbyfence.asp (also in the menu as LobbyFence)"

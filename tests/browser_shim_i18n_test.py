@@ -46,7 +46,7 @@ config zone 'fn'
 	option mode 'enforce'
 	list device '192.168.1.30'
 """
-STATUS = {"version": "1.5.1", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
+STATUS = {"version": "1.5.2", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
           "geo": {"last_ok": 1, "pending": 0, "error": ""},
           "zones": [{"id": "z1", "label": "Z1", "enabled": True, "mode": "enforce", "strict": False, "region": True, "servers": 1,
                      "inside": 1, "outside": 0, "pending": 0, "unlocatable": 0, "packets": 10, "blocked": 0, "devices": ["192.168.1.23"], "macs": 0}]}
@@ -129,16 +129,16 @@ def main():
                           body="", headers={"Access-Control-Allow-Origin": "*"}))
                 ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                           body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.1"}',
+                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.2"}',
                           headers={"Access-Control-Allow-Origin": "*"}))
 
                 url = "http://router.test" + path
                 if fw == "ddwrt":
                     url += "#t=" + "a" * 32 + "&l=" + DDWRT_CODE.get(lang, lang)
                 for tab in ("map", "settings"):
-                    page.goto(url if tab == "map" else url.split("#")[0] + "#settings")
                     if tab == "settings":
-                        page.reload()
+                        page.goto("about:blank")
+                    page.goto(url if tab == "map" else url.split("#")[0] + "#settings")
                     try:
                         page.wait_for_function("document.querySelector('#view') && !document.querySelector('#view .spinning') && "
                                                "document.querySelector('#view').innerText.length > 50", timeout=10000)

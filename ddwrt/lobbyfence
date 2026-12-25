@@ -22,6 +22,12 @@
 # some firmware (Asus) runs scripts with umask 0
 umask 022
 
+# the SSH window a command was typed in can close: that ends nothing half way (a
+# restart would leave LobbyFence off), and not the learning loop started there.
+# Asus's shell has no job control, so all of it gets the window's SIGHUP - and its
+# BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
+trap '' HUP
+
 LF_HOME="${LF_HOME:-/jffs/lobbyfence}"
 export LF_HOME
 export LF_SHARE="${LF_SHARE:-$LF_HOME/share}"
@@ -37,7 +43,19 @@ if [ -z "${LF_LEASES:-}" ]; then
 fi
 export LF_LEASES
 export LF_DATA_DEFAULT="${LF_DATA_DEFAULT:-$LF_HOME/data}"
-export PATH="$PATH:/usr/sbin:/sbin:/usr/bin:/bin"
+PATH="$PATH:/usr/sbin:/sbin:/usr/bin:/bin"
+# the router's own programs come first and an add-on's (/opt: Entware) last, as
+# in everything the router starts itself. In an SSH session Entware puts its own
+# first - and its iptables doesn't know all this firmware's does.
+own_tools_first() {
+	local d own="" opt="" IFS=:
+	for d in $PATH; do
+		case "$d" in "") ;; /opt|/opt/*) opt="$opt:$d";; *) own="$own:$d";; esac
+	done
+	case "$own" in ?*) PATH="${own#:}$opt";; esac
+	export PATH
+}
+own_tools_first
 MAIN="${LF_MAIN:-$LF_HOME/bin/lobbyfence-main}"
 SELF="$LF_HOME/lobbyfence"
 # (the platform's part of the debug report and of the automatic reports)
@@ -121,7 +139,11 @@ daemon_stop() {
 		kill "$p" 2>/dev/null
 		# it saves the learned servers on the way out
 		n=0
-		while loop_is "$p" && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
+		# (looked at every fifth of a second, where the router can wait so short a time; 30 s at most)
+		while loop_is "$p" && [ "$n" -lt 150 ]; do
+			usleep 200000 2>/dev/null || sleep 0.2 2>/dev/null || { sleep 1; n=$((n + 4)); }
+			n=$((n + 1))
+		done
 		if loop_is "$p" && kill -9 "$p" 2>/dev/null && [ -n "$request" ]; then
 			echo "$request KILL" > "$LF_RUN/daemon.request"
 		fi
@@ -203,9 +225,13 @@ web_ours() { # pid
 }
 
 web_pids() {
-	local d
-	for d in /proc/[0-9]*; do
-		web_ours "${d#/proc/}" && echo "${d#/proc/}"
+	local f p
+	# (one look for the name through every program's command line, then the exact
+	# check on those few: asking about each program by itself took a gateway with
+	# a few hundred of them a second every time - ten seconds in every update)
+	for f in $(grep -l lighttpd /proc/[0-9]*/cmdline 2>/dev/null); do
+		p="${f#/proc/}"; p="${p%/cmdline}"
+		web_ours "$p" && echo "$p"
 	done
 }
 
@@ -272,7 +298,7 @@ web_start() {
 	# step, so a start that dies can't leave a lock without a time - which
 	# never went stale and kept the page down until a reboot)
 	if ! ln -s "$(date +%s)" "$LF_RUN/web.lock" 2>/dev/null; then
-		t="$(readlink "$LF_RUN/web.lock" 2>/dev/null)"
+		t="$(ls -l "$LF_RUN/web.lock" 2>/dev/null | sed -n 's/.* -> //p')"   # (most builds have no readlink)
 		# a lock older than a minute was left by a start that died (an older
 		# version's lock folder: taken over too)
 		if [ -L "$LF_RUN/web.lock" ] && is_num "$t" && [ $(( $(date +%s) - t )) -le 60 ] && [ "$(date +%s)" -ge "$t" ]; then
@@ -350,6 +376,9 @@ debug_extra() {
 
 do_start() {
 	run_dir
+	# what the firewall tools can do is asked again (the answers are kept for the
+	# later commands): one from before can be another program's - see own_tools_first
+	[ -n "$(daemon_pid)" ] || rm -f "$LF_RUN"/target.* "$LF_RUN"/xtw.*
 	rm -f "$LF_RUN/stopped"
 	web_start
 	cron_on

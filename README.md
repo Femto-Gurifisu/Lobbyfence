@@ -31,23 +31,29 @@ https://github.com/user-attachments/assets/9effa941-76af-4a43-a172-32797c01a261
   and brings it back, as does the *Panel* button. Fit, zooming out and zooming
   to a shape use the part of the map the panel leaves in view, and the map's
   zoom buttons sit at the top left. On a narrower screen the panel is below the
-  map. On OpenWrt the page also grows a little past LuCI's narrow column (up to
-  1340 pixels).
+  map. The page takes the whole window on every router - on OpenWrt too, not
+  only LuCI's narrow column - and ends where the window does: no gap, nothing to
+  scroll.
 * Click a circle or polygon to select it, press **Delete** to remove it, or
   drag it to move it.
-* **Home:** set your location by ZIP / postal code, place name or street
-  address - suggestions while you type (Photon by komoot), and Enter runs an
-  exact address lookup (OpenStreetMap Nominatim); it shows as a dark-blue location pin on the map and every
-  server shows its distance from home. The server list can be filtered by
-  country.
-  - For a circle too, tick **Add a circle at this location** before choosing
-    a result. The map selects a 500 km (about 311 mi) circle in the active zone. Resize it
-    if needed, then press **Save & Apply**. The box starts unchecked and this
-    browser remembers your choice. With no zone yet, you can choose to start
-    your first zone with a circle at home and review that choice on creation.
-  - For an existing pin, **Home → Add circle at home** works without a new
-    search. Choosing the same center selects the existing circle and keeps its
-    radius. Changing or removing the pin leaves previously drawn regions alone.
+* **A circle around a location:** press **Add circle** and tap the map as
+  always - or choose **Around a location…** in the bar on the map: type a ZIP /
+  postal code, place name or street address, set the radius (500 km / about
+  311 mi to start with) and press **Add circle**. Suggestions appear while you
+  type (Photon by komoot), and Enter runs an exact address lookup
+  (OpenStreetMap Nominatim). **New zone…** offers the same under *Region*, so
+  a zone can start with its circle in place.
+  - **Save as my home location** (off unless you tick it) remembers the place on
+    the router: every server then shows its distance from home, and *Around
+    home* puts a circle there in one tap.
+  - **Show a pin here** marks home on the map. The pin is a matter of taste:
+    without it the distances stay. **View → Home pin** switches it, and **View →
+    Home location…** sets, changes or removes home without a circle (**Show home**
+    there brings a hidden pin back).
+  - Choosing the same place again changes the size of the circle already there
+    instead of adding a second one. Changing or removing home leaves your
+    regions alone. Press **Save & Apply** afterwards.
+  - The server list can be filtered by country.
 * **Whitelist / blacklist** per zone (always allowed / always blocked
   servers): add addresses, download the list as a text file, upload it again
   or share it - changes take effect on the router at once.
@@ -114,7 +120,8 @@ https://github.com/user-attachments/assets/9effa941-76af-4a43-a172-32797c01a261
                 ├─ always-block list ............................ drop*
                 ├─ located inside a circle / allowed country .... allow
                 ├─ located outside .............................. drop*
-                └─ not located yet ........... allow  (strict mode: drop*)
+                └─ not located yet ........... allow  (strict mode: drop*, unless it is
+                                               in a known data centre inside the region)
 
  every interval:  collect new addresses → locate them (100 per request)
                   → recompute inside/outside → update nft sets atomically
@@ -154,13 +161,16 @@ runs on these routers:
 |---|---|---|
 | ASUS RT-AX82U V2 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | lf-lagd (this build has no netem) |
 | ASUS RT-AX88U (Wi-Fi 6) | Asuswrt-Merlin | netem works |
+| ASUS TUF-AX3000 V2 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | lf-lagd (no netem for this model) |
 | ASUS TUF-AX5400 (Wi-Fi 6) | Asuswrt-Merlin (GNUton's build) | netem works |
 | ASUS GT-AXE16000 (Wi-Fi 6E) | Asuswrt-Merlin | netem works |
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
+| ASUS RT-BE58 Go (Wi-Fi 7) | Asuswrt-Merlin | netem, built for this model |
 | GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 | netem works |
 | GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11 | netem works on both |
+| Linksys EA8100 | Kwrt (based on OpenWrt) | netem works |
 | Linksys MX2000 | Kwrt (based on OpenWrt) | netem works |
-| Netgear R7000 | OpenWrt, FreshTomato, DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
+| Netgear R7000 | OpenWrt, FreshTomato (2026.6 too), DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
 | UniFi Cloud Gateway Ultra | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
 | UniFi Dream Machine Pro | UniFi OS | lf-lagd (UniFi OS has no netem) |
 | Xiaomi AX9000 | Kwrt (based on OpenWrt) | netem works |
@@ -214,7 +224,19 @@ cd Downloads
 ssh root@192.168.1.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install && tar -xzf lf.tgz && sh lobbyfence-install/install.sh" < lobbyfence-openwrt.tar.gz
 ```
 
-Then open LuCI: **Services > LobbyFence**.
+Then open LuCI: **Services > LobbyFence**. (No *Services* or no *LobbyFence* there?
+LuCI keeps the menu it had when you signed in: log out and in again.)
+
+<a id="openwrt-curl"></a>LobbyFence gets its updates through **curl** and nothing else: curl can be
+told never to leave an encrypted connection, OpenWrt's own download program
+can't. A standard OpenWrt comes without it, so the installer adds it from
+OpenWrt's package server (about 1 MB; uninstalling LobbyFence leaves it there).
+It says so when that didn't work - no internet, too little storage; then get it
+yourself before you update from the map page: in LuCI **System > Software**,
+press *Update lists…*, search for `curl` and install it. (Over SSH: `apk update
+&& apk add curl`, on OpenWrt 24.10 and older `opkg update && opkg install curl`.)
+A firmware upgrade removes added packages: LobbyFence stays, curl has to be added
+again.
 
 <a id="glinet-firmware"></a>**GL.iNet's firmware** (the OpenWrt package; GL.iNet routers use 192.168.8.1)
 
@@ -225,8 +247,9 @@ ssh root@192.168.8.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install 
 
 The password is the one for GL.iNet's admin panel. LobbyFence's page is in
 LuCI: in the admin panel, **SYSTEM > Advanced Settings > Go To LuCI** (or
-**http://192.168.8.1/cgi-bin/luci**), then **Services > LobbyFence**. If your
-model offers to install LuCI there, do that first.
+**http://192.168.8.1:8080/cgi-bin/luci**), then **Services > LobbyFence**. If your
+model offers to install LuCI there, do that first. Before firmware 4.7 the address
+has no `:8080`; from 4.7 on, the page stays empty without it (*No related RPC reply*).
 
 **FreshTomato**
 
@@ -236,7 +259,8 @@ ssh root@192.168.1.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install 
 ```
 
 Then open **http://192.168.1.1/ext/lobbyfence.asp**, or click **LobbyFence** in
-FreshTomato's menu.
+FreshTomato's menu. The yellow **Open full window** button above the map shows
+it on its own, as wide as your screen.
 
 **Asuswrt-Merlin**
 
@@ -294,10 +318,12 @@ network.
 
 **OpenWrt without a computer:** LobbyFence can also install itself straight
 from this repository (the latest code, over HTTPS), in an SSH session on the
-router:
+router (with curl, which a standard OpenWrt [comes without](#openwrt-curl) - on
+OpenWrt 24.10 and older the first line is `opkg update && opkg install curl`):
 
 ```sh
-uclient-fetch -q -O /tmp/lf-install.sh https://raw.githubusercontent.com/Femto-Gurifisu/Lobbyfence/main/install.sh
+apk update && apk add curl
+curl -fsSL --proto '=https' -o /tmp/lf-install.sh https://raw.githubusercontent.com/Femto-Gurifisu/Lobbyfence/main/install.sh
 LF_SOURCE=https://raw.githubusercontent.com/Femto-Gurifisu/Lobbyfence/main sh /tmp/lf-install.sh
 ```
 
@@ -306,11 +332,11 @@ above the map, with the steps for your browser); the icon opens straight to
 the map.
 
 **Which build do I have?** The map's Status header, installer and
-`lobbyfence version` show the installed build, such as **1.5.1 Test 2**.
+`lobbyfence version` show the installed build, such as **1.5.2 Test 2**.
 The test number identifies a LobbyFence build on any of the five platforms.
 Use `lobbyfence version --numeric` for the release number alone.
 The browser checks GitHub at most twice a day. The updater compares only
-release numbers, so switching between tests of 1.5.1 uses a manual install.
+release numbers, so switching between tests of 1.5.2 uses a manual install.
 
 For a new test build, increment `LF_TEST_BUILD` in `files/usr/sbin/lobbyfence`
 before packaging all five platforms. Set it to an empty string for a regular
@@ -330,23 +356,31 @@ and keep a known-good copy of your current package before proceeding.
    only on request. The browser's version link alone never installs anything.
 2. Only a strictly newer, stable `vMAJOR.MINOR.PATCH` release with a matching
    platform package and digest enables an offer. Review the version, platform
-   and digest. If you choose to proceed, acknowledge the warning and click
+   and digest. **What's new** shows the release notes (in English) of every
+   version since yours; your browser gets them from GitHub. If you choose to
+   proceed, acknowledge the warning and click
    **Install LobbyFence**. Cancel leaves your installation alone. A new check
    or five minutes of inactivity invalidates the offer.
 3. The router rechecks the release, downloads the exact package over HTTPS,
    checks its length, digest, contents and version, then runs that platform's
    normal installer. This updates LobbyFence only. Keep the router powered on.
-   Service restarts may interrupt filtering and disconnect the page. Reopen
-   LobbyFence and check its version. If installation fails after it starts,
+   Service restarts may interrupt filtering and disconnect the page. When it is
+   done the page loads itself again (if not, reopen LobbyFence): check its
+   version. If installation fails after it starts,
    check `/tmp/lobbyfence-update/install.log` over SSH and use the manual
-   installation steps above to recover. There is no automatic rollback.
+   installation steps above to recover. There is no automatic rollback. (An
+   update that does not fit on the router's flash changes nothing: the version
+   you have goes on running.)
 
-The updater needs curl with certificate-verified HTTPS, working CA certificates,
-an accurate clock, sha256sum, gzip, tar, at least 20 MiB free in /tmp and room
-on the installation filesystem. UniFi OS with systemd also needs systemd-run.
-If these are unavailable, use the manual installer. An older installation needs
-a manual installation of this build once. A future official release replaces
-local customizations, including this updater if the release does not include it.
+The updater needs curl with certificate-verified HTTPS (on OpenWrt
+[the installer adds it](#openwrt-curl)), working CA certificates,
+an accurate clock, sha256sum (or the `openssl` program), gzip, tar, at least
+20 MiB free in /tmp and room on the installation filesystem. UniFi OS with
+systemd also needs systemd-run. If these are unavailable, use the manual
+installer. Versions up to 1.5.0 - on FreshTomato and Asuswrt-Merlin 1.5.1 too -
+can't be updated from the page: install a newer one by hand once. A future
+official release replaces local customizations, including this updater if the
+release does not include it.
 
 **Building the packages yourself:** `sh tools/build-packages.sh` writes the
 five packages and their checksums to `dist/`. The `Makefile`s build proper
@@ -364,6 +398,12 @@ nftables).
 survives reboots (and normally firmware upgrades too).
 
 **SSH:** *Administration > Admin Access > SSH Daemon*.
+
+**FreshTomato 2026.6** (24 December 2026) and newer need LobbyFence 1.5.2 or newer.
+With an older one the map page says *LobbyFence could not start: Failed to
+fetch* - the filter itself goes on. That FreshTomato runs an add-on's script only
+with the id of its own pages in the address; install the newer LobbyFence by hand
+once, see [Install](#install).
 
 **Install, update, uninstall:** see [Install](#install).
 
@@ -484,6 +524,12 @@ also prints its address, e.g. `http://192.168.50.1/user1.asp`.
 
 What is different on Asuswrt-Merlin:
 
+* **Speed.** This firmware's shell starts a program for every `[` and `echo`
+  in a script, some milliseconds each. So the installer puts a small function
+  at the top of LobbyFence's scripts that compares texts and numbers in the
+  shell itself (`asuswrt-merlin/shell-test.sh`), and the scripts do more in
+  one go. *Save & Apply* starts about 200 programs - it was 1,100, which took
+  7 seconds on an RT-BE58 Go - and a learning pass about 130 instead of 430.
 * LobbyFence lives in `/jffs/addons/lobbyfence` (program, settings in
   `lobbyfence.conf`, learned servers in `data/`). It starts from Merlin's
   user scripts: one line each, marked `# LobbyFence`, in
@@ -491,7 +537,7 @@ What is different on Asuswrt-Merlin:
   `services-stop` - other add-ons' lines stay as they are. The installer
   switches on *Enable JFFS custom scripts and configs* if it was off.
 * The page is a Merlin add-on page (one of the 20 `userN.asp` slots) with the
-  map in a frame; *open full window* shows it on its own. It has the **Map**
+  map in a frame; **Open full window** shows it on its own. It has the **Map**
   and **Settings** tabs. Changes you make wait **in your browser** until
   **Save & Apply**, which sends them to the router; a server you *always
   allow / block* on the map takes effect at once.
@@ -614,9 +660,9 @@ Supported models: the ones Merlin builds firmware for, on 3004.388.x or
 * Wi-Fi 7: GT-BE98 Pro, RT-BE96U, RT-BE88U / RT-BE7200, RT-BE86U, RT-BE92U,
   RT-BE58 Go. Their firmware has the same firewall parts, flow cache and
   add-on support as the Wi-Fi 6 models (checked in Merlin 3006.102.9's
-  source and kernel configuration). It runs on a real GT-BE98 Pro (see
-  [Tested on real routers](#tested-on-real-routers)); reports from the other
-  Wi-Fi 7 models are welcome.
+  source and kernel configuration). It runs on a real GT-BE98 Pro and a real
+  RT-BE58 Go (see [Tested on real routers](#tested-on-real-routers)); reports
+  from the other Wi-Fi 7 models are welcome.
 
 Models Merlin has stopped building for (RT-AX56U, RT-AC68U V4) work on their
 last Merlin release, with lf-lagd for the lag simulator. The GT-BE19000AI
@@ -782,8 +828,9 @@ What is different on UniFi OS:
    circles, red outside); the panel next to the map lists them and shows how many
    packets *would* have been blocked.
 4. Zones start in **Strict** mode: servers outside your region *and* servers
-   not located yet are blocked (a new server is usually located within
-   20-60 seconds). Switch between **Strict / Enforce / Monitor** in the panel.
+   not located yet are blocked (most are placed at once, by their data
+   centre's network, the others within about 3 seconds). Switch between
+   **Strict / Enforce / Monitor** in the panel.
    If a server you need is blocked - a login, matchmaking or relay server -
    click it and choose **Always allow**.
 
@@ -795,6 +842,9 @@ geolocation service puts it in Las Vegas, and without it the game finds no
 matches. A Call of Duty zone made before 1.5.0 gets it once, by itself, the
 first time the router applies its settings after the update (the log says
 so); taken off the list, it stays off.
+Marvel Rivals brings two things along the same way: its ports are filtered
+over TCP too, and relays are always blocked - see
+[Games that find another way](#games-that-find-another-way).
 
 ## Configuration (`/etc/config/lobbyfence`)
 
@@ -823,6 +873,8 @@ so); taken off the list, it stays off.
 | `port`          | List: ports / ranges matched on either side (server or device) |
 | `remote_port`   | List: server-side ports / ranges |
 | `local_port`    | List: device-side ports / ranges |
+| `tcp_port`      | List: server-side ports / ranges filtered over TCP too, in a zone for `udp` - see [Games that find another way](#games-that-find-another-way) |
+| `block_relays`  | Against the relays a game can reach a blocked server through: check every server on UDP ports from 10000 on as well, and always block accelerators - see [Games that find another way](#games-that-find-another-way) (default `0`; Marvel Rivals: `1`) |
 | `circle`        | List: `latitude,longitude,radius_km` - the radius east-west at the circle's middle (circles are round on the map) |
 | `polygon`       | List: `lat,lon;lat,lon;lat,lon...` (at least 3 corners; may cross the antimeridian) |
 | `country`       | List: two-letter country codes |
@@ -851,7 +903,7 @@ If a game isn't listed - or nothing shows up on the map - use
 
 PC & console games (fighting games too) are picked together with the
 **device type** - PC, or a console: PlayStation, Xbox or Nintendo Switch -
-because some games use other ports on each (Fortnite, Apex Legends, THE FINALS and Dragon Ball Xenoverse 2 below);
+because some games use other ports on each (Fortnite, Apex Legends, Marvel Rivals, Overwatch, THE FINALS and Dragon Ball Xenoverse 2 below);
 the others use the same ports everywhere. The zone panel shows it next to the game (*Fortnite ·
 PlayStation*), and **Change…** switches it. A zone with several devices has a
 type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-zone).
@@ -867,13 +919,14 @@ type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-
 | Fortnite | PC: UDP 9000-9199, 10500-10599, 15000-15199, 22200-22299, 30300-30399, 32900-32999, 35000-35099, 36800-36899, 39200-39299, 45100-45199 · PlayStation: UDP 9000-9199, 10100-10199, 15000-15199, 22200-22299, 36300-36399, 37500-37599, 39900-39999, 41700-41799, 42100-42199, 48200-48299, 51100-51199, 53700-53799, 56100-56199 · Xbox, Nintendo Switch and mobile: UDP 3478-3479, 5060, 5062, 6250, 12000-65000 ([Epic Games](https://fortnitehelp.epicgames.com/help/en-US/c5719335176219/c5719372265755/a000084266), wide range) | players' routers (PC, PlayStation); Epic Games (Xbox, Nintendo Switch, mobile) |
 | League of Legends | UDP 5000-5500 | official - Riot, via [British Esports](https://britishesports.org/wp-content/uploads/2023/02/PORT-IP-24-25.pdf) |
 | Minecraft | TCP 25565 (Java Edition), UDP 19132-19133 (Bedrock Edition: consoles, phones, Windows) - the servers' default ports; a server on another port: add it with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) | official - Mojang's defaults ([Bedrock server](https://learn.microsoft.com/en-us/minecraft/creator/documents/bedrockserver/server-properties)) |
-| Overwatch (Overwatch 2 until 2026) | UDP 3478-3479, 5060, 5062, 6250, 12000-64000 | official - Blizzard, via [NASEF](https://www.nasef.org/overwatch-it-help-page) (wide range) |
+| Overwatch (Overwatch 2 until 2026) | PlayStation: UDP 26500-26599 · PC, Xbox and Nintendo Switch: UDP 3478-3479, 5060, 5062, 6250, 12000-64000 (wide range) | players' routers (PlayStation); official - Blizzard, via [NASEF](https://www.nasef.org/overwatch-it-help-page) (PC, Xbox, Nintendo Switch) |
 | Rainbow Six Siege X | UDP 3074, 6015, 10000-10099 | community - [Netduma forum](https://forum.netduma.com/topic/38151-duma-not-recognizing-rainbow-six-siege-xr1000/), [IPFire forum](https://community.ipfire.org/t/rainbow-six-siege-server/4361) |
 | Roblox (PC, console and mobile) | UDP 49152-65535 (wide range) | official - [Roblox](https://en.help.roblox.com/hc/articles/203312880) |
 | Rocket League | UDP 7000-9000 | official - Psyonix, via [British Esports](https://britishesports.org/wp-content/uploads/2023/02/PORT-IP-24-25.pdf) |
 | Rockstar Games (GTA Online, Red Dead Online) | UDP 6672, 61455-61458, either side - peer-to-peer, see below | official - Rockstar ([GTA Online](https://support.rockstargames.com/articles/52C2oBx4yUOClVNK6enH8z), [Red Dead Online](https://support.rockstargames.com/articles/3LzU9sNfbcR8Z2sZ8gpFLH/red-dead-online-pc-connection-troubleshooting)) |
 | VALORANT | UDP 7000-8000, 8180-8181 | official - [Riot](https://support.riotgames.com/en-us/valorant/support-tools/how-to-set-up-port-forwarding) |
-| ARC Raiders, Battlefield series, Dead by Daylight, EA SPORTS FC 26, Marvel Rivals, PUBG: BATTLEGROUNDS | UDP 1024-65535 (server side) - their match ports aren't published or measured yet: narrow the zone with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) after a few matches | - |
+| Marvel Rivals | PlayStation: UDP 7700-7799, 9900-9999 · PC, Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) - on every device TCP 7700-7799, 8800-8899 as well, and against relays every UDP port from 10000 on, see [Games that find another way](#games-that-find-another-way) | players' routers |
+| ARC Raiders, Battlefield series, Dead by Daylight, EA SPORTS FC 26, PUBG: BATTLEGROUNDS | UDP 1024-65535 (server side) - their match ports aren't published or measured yet: narrow the zone with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) after a few matches | - |
 | THE FINALS | PC: UDP 7200-7299, 7600-7699, 7800-7999, 21100-21199, 32800-32899, 33100-33199, 34800-34899, 41900-41999, 45000-45099, 46800-46899, 47700-47799, 48700-48799, 51700-51799, 58200-58299 · PlayStation: UDP 7000-7399, 7500-7999, 39900-39999, 52000-52099, 56300-56399 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) | players' routers |
 | **Fighting games:** Street Fighter 6 | UDP 30840-30859, 30870-30879, either side - peer-to-peer, see below | community - Capcom's ports, via [portforward.com](https://portforward.com/street-fighter-6/) |
 | Dragon Ball Xenoverse 2 (peer-to-peer, see below) | PC: UDP 3400-3499, 4100-4299, 27000-27199 · PlayStation: UDP 1900-2099, 3300-3499, 3600-3699, 8500-8599, 8700-8799, 9500-9599, 22700-22799, 23900-23999, 31500-31599, 32400-32499, 40800-40899, 43400-43499, 45400-45499, 47400-47499, 52200-52499, 54800-54899, 56200-56299, 57800-57899, 59400-59499, 60000-60099 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) | players' routers |
@@ -906,12 +959,45 @@ As with Rockstar Games, only the game's own servers (login, matchmaking) can be
 sent with *Send to LobbyFence*, never the opponents.
 
 **Games whose match ports aren't known yet** (ARC Raiders, Battlefield series,
-Dead by Daylight, EA SPORTS FC 26, Marvel Rivals, PUBG: BATTLEGROUNDS; THE FINALS on
-Xbox and Nintendo Switch) start with every UDP port, like *Any game*. After a few matches, **Ports…** shows the
+Dead by Daylight, EA SPORTS FC 26, PUBG: BATTLEGROUNDS; Marvel Rivals on every device but the
+PlayStation; THE FINALS on Xbox and Nintendo Switch) start with every UDP port, like *Any game*. After a few matches, **Ports…** shows the
 ports the game really used: keep those, and the device's other traffic (voice
 chat, other games) is left alone. **Roblox** uses its own wide range
 (49152-65535), which voice and video calls on the same device (Discord and the
 like) use too.
+
+<a id="games-that-find-another-way"></a>
+**Games that find another way:** nearly every game plays its matches over UDP, so
+that is what a zone filters. A few go on with the same server another way when
+it doesn't answer. Marvel Rivals does: over TCP; at the server's second address,
+an accelerator's; after about 20 seconds through a relay on Amazon's network; and
+with that blocked through an ordinary server - the relays on another high port
+each time.
+
+- **Over TCP:** LobbyFence notices it. The Status section says *The game still
+  reaches a blocked server on a port this zone doesn't filter*, and
+  [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) lists that TCP port,
+  ticked - press *Use these ports*, then Save & Apply, and it is blocked there
+  too. Only that port is: what a game does over TCP besides (logging in, the
+  lobby, the shop) is left alone.
+- **Through relays:** *Block relays* in the zone's settings (Zones page or Settings
+  tab, `block_relays`) closes that way. The zone then checks every server on the UDP
+  ports from 10000 on as well, by its location like those on its own ports. And it
+  always blocks accelerators (Alibaba Cloud's *Anycast EIP*, Amazon's *Global
+  Accelerator*): their addresses answer from the nearest of their entries all over
+  the world, so they say nothing about where the match is - geolocation services
+  put them in London or Seattle. Over TCP, from port 20000 on, it blocks those and
+  the servers it knows to be outside. Lower ports are left alone: VALORANT's
+  servers, for one, are behind Amazon's accelerator too, and logins and lobbies are
+  on lower TCP ports.
+
+  The price: voice chats on the zone's devices (Discord, party chats) use high UDP
+  ports too. Their servers - or your friends, where a chat goes from person to
+  person - have to be inside the zone as well, or on its *Always allow* list.
+
+For Marvel Rivals both are set from the start. A Marvel Rivals zone made before
+1.5.2 gets them once, by itself, the first time the router applies its settings
+after the update; taken out again, they stay out.
 
 **Changing a zone's game:** the panel shows the zone's game with a
 *Change…* button. Pick another preset to switch the zone to that game's
@@ -979,8 +1065,9 @@ Work down this list - the side panel shows most of it:
 3. **Game packets above 0?** Play a match. If the counter stays at 0, the ports
    don't match the game - switch the zone to **Any game** (Zones page: delete
    the ports and set *Server ports* to `1024-65535`).
-4. **API working?** Press **Test API**. Servers waiting for a location appear
-   under *Unknown*, not on the map.
+4. **API working?** Press **Test API**. (Its time is how long the location
+   service took to answer the router - it is not your ping in the game.)
+   Servers waiting for a location appear under *Unknown*, not on the map.
 5. On the router: `lobbyfence status`, `lobbyfence list <zone>`, and
    `logread -e lobbyfence`.
 
@@ -1022,9 +1109,14 @@ exit separately in RAM. It matches them by process ID and start time.
   when available. A timestamped kernel message that matches the loop can
   identify a forced shutdown due to low memory. A hard kill can leave no
   evidence of its cause. In that case the report says *cause unknown*.
+* FreshTomato and Asus routers keep to a limit for the memory of all programs
+  together. At it no program can be started ("can't fork"), also when plenty
+  of memory is still free, and LobbyFence's loop can end with it. The report
+  says so; a swap file on a USB stick (Asuswrt-Merlin: `amtm`) raises the limit.
 
 When the watchdog or procd restarts the loop after an unexpected stop, the
-crash record includes the last step, error output and kernel memory messages.
+crash record includes the last step, error output, kernel memory messages and
+how full the router was (programs running, memory promised to them).
 The newest 8 records are kept on flash (`<data_dir>/crash.log`), so they
 survive a reboot. Status then shows *The background service stopped
 unexpectedly …* and the last error; **Clear crash records** in the Debug
@@ -1042,7 +1134,7 @@ the router sends LobbyFence's maintainer a report by itself:
 * when LobbyFence's background service crashes or LobbyFence runs into an
   error - a new one: the same error again is not sent again, and at most one
   report goes every 6 hours;
-* and once a week.
+* and once a week (not in the first hour after the router started).
 
 If the router loses the reply after an upload, the Debug window shows
 **Delivery unconfirmed**. LobbyFence skips automatic resends of that report
@@ -1093,10 +1185,22 @@ same device. **Ports…** (next to *Change…* under the zone's game) fixes that
    you; the many short ones are usually the game pinging its data centres -
    tick those too to keep far data centres blocked. When the zone already has
    a narrow set of ports (a game's own, or ones chosen here before), the ports
-   seen inside them start ticked, so the list shows what the zone filters now.
+   seen inside them start ticked, so the list shows what the zone filters now -
+   and the zone's other ports, not seen so far, stay as well (*Keep the zone's
+   other ports too*; take the tick away to leave them out). A game that comes
+   with its ports needs nothing here, and one that goes by the port on your
+   device (Call of Duty: 3074) neither: the window says so.
+   Some games also show other players (peers) or relay servers here: tick only
+   the ports of the game's servers ([how to tell them apart](#share-these-ports)).
+   TCP ports are listed when the zone's own servers use them too. *Gets around
+   the zone* next to a port: the game went on with a blocked server there
+   ([Games that find another way](#games-that-find-another-way)).
 3. **Use these ports**. With *Round to blocks of 100* (on by default) 10200
    becomes 10200-10299, so the game's next servers on a nearby port are still
    caught. The zone keeps its game; the panel then says *own ports*.
+
+The list belongs to the zone's game: switch the zone to another one, and it
+starts again. **Clear list** starts it again at any time.
 
 A zone with devices of a type on ports of their own (a PlayStation in a zone
 set up for a PC) keeps a list for each type: pick whose at the top of the
@@ -1104,6 +1208,57 @@ window, and *Use these ports* changes that type's ports only.
 
 From the command line: `lobbyfence ports <zone>` (and `... clear`); one
 device type's list: `lobbyfence ports <zone> ps` (`pc`, `ps`, `xbox`, `switch`).
+
+### Share these ports…
+
+Found the ports of a game LobbyFence doesn't have yet, or better ones for one
+it does? **Ports… → Share these ports…**, or **Share ports…** in the Status
+section, sends them to LobbyFence's maintainer, so everyone gets them in the
+next version.
+
+**Test them well first.** Ports that work can still be wrong: some games also
+show other players (peers), or relay servers that only pass the traffic on.
+Only the game's servers count - wrong ports would break the filter for
+everyone who picks that game:
+
+1. Tick as few ports as possible, and nothing from other apps (voice chat,
+   downloads). Press *Use these ports*, then *Save & Apply*.
+2. Take your time: play at least 10 full matches, in different modes and on
+   different days.
+3. Look at the map in every match: only the game's servers may show up.
+   * Many single dots in different small towns are probably other players.
+   * A server that is near while the game shows a high ping is probably a
+     relay.
+4. If you see either, leave out more ports and test again. If that does not
+   help, do not share them.
+
+The window shares what the zone filters on *now*, not what is only ticked in
+the list. It lets you go on once the ports are saved and applied, are not a
+wide range nor the ones LobbyFence comes with, were seen in a match, and you
+have ticked that you tested them. Games played peer-to-peer (Rockstar Games,
+the fighting games) have nothing to share: their ports show the other players.
+
+It warns, and still lets you go on, when
+
+* the router has watched too little play on the ports (under an hour);
+* one of them is a port that relays and direct connections between players use
+  (3478-3481, 4379-4380, 19302-19309);
+* Steam's relay servers are on the map;
+* five or more addresses outside the data centres LobbyFence knows are nearly
+  all in a town of their own, as players are;
+* the zone has far more ports than were used.
+
+No warning does not mean that all is well: a relay in a data centre looks just
+like a game server. Only your own testing can tell.
+
+It is **anonymous**: the window shows the whole text before it goes. That is
+the game, the kind of device (PC, PlayStation ...), the ports, how much each
+was used, how many addresses the map has in how many places and LobbyFence's
+version - no names (a zone's own name stays home as well), no addresses, no
+times. *Open the form* opens a Google Form, already filled in: press *Submit*
+there. It needs no account and asks for no e-mail address, and only
+LobbyFence's maintainer sees the answers. Like any visit to a Google Form,
+Google sees your internet address; the maintainer doesn't.
 
 ## Sharing located servers (Servers file)
 
@@ -1125,6 +1280,12 @@ games.
   seconds: each look there goes through the router's add-on settings file,
   which is in its flash), so the servers found while you play show up - not
   while you have servers ticked, nor while the browser tab is in the background.
+* A list marked *not confirmed* (*Marvel Rivals - not confirmed*) has the servers
+  that were not seen on the game's own ports yet. A zone that watches every
+  server port finds other programs' servers too - voice chat, launchers -, and
+  so does one that [blocks relays](#games-that-find-another-way): it looks at
+  every high port. These are never sent to LobbyFence. As soon as the game uses
+  one of them on its own ports, it moves to the game's own list.
 * **Download servers** saves every located server listed here, grouped by the
   game of the zone that found it, with its location: `lobbyfence-servers-YYYYMMDD.txt`.
   Browsers flag downloads from `http://` router pages as insecure - choose
@@ -1150,8 +1311,8 @@ games.
   games, under the game's own name - for a peer-to-peer game (the fighting
   games, Rockstar Games) only its own servers, like its login and matchmaking
   servers, never the other players. Nothing from Minecraft (players' own
-  servers), *Any game* or *Custom* zones, no zone labels - so no player's own
-  address and nothing about you.
+  servers), *Any game* or *Custom* zones, nor from a list marked *not
+  confirmed*; no zone labels - so no player's own address and nothing about you.
 * **Send new ones by itself, once a day** (under the button, off until you
   tick it): the router sends what it found since the last time to the same
   form, by itself - the first time within the hour, then once a day around
@@ -1173,12 +1334,28 @@ games.
   locations (no lookup)*. Its servers are listed as *imported*, also the ones
   this router had found already.
 
+<a id="data-centres"></a>
+**Data centres.** Amazon, Google Cloud, Microsoft Azure and Vultr publish which of
+their networks are in which city, and nearly all game servers are in one of them -
+98 % of those LobbyFence knows. It comes with that list
+(`/usr/share/lobbyfence/networks.txt`, 6,000 networks at 180 places), so:
+
+* a new server in one of them is placed without a lookup - the log says *located N
+  server address(es) by their data centre's network (no lookup)* -, also while the
+  geolocation service can't be reached;
+* a strict zone lets one inside its region through from its first packet. It used to
+  block it for the 2-3 seconds a lookup takes, and some games gave up on it by then
+  (Marvel Rivals went over to TCP, for the whole match).
+
+A server that was located itself, or that you allow or block, always goes by that.
+
 LobbyFence also comes with a list of known **Apex Legends**, **Call of
 Duty**, **THE FINALS**, **Fortnite**, **Battlefield** and **Roblox** servers
 and where they are (`/usr/share/lobbyfence/servers.txt`, the
 same format as a servers file). The Servers file window lists them under
-**Comes with LobbyFence**, by game (read-only: they are part of LobbyFence);
-from the command line, `lobbyfence builtin-servers`. A router that sees one
+**Comes with LobbyFence**, by game: how many in each country, and the first
+500 of each (read-only: they are part of LobbyFence); from the command line,
+`lobbyfence builtin-servers`. A router that sees one
 of them places it straight away, with no lookup - even before anything has
 been imported - and it shows up on the map as soon as the device plays on it.
 It is not added to the game's list above (or to a downloaded file): it is
@@ -1215,6 +1392,8 @@ not listed yet to `files/usr/share/lobbyfence/servers.txt`, each once per
 game; running it twice adds nothing. Then run `python3 tests/safety_static.py`
 and commit - the servers go out with the next release - and delete what was
 sent: *Responses → ⋮ → Delete all responses* in the form, and the `.csv`.
+The data centres' networks are renewed with `tools/make-networks.py` (its first
+lines say from where); it checks them against the servers in the list.
 Keep the form unlinked from a spreadsheet (or delete the sheet's rows too),
 and leave *View results summary* off so people who send can't see each
 other's answers.
@@ -1269,7 +1448,8 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   geolocation service (from your router's public IP). Nothing about your own
   devices is included. The [automatic reports](#automatic-reports) go to
   LobbyFence's maintainer with the personal data taken out (switch them off in
-  the Debug window).
+  the Debug window). Servers and [ports](#share-these-ports) go there only when
+  you send them (servers also once a day, if you tick that).
 * **ip-api.com's free tier** (batch endpoint) allows 15 requests a minute
   per internet address, 100 addresses each, plain HTTP only, and
   non-commercial use only. LobbyFence stays inside that: at most 14 requests
@@ -1381,6 +1561,9 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
 * **How fast you are kicked:** a new server is spotted within about 2 seconds
   and located right away, so in Enforce mode an outside server is cut off a
   few seconds after you join it (in Strict mode it never gets through at all).
+  The other way round, Strict mode holds back a server inside your region for
+  those seconds only when it is in none of the [data centres](#data-centres)
+  LobbyFence knows.
   When a server turns "blocked" - by your region, or by clicking *Block* on the
   map - the router also drops its existing connections, so the game loses it
   immediately instead of when the connection times out.
@@ -1393,6 +1576,13 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   installed LobbyFence also cuts running ones (`apk add conntrack` or
   `opkg install conntrack`). The map's panel warns you when offloading is on;
   turning it off is the most reliable choice.
+* **GL.iNet's *Network Acceleration*** can stay on. On the MediaTek models
+  (Flint 2, ...) it would take over every connection above 30 packets a
+  second, and hide a match from LobbyFence. LobbyFence raises that limit to
+  200 while it runs, above what a game sends, and sets the game's
+  connections up so that the accelerator leaves them alone. Downloads and
+  videos are still accelerated. When LobbyFence is stopped or removed, the
+  router's own limit is back.
 * Region filtering decides *which servers* you may reach. It can't make a game
   match you against nearby players if the game doesn't want to.
 
@@ -1444,6 +1634,14 @@ thing an add-on can do. What LobbyFence does and doesn't do about that:
   minutes, so a learning loop that keeps stopping can't wear it out. Each zone
   keeps at most 20000 servers (the ones seen most recently), so a zone whose
   ports also catch other traffic can't fill the router's memory.
+* **A full flash or a power cut costs no settings.** BusyBox's `awk` and `sed`
+  write nothing on a full flash and still report that it worked. So a new file
+  is compared before it takes the old one's place: a rule that can't be saved
+  says so, an update that does not fit changes nothing, and on Asuswrt-Merlin
+  the user scripts and the add-on settings file, which other add-ons use as
+  well, get the same care. It is also written out to the flash before that, so
+  a power cut right after a save leaves the old file or the new one, never an
+  empty one.
 * **A kernel module that might crash is never loaded again after a crash.**
   The lag simulator's netem module (FreshTomato, DD-WRT, some Merlin models) is
   guarded on every boot it is used: if the router restarts while netem is in
@@ -1536,30 +1734,62 @@ text (empty) and drops what they no longer have.
   same markup; `lf-i18n.js` knows exactly the languages there are catalogs
   for; every installer puts `lf-i18n.js` and the catalogs next to the pages;
   every page with text loads `lf-i18n.js`; DD-WRT's My Page finds its catalog.
+* `ssh_session_test.py <busybox>` — LobbyFence started, restarted or
+  installed from an SSH window that is closed half way still ends up on
+  (FreshTomato, Asuswrt-Merlin, DD-WRT and UniFi OS).
 * `awk_compat_static.py` — the awk LobbyFence puts on a router (the `.awk`
   files and every awk program in its scripts) read the same way by every
   BusyBox: no name right before a blank and `(` (BusyBox 1.33, on GL.iNet's
   firmware 4.x, reads `out = out (n ? "," : "")` as a call to a function
   `out` and stops), and the program's own functions called without one.
+* `router_commands_test.py` — LobbyFence's scripts only use commands and options
+  the router has: FreshTomato's, Asuswrt-Merlin's and DD-WRT's BusyBox leave
+  out many everyday ones (`command -v`, `sha256sum`, `sort -k`, `readlink`,
+  ...), and most of them are missing without an error. Where one is used,
+  another way is next to it.
+* `update_test.sh` — updating from the map page against a stand-in GitHub: the
+  offer, a download that doesn't match, every platform's installer. With
+  `BB=<busybox> APPLETS=<file with its commands>` the updater sees only that
+  router's own commands and shell.
+* `update_https_test.py <busybox>` — the same with the real curl and a stand-in
+  GitHub over HTTPS that answers as the real one does (header lines,
+  redirects): the check and the update; a certificate that isn't right, a file
+  that was changed, an answer that never ends and an answer that sends it on to
+  plain HTTP change nothing; without curl nothing else is used, and the page is
+  told. A report isn't sent on to plain HTTP either.
 * `reports_test.sh <workdir> <busybox>` — the automatic reports, against a
   stand-in form: a router full of names, places, MACs and addresses gives a
   report with none of them (what is shown and what is sent), still readable
   (the same address the same number, private networks' prefixes kept); a
   crash goes at once, a second within 6 hours waits, a new error goes, the
-  same one again does not, the weekly one goes and the next is a week later,
+  same one again does not, the weekly one goes (once the router is up for an
+  hour) and the next is a week later,
   nothing goes when switched off, a failed send waits before the next try,
   earlier problems are not sent the first time. Run with BusyBox 1.25, 1.33
   and a current one.
+* `networks_test.py` — the data centres' networks (`networks.txt`): well-formed, no
+  address in two of them, nothing private, and each of the servers LobbyFence
+  comes with is where its network says; and `tools/make-networks.py`, on a small
+  made-up set of lists.
 * `sync_servers_test.py` — `tools/sync-servers.py`, which adds shared servers
   files to the built-in list: only data-centre servers of listed games go in
   (of a peer-to-peer game only its own servers), each once; home addresses,
   Minecraft, Custom zones and bad lines are left out, and a second run adds nothing. `safety_static.py`
   also checks that the map page's copy of `files/usr/share/lobbyfence/server-networks.txt` (what
   *Send to LobbyFence* may send) is the same list.
+* `install_full_test.sh <workdir> <busybox>` — the installers for FreshTomato,
+  Asuswrt-Merlin, DD-WRT and UniFi OS on a flash with too little room: an
+  update changes nothing and says so, a first install leaves nothing behind.
+* `full_flash_test.sh <workdir> <busybox>` — settings, the page's changes and
+  (on Asuswrt-Merlin) other add-ons' scripts and settings on a full flash:
+  all of them stay complete.
 * `openwrt_install_test.sh <workdir> <busybox>` — the OpenWrt installer from
   the release package, in a private mount namespace with stand-in `/etc`,
   `/usr`, `/www`: files where LuCI and procd expect them, an update keeps the
-  settings, `--uninstall --purge` leaves those folders exactly as before.
+  settings and gives the page a new address (so browsers don't keep the old
+  one), `--uninstall --purge` leaves those folders exactly as before. A missing
+  curl is added with OpenWrt's package manager; when that can't be done (no
+  answer, no room), it says how to, and installs nothing straight from the web.
 * The brick-safety sections of `netns_test.sh`, `tomato_netns_test.sh`,
   `merlin_netns_test.sh` and `ddwrt_netns_test.sh`: a zone filtering every
   port and protocol never cuts the device off the router's own services; the
@@ -1575,10 +1805,24 @@ text (empty) and drops what they no longer have.
   20000-server limit per zone, the last-seen times while the router's clock
   is not set yet). Run with BusyBox's awk - 1.33 (OpenWrt 21.02, GL.iNet's
   firmware 4.x) and a current one - and with mawk.
+* `list_gaps_test.py [busybox [package-root [backend ...]]]` — Linux 4.9 to
+  6.17 leave connections out of the router's connection list now and then. A
+  match stays in use on the map all the same, a server that is only pinged
+  does not show up as used, and *Ports…* counts each packet once. The same on
+  a router that has been up for a month.
+* `fw_model_test.sh <nft|tomato|ddwrt|merlin> <workdir> ...` — random zones (devices by
+  MAC and address, all the kinds of ports, relays, regions, lists, device types) and
+  thousands of packets through a pretend router: each one let through or blocked as a
+  plain model of the settings says (`fw_model.py`), on every platform, counted once,
+  and its server learned. With `SIM=1` the rules are read and followed in Python
+  (`fw_rules.py`), IPv6 included. `SEEDS=1-500` tries more zones.
 * `netns_test.sh` — end-to-end: a LAN client, a router running LobbyFence and
   fake game servers in Linux network namespaces, with a fake geolocation API.
   Needs root, `nft`, `python3`, a BusyBox binary and OpenWrt's `uci`; the lag
   simulator checks also need an iproute2 `tc` (`LF_REAL_TC=/path/to/tc`).
+  With a stand-in for GL.iNet's (MediaTek's) accelerator too: its limit is
+  raised and put back, and only the game's connections get the connection
+  helper that keeps them out of it (`cthelper.py` asks the kernel which).
 * `luci_js_test.js` — syntax, map geometry and zone-creation logic of the LuCI
   views (Node.js), and the map and the router (lobbyfence.awk, with BusyBox's
   awk or mawk) agreeing on every circle and polygon decision. The page's
@@ -1588,7 +1832,7 @@ text (empty) and drops what they no longer have.
 * `browser_i18n_test.py [language]` — the map page in another language in
   headless Chromium, as LuCI's page gets it (`lf-i18n.js` and the catalog
   fetched before it draws, the language from `<html lang>`): the page with a
-  zone, servers and status, and its windows (*New zone*, *Home*, the lists,
+  zone, servers and status, and its windows (*New zone*, *Home location*, the lists,
   *Ports*, *Change*, *Devices*, *Debug*, *Servers file*), looked through for
   English left over; its numbers written the language's way and the map's
   names in the language (country labels, Antarctica, the basemap's own names).
@@ -1623,8 +1867,25 @@ text (empty) and drops what they no longer have.
   the Zones table names a zone by its name (also after its game changed), not
   its section's, shows its mode and protocol by their names (not `enforce`,
   `udp`) and lists all of its ports; in Korean, German and a language without a
-  catalog, the zone's name, those columns and the tabs. Run with LuCI 21.02
-  (GL.iNet's firmware 4.x) and a current LuCI.
+  catalog, the zone's name, those columns and the tabs; no window shows a stray
+  "null"; on a page zoomed to 80 % and a screen scaled to 125 %, the cards on the
+  map keep to whole screen pixels while it is zoomed (sharp text). Run with LuCI
+  21.02 (GL.iNet's firmware 4.x) and a current LuCI.
+* `browser_luci_save_test.py <luci-resources-dir> <maplibre-dist>` — the map
+  page in the real LuCI framework against a web server that treats settings as
+  the router does (removing what is not there is an error, answers take a
+  while): the home pin, zones, shapes and settings changed in quick succession,
+  also while a save is under way - no failed save, and the router ends up with
+  what the page shows; *Save* alone still says that *Save & Apply* is needed,
+  and a refused save can be tried again; a hidden pin is easy to get back;
+  after an update the page loads itself again, and a normal reload runs the new
+  page even though the browser still has the old file; a LuCI menu from before
+  LobbyFence was installed is fetched anew.
+* `browser_fullscreen_test.py <luci-resources-dir> <maplibre-dist>` — the
+  browser's real full screen: every window (updates, ports, devices, zones
+  ...), the messages and the drop-down lists show there, on a phone, on a
+  computer and with the page in a frame, as on ASUS and FreshTomato; leaving
+  it brings back the page, or the *Borderless* view, as it was.
 * `perf_test.sh <workdir> <busybox> <uci-prefix> <openwrt> [servers]` — load
   benchmark with many learned servers (default 20000).
 * `acl_test.py` — LuCI permissions: every command the pages run is allowed,
@@ -1646,7 +1907,8 @@ text (empty) and drops what they no longer have.
   not FreshTomato's).
 * `tomato_browser_test.sh ... <maplibre-dist> <freshtomato www dir>` — the
   FreshTomato pages in headless Chromium against that router: FreshTomato's own
-  `tomato.js` with the added menu entry, the map and settings tabs, Save /
+  `tomato.js` with the added menu entry, the *Open full window* button in each
+  of FreshTomato's color schemes, the map and settings tabs, Save /
   Apply / Reset through the real CGI (a rule clicked on the map survives a
   later Save & Apply of other changes), a new zone's firewall rules, and a
   reset to factory defaults: the fresh start shown on the page and its
@@ -1716,10 +1978,16 @@ text (empty) and drops what they no longer have.
   sets hold right after, in a load of its own (in one file, nft 0.9.6 says "No
   such file or directory" at the set's name). The real ruleset writer and
   loader, with this system's nft in a network namespace and a stand-in for
-  0.9.6; with nft 1.x it stays one file. And *Active now* with a kernel that
+  0.9.6; with nft 1.x it stays one file. A zone's ports go in sorted, with
+  the ones that overlap made one (nft 0.9 loses a port of a list in which
+  three of them do). And *Active now* with a kernel that
   keeps no counters in sets (Linux 5.4 on GL.iNet's firmware): each server's
   packets come from the connection list, so the map still tells game traffic
-  from a server's occasional ping.
+  from a server's occasional ping. And *Always allow* changed while the rules
+  are in place - an address, then the network around it, one of two
+  neighbours less: nft before 1.0 refuses what overlaps with the servers it
+  had, unless they are taken out in a load of their own. With
+  `LF_OLD_NFT=<program>` a real old nft is tried as well.
 * `nft_lag_unit.sh <workdir> <busybox>` — the lag simulator on OpenWrt when
   a package it needs is missing (an OpenWrt 25.12 router without
   `kmod-sched-ctinfo`: "Failed to load TC action module" for upload lag): it
@@ -1729,7 +1997,8 @@ text (empty) and drops what they no longer have.
   `ip`.
 * `share_allports_unit.sh <workdir> [shell]` — a zone on a listed game that
   watches every server port finds other programs' servers too: its finds are
-  never sent (also a device type with every port of its own, a zone with
+  never sent, nor the ones a zone that blocks relays only saw on other ports
+  than its own (also a device type with every port of its own, a zone with
   only device ports, and the every-port check itself).
 * `lagd_timing_test.sh <workdir> [lf-lagd binary]` — lf-lagd against the
   real kernel queue with a packet every 16 ms: every delay is added in full
@@ -1742,6 +2011,11 @@ text (empty) and drops what they no longer have.
   addresses being located (lobbyfence.awk is never given the whole 10000-line
   list - doing that on every pass took 5-6 s on an Asus router while new
   servers waited); a learning pass timed step by step for diag and the reports.
+* `lookup_time_test.sh <workdir> <busybox>` — a lookup on a router without
+  curl (uclient-fetch, wget) takes as long as the service does: the answer is
+  used the moment it is in, not at the next full second (*Test API* showed 1000
+  ms and more, new servers were located a second later); an answer that never
+  ends is still cut after 30 seconds, signals lose nothing, nothing stays behind.
 * `game_allow_unit.sh <workdir> [busybox]` — Call of Duty's matchmaking
   service in a zone made before the map page put it in *Always allow*: added
   once, on the first apply after the update (and logged); a zone that has it
@@ -1771,6 +2045,12 @@ text (empty) and drops what they no longer have.
   asked for again even after an earlier "missing"; no module in the
   firmware (the page is told). The router's time zone (`/etc/TZ`) wins over
   one a caller (firewall-start) brought.
+* `merlin_shell_test.py <shell or busybox> [more...]` — the function the
+  installer puts in place of `[` (see *Speed* above) gives what `[` gives, for
+  thousands of texts and numbers; every place it changes is a command, not
+  text or a pattern; and the shells read the installed scripts. Asus's and
+  FreshTomato's shells count with 32 bits: run the tests with a BusyBox built
+  with `-m32` as well.
 * `merlin_menu_unit.sh <workdir> [shell]` — LobbyFence's own entry in
   Merlin's left menu: added once at the end of the menu list (the page's one
   tab, no tab row), next to another add-on's "Addons" menu, moved over from
@@ -1812,6 +2092,19 @@ text (empty) and drops what they no longer have.
 * `browser_theme_fx_test.py` — the map themes' moving parts only move or
   fade (nothing drawn again on every frame, no blending modes or filters on
   them), all on one clock of 20 changes a second.
+* `browser_text_test.py` — every text of the map page stands out from what is
+  behind it (a contrast of at least 4.5) in every map style, on a computer and
+  a phone: the bar, the panel's small print and lists, menus, the lag
+  simulator's help, the welcome card, warnings, errors and links, the effects'
+  own text; in windows too, whether the router's pages are light or dark.
+* `browser_shim_text_test.py` — the same in the windows of UniFi OS's page
+  and on its Settings tab, with the browser set to dark and to light: links,
+  tabs, messages, examples in empty boxes. FreshTomato's, DD-WRT's and
+  Asuswrt-Merlin's pages must have the same colours.
+* `browser_shim_save_test.py` — settings on those pages with a router that
+  takes its time: changes in quick succession, *Save & Apply*, *Reset* and the
+  other tab pressed while a change is still being saved. The router ends up
+  with what the page shows.
 * `browser_unifi_login_test.py` — UniFi OS's page behind UniFi's sign-in
   (a stand-in for UniFi's web server): opens at /proxy/network/lobbyfence/ without
   LobbyFence's token, everything from there, UniFi's CSRF token on every
@@ -1824,6 +2117,11 @@ text (empty) and drops what they no longer have.
 * `browser_unifi_layout_test.py` — UniFi OS's page fills the window down to
   its bottom buttons, follows the window's size, and Borderless / Full screen
   in and out many times leave the map exactly as tall as before.
+* `browser_window_fill_test.py <luci-resources-dir> <maplibre-dist>` — every
+  router's page ends where the window does, without a gap and without having to
+  scroll: DD-WRT's, UniFi OS's, FreshTomato's (in its frame too), the ASUS full
+  window and LuCI's with three kinds of theme; also with a message above the
+  map, a second line in the toolbar and a window open while the size changes.
 * `unifi_unit.sh <workdir> [shell]` — UniFi OS's backend without a gateway:
   the lag simulator straight to lf-lagd (mark bits clear of UniFi's own, the
   queue rule last in mangle POSTROUTING, started again when it stops), the
@@ -1836,7 +2134,8 @@ text (empty) and drops what they no longer have.
   window, with a stand-in for the router's menu: the map's frame reaches down
   to the end of the menu, the map in it no taller than the window, a resized
   window and Full screen followed; the map page loaded once although Merlin
-  moves the page's content while it draws its menu.
+  moves the page's content while it draws its menu; and the *Open full window*
+  button (it flashes until it is pointed at, for 15 seconds at most).
 * `tomato_perf_test.sh <workdir> <tomato-busybox> <full-busybox> <ipset> [servers]` —
   the same load benchmark for the FreshTomato port (ipset / iptables).
 * `zones_page_test.js [luci-resources-dir]` — the Zones page options; given

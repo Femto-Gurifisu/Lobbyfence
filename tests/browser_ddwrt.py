@@ -123,7 +123,7 @@ def main():
         page.locator(".lf-search select").last.select_option("all")
         page.wait_for_function("document.querySelectorAll('.lf-row').length >= 1", timeout=10000)
         inside = page.locator(".lf-list").inner_text()
-        page.locator(".lf-tabs [data-tab=out]").click()
+        page.locator(".lf-tabs [data-list=out]").click()
         page.wait_for_function("document.querySelector('.lf-list') && document.querySelector('.lf-list').innerText.includes('80.20.0.1')", timeout=10000)
         outside = page.locator(".lf-list").inner_text()
         check("servers learned by the router listed (45.10.0.1 inside, 80.20.0.1 outside)", "45.10.0.1" in inside and "80.20.0.1" in outside, [inside[:200], outside[:200]])
@@ -133,7 +133,7 @@ def main():
         man = ctx.new_cdp_session(page).send("Page.getAppManifest")
         mj = json.loads(man.get("data") or "{}")
         icon = page.evaluate("fetch('/lobbyfence/icon-512.png').then(r => r.blob()).then(createImageBitmap).then(b => b.width)")
-        check("home-screen app: manifest read without errors, icons served", not man.get("errors") and mj.get("start_url") == "/?app=1" and icon == 512,
+        check("home-screen app: manifest read without errors, icons served", not man.get("errors") and mj.get("start_url") == "../?app=1" and icon == 512,
               [man.get("errors"), (man.get("data") or "")[:160], icon])
 
         # always allow a server: live, through the CGI
@@ -172,6 +172,22 @@ def main():
         page.wait_for_selector(".lfs", timeout=15000)
         txt = page.locator(".lfs").inner_text()
         check("Settings tab: general settings and the zone", "Enable LobbyFence" in txt and "Game" in txt, txt[:200])
+        # the browser's Back button goes from Settings to the map (and Forward to Settings again)
+        page.evaluate("history.back()")
+        page.wait_for_timeout(1500)
+        try:
+            page.wait_for_selector(".lf-app", timeout=20000)
+            back = page.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            back = str(e)[:200]
+        page.evaluate("history.forward()")
+        page.wait_for_timeout(1500)
+        try:
+            page.wait_for_selector(".lfs", timeout=20000)
+            fwd = page.locator("a.lft-tab.active").get_attribute("data-tab")
+        except Exception as e:
+            fwd = str(e)[:200]
+        check("the browser's Back button goes from Settings to the map, Forward to Settings again", (back, fwd) == ("map", "settings"), (back, fwd))
         sel = page.locator("[data-zone=game] [data-row=device] select")
         if not sel.count() or not page.locator("[data-zone=game] textarea[data-opt=device]").is_visible():
             page.locator("[data-zone=game] .lfs-zhead").click()

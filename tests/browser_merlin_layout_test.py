@@ -56,11 +56,7 @@ def site(route):
         return route.fulfill(content_type="text/html", body=outer())
     if rel == "/app.html":
         LOADS.append(1)
-        # (without UniFi's own map height: Merlin's map page has none)
-        u = (ROOT / "unifi/www/index.html").read_text().replace("@LFVER@", "1")
-        a = u.index("\t/* the map and its panel down to the buttons")
-        u = u[:a] + u[u.index("})();", a) + len("})();"):]
-        return route.fulfill(content_type="text/html", body=u)
+        return route.fulfill(content_type="text/html", body=(ROOT / "unifi/www/index.html").read_text().replace("@LFVER@", "1"))
     if rel.startswith("/lobbyfence/") and rel[len("/lobbyfence/"):] in WEB:
         return route.fulfill(content_type="text/javascript", body=(ROOT / WEB[rel[len("/lobbyfence/"):]]).read_text())
     if rel.endswith("lobbyfence.cgi"):
@@ -85,7 +81,7 @@ def main():
                   body="", headers={"Access-Control-Allow-Origin": "*"}))
         ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                   body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.1"}',
+        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.2"}',
                   headers={"Access-Control-Allow-Origin": "*"}))
         page = ctx.new_page()
         errors = []
@@ -122,6 +118,33 @@ def main():
         page.wait_for_timeout(600)
         g3 = geo()
         check("back to the small window: as before", abs(g3["frame"] - g["frame"]) <= 2 and abs(g3["map"] - g["map"]) <= 2, [g, g3])
+
+        # the way to the map's own window: a button nobody misses, flashing for a moment, until it is pointed at
+        LOOK = """() => { const a = document.getElementById('lf-open'), r = a.getBoundingClientRect(), c = getComputedStyle(a),
+            t = document.querySelector('.formfonttitle').getBoundingClientRect(), n = document.querySelector('.formfontdesc').getBoundingClientRect();
+            return { text: a.textContent.trim(), size: [r.width, r.height], font: parseFloat(c.fontSize), bold: +c.fontWeight >= 700, color: c.color,
+                     back: c.backgroundColor, shadow: c.textShadow, cls: a.className,
+                     flash: a.getAnimations().map(x => { const t = x.effect.getTiming(); return [t.duration, t.iterations]; }),
+                     clear: r.right <= t.right + 1 && r.left > t.left + 100 && r.bottom <= n.top + 1 }; }"""
+        page.evaluate("lfFlash()")
+        k = page.evaluate(LOOK)
+        check("'Open full window': a bright button at the title, flashing slowly for a moment (not on and on)",
+              k["text"] == "Open full window \u2197" and k["size"][1] >= 28 and k["size"][0] >= 120 and k["font"] >= 13 and k["bold"] and k["clear"]
+              and k["color"] == "rgb(29, 22, 0)" and k["shadow"] == "none" and len(k["flash"]) == 1 and k["flash"][0][0] >= 1000
+              and k["flash"][0][0] * k["flash"][0][1] <= 20000, k)
+        page.locator("#lf-open").hover()
+        k = page.evaluate(LOOK)
+        check("... pointed at, it stops", k["flash"] == [] and k["back"] == "rgb(255, 217, 104)", k)
+        page.mouse.move(5, 5)
+        k = page.evaluate(LOOK)
+        check("... and stays bright", k["flash"] == [] and k["back"] == "rgb(255, 194, 26)", k)
+        # a tab opened in the background: it flashes when the page is looked at, not before
+        page.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); lfFlash(); }")
+        k0 = page.evaluate(LOOK)["cls"]
+        page.evaluate("() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); document.dispatchEvent(new Event('visibilitychange')); }")
+        k1 = page.evaluate(LOOK)["cls"]
+        page.evaluate("() => { delete document.hidden; document.getElementById('lf-open').className = ''; document.dispatchEvent(new Event('visibilitychange')); }")
+        check("a tab in the background: the button flashes once the page is seen", k0 == "" and k1 == "lf-flash" and page.evaluate(LOOK)["cls"] == "", [k0, k1])
 
         # Full screen inside the frame sizes the map itself: the page's height does not get in the way
         page.evaluate("""() => { const d = document.getElementById('lf-frame').contentDocument; d.querySelector('.lf-app').classList.add('lf-full'); }""")

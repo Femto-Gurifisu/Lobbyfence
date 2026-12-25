@@ -27,6 +27,8 @@ record() { echo "$1" > "$state/result.new" && mv "$state/result.new" "$state/res
 seconds() { cut -d. -f1 /proc/uptime; }
 
 # No .curlrc, HTTP fallback, insecure TLS or arbitrary redirect protocols.
+# (Only curl: OpenWrt's own uclient-fetch goes along when an HTTPS address sends it on to a
+# plain HTTP one, and can't be told not to. Without curl the page says how to get it.)
 fetch() ( # URL output max-bytes timeout
 	ulimit -f "$(( $3 / 512 + 1 ))" || exit 1
 	curl -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 4 \
@@ -38,6 +40,11 @@ release() {
 		awk -v installed="$installed" -v base="$base" -v file="$asset" \
 			-f "$share/release.awk" "$job/latest"
 }
+
+# ("type": FreshTomato's and Asuswrt-Merlin's shell has no "command -v" - every
+# tool was missing there. Their BusyBox has no sha256sum: OpenSSL's program is)
+have() { type "$1" >/dev/null 2>&1; }
+sha256() { if have sha256sum; then sha256sum "$1"; else openssl dgst -sha256 -r "$1"; fi; }
 
 read_version() { sed -n 's/^LF_VERSION="\([0-9.]*\)"$/\1/p' "$1"; }
 
@@ -79,7 +86,7 @@ worker() {
 	root="$job/tree/lobbyfence-install"
 	fetch "$base/v$version/$asset" "$job/download" "$size" 90 || return 1
 	[ "$(wc -c < "$job/download")" -eq "$size" ] || return 1
-	got="$(sha256sum "$job/download")" && [ "${got%% *}" = "$hash" ] || return 1
+	got="$(sha256 "$job/download")" && [ "${got%% *}" = "$hash" ] || return 1
 	unpack || return 1
 	# A concurrent manual install must not turn this into a downgrade.
 	[ "$(read_version "$main")" = "$installed" ] || return 1
@@ -88,7 +95,11 @@ worker() {
 	# CGI variables, LF_SOURCE, any test overrides, or a request's stdin.
 	(umask 022 && cd "$root" &&
 		env -i PATH="$PATH" HOME=/root /bin/sh "$installer") > "$state/install.log" 2>&1 &&
-		[ "$(read_version "$main")" = "$version" ] || { record install-error; return 0; }
+		[ "$(read_version "$main")" = "$version" ] || {
+			# (with too little room on the flash the installer changes nothing)
+			if grep -q "is the flash full" "$state/install.log"; then record install-space; else record install-error; fi
+			return 0
+		}
 	record "done $version"
 }
 
@@ -104,9 +115,10 @@ mkdir "$job" 2>/dev/null || reply busy
 trap cleanup EXIT
 if [ "$1" = check ]; then
 	rm -f "$state/offer"
-	for tool in curl sha256sum gzip tar awk; do
-		command -v "$tool" >/dev/null || reply requirements
+	for tool in curl gzip tar awk; do
+		have "$tool" || reply requirements
 	done
+	have sha256sum || have openssl || reply requirements
 	result="$(release)" || reply failed
 	[ "$result" != current ] || reply current
 	has_space || reply space

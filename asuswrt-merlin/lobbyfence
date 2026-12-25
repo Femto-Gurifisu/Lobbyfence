@@ -22,6 +22,25 @@
 # some firmware (Asus) runs scripts with umask 0
 umask 022
 
+# the SSH window a command was typed in can close: that ends nothing half way (a
+# restart would leave LobbyFence off), and not the learning loop started there.
+# Asus's shell has no job control, so all of it gets the window's SIGHUP - and its
+# BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
+trap '' HUP
+
+# the router's own programs come first and an add-on's (/opt: Entware) last, as
+# in everything the router starts itself. In an SSH session Entware puts its own
+# first - and its iptables doesn't know all this firmware's does.
+own_tools_first() {
+	local d own="" opt="" IFS=:
+	for d in $PATH; do
+		case "$d" in "") ;; /opt|/opt/*) opt="$opt:$d";; *) own="$own:$d";; esac
+	done
+	case "$own" in ?*) PATH="${own#:}$opt";; esac
+	export PATH
+}
+own_tools_first
+
 LF_HOME="${LF_HOME:-/jffs/addons/lobbyfence}"
 export LF_HOME
 export LF_SHARE="${LF_SHARE:-$LF_HOME/share}"
@@ -125,7 +144,11 @@ daemon_stop() {
 		kill "$p" 2>/dev/null
 		# it saves the learned servers on the way out
 		n=0
-		while loop_is "$p" && [ "$n" -lt 30 ]; do sleep 1; n=$((n + 1)); done
+		# (looked at every fifth of a second, where the router can wait so short a time; 30 s at most)
+		while loop_is "$p" && [ "$n" -lt 150 ]; do
+			usleep 200000 2>/dev/null || sleep 0.2 2>/dev/null || { sleep 1; n=$((n + 4)); }
+			n=$((n + 1))
+		done
 		if loop_is "$p" && kill -9 "$p" 2>/dev/null && [ -n "$request" ]; then
 			echo "$request KILL" > "$LF_RUN/daemon.request"
 		fi
@@ -175,7 +198,8 @@ svc_busy() {
 	return 1
 }
 
-cron_on() { have cru && cru a lobbyfence "* * * * * $SELF watchdog"; }
+# (cru is a script of the firmware's own: a window that closes can still cut it off)
+cron_on() { have cru && { cru a lobbyfence "* * * * * $SELF watchdog" || cru a lobbyfence "* * * * * $SELF watchdog"; }; }
 cron_off() { have cru && cru d lobbyfence; }
 
 # ---------------------------------------------------------------- web data
@@ -187,6 +211,35 @@ jstr() {
 		function rep(s, a, b,   n, p, i, o) { n = split(s, p, a); o = p[1]; for (i = 2; i <= n; i++) o = o b p[i]; return o }
 		{ s = rep($0, "\\", "\\\\"); s = rep(s, "\"", "\\\""); s = rep(s, "\t", "\\t"); s = rep(s, "\r", "\\r"); s = rep(s, "<", "\\u003c")
 		  print (NR > 1 ? "\\n" : "") s }'
+}
+
+# a file on the flash gets new contents: all of them, or it stays as it is (as
+# in functions.sh). The add-on settings file is everybody's: on a full flash
+# "sed -i" would have left it empty
+flash_edit() { # file command [argument...]
+	local f="$1" new nl="
+"
+	shift
+	new="$("$@" < "$f" && echo "#lf-all")"
+	case "$new" in *"#lf-all") new="${new%"#lf-all"}"; new="${new%"$nl"}";; *) return 1;; esac
+	_flash_text 2>/dev/null > "$f.tmp" && _flash_text | cmp -s - "$f.tmp" && _flash_sync "$f.tmp" && mv "$f.tmp" "$f" && return 0
+	rm -f "$f.tmp"
+	return 1
+}
+# A new file's contents onto the flash for good, before it takes the old one's
+# place: on UBIFS (newer Asus routers) a power cut in the half minute after a
+# save left an empty file otherwise.
+_flash_sync() { # file
+	if type fsync >/dev/null 2>&1; then fsync "$1"; elif sync --help 2>&1 | grep -q FILE; then sync "$1"; fi 2>/dev/null
+	return 0
+}
+# (its $new, as a here-document: in Asuswrt-Merlin's shell "printf" and "[" are
+# programs, and a program takes no more than 128 KB)
+_flash_text() {
+	case "$new" in '') return 0;; esac
+	cat <<EOF
+$new
+EOF
 }
 
 # atomically replace a file the web page reads
@@ -432,9 +485,8 @@ web_run() { # id file
 			# (a rule clicked on the map meanwhile is kept)
 			sed 1d "$in" > "$LF_RUN/web.ops"
 			if [ -s "$LF_RUN/web.ops" ]; then
-				if ! awk -v mode=ops -v opsfile="$LF_RUN/web.ops" -f "$CONF_AWK" "$LF_CONF_FILE" > "$LF_CONF_FILE.new" 2> "$err" || \
-					! mv "$LF_CONF_FILE.new" "$LF_CONF_FILE"; then
-					rm -f "$LF_CONF_FILE.new"
+				if ! flash_edit "$LF_CONF_FILE" awk -v mode=ops -v opsfile="$LF_RUN/web.ops" -f "$CONF_AWK" 2> "$err"; then
+					[ -s "$err" ] || echo "could not save the settings - is JFFS full? Nothing was changed" > "$err"
 					answer "$id" 1 "$out" "$err"; return
 				fi
 			fi
@@ -458,11 +510,14 @@ web_cmd() {
 	line="$(grep '^lobbyfence_cmd ' "$CUSTOM" | head -n 1)"
 	[ -n "$line" ] || return 0
 	# take it out again (the settings file holds 8 KB for all add-ons)
-	sed -i '/^lobbyfence_cmd /d' "$CUSTOM"
+	flash_edit "$CUSTOM" sed '/^lobbyfence_cmd /d'
 	set -f; set -- $line; set +f
 	id="$2"; part="$3"
 	case "$id" in ''|*[!A-Za-z0-9]*) return 0;; esac
 	[ "${#id}" -le 24 ] || return 0
+	# (still in there, as JFFS is full: done once, not with every event that follows)
+	[ "$(cat "$LF_RUN/web.last" 2>/dev/null)" = "$id $part" ] && return 0
+	echo "$id $part" > "$LF_RUN/web.last"
 	n="${part%/*}"; cnt="${part#*/}"
 	case "$n$cnt" in ''|*[!0-9]*) answer_err "$id" "bad request"; return;; esac
 	[ "$n" -ge 1 ] && [ "$n" -le "$cnt" ] && [ "$cnt" -le 200 ] || { answer_err "$id" "bad request"; return; }
@@ -497,6 +552,9 @@ debug_extra() {
 
 do_start() {
 	run_dir
+	# what the firewall tools can do is asked again (the answers are kept for the
+	# later commands): one from before can be another program's - see own_tools_first
+	[ -n "$(daemon_pid)" ] || rm -f "$LF_RUN"/target.* "$LF_RUN"/xtw.* "$LF_RUN/skiplog.load"
 	cron_on
 	if enabled; then
 		"$MAIN" apply

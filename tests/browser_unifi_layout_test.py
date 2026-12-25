@@ -55,7 +55,7 @@ def main():
                   body="", headers={"Access-Control-Allow-Origin": "*"}))
         ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                   body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.1"}',
+        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.2"}',
                   headers={"Access-Control-Allow-Origin": "*"}))
         page = ctx.new_page()
         errors = []
@@ -80,13 +80,12 @@ def main():
         for mode in ("setBorderless", "setFull") * 3:
             page.evaluate("(m) => window.__lfview[m](true)", mode)
             page.wait_for_timeout(250)
-            # (Borderless / Full screen size the map themselves: a height of the page's own
-            # left set then is what stays behind when they are left - test26's bug)
-            inside.append(page.evaluate("document.documentElement.style.getPropertyValue('--lf-maph')"))
+            # (Borderless / Full screen size the map themselves: down to the window's bottom)
+            inside.append(page.evaluate("Math.round(innerHeight - document.querySelector('.lf-mapwrap').getBoundingClientRect().bottom)"))
             page.evaluate("(m) => window.__lfview[m](false)", mode)
             page.wait_for_timeout(350)
             heights.append(geo())
-        check("in Borderless and Full screen the page sets no height of its own", all(v == "" for v in inside), inside)
+        check("in Borderless and Full screen the map reaches down to the window's bottom (its own height doesn't get in the way)", all(0 <= v <= 12 for v in inside), inside)
         check("Borderless and Full screen in and out (3 times each): the map exactly as tall as before, every time",
               all(abs(h["map"] - g0["map"]) <= 2 and h["scroll"] <= 0 for h in heights), [g0] + heights)
 
@@ -97,7 +96,25 @@ def main():
         page.set_viewport_size({"width": 900, "height": 800})
         page.wait_for_timeout(400)
         check("a narrow window (panel under the map): left to the map page's own sizes",
-              page.evaluate("document.documentElement.style.getPropertyValue('--lf-maph')") == "", page.evaluate("document.documentElement.style.cssText"))
+              page.evaluate("document.querySelector('.lf-app').style.getPropertyValue('--lf-maph')") == "", page.evaluate("document.querySelector('.lf-app').style.cssText"))
+
+        # the Debug report's text box: in the page's colours, dark on a dark computer (it was a white box)
+        look = '''() => { const t = [...document.querySelectorAll('.lf-debug-text')].find(e => e.offsetParent), c = t && getComputedStyle(t);
+            const lum = (v) => { const [r, g, b] = v.match(/[\\d.]+/g).map(Number).slice(0, 3).map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+            if (!t) return null; const b = lum(c.backgroundColor), f = lum(c.color); return { back: b, contrast: (Math.max(b, f) + .05) / (Math.min(b, f) + .05) }; }'''
+        page.set_viewport_size({"width": 1500, "height": 1000})
+        page.evaluate("[...document.querySelectorAll('.lf-tools .lf-btn')].find(b => /Debug/.test(b.textContent)).click()")
+        page.wait_for_function("[...document.querySelectorAll('.lf-debug-text')].some(e => e.offsetParent)", timeout=15000)
+        seen = {}
+        for scheme in ("dark", "light"):
+            page.emulate_media(color_scheme=scheme)
+            page.wait_for_timeout(100)
+            seen[scheme] = page.evaluate(look)
+        check("the Debug report's text box follows the page: dark on a dark computer, light on a light one, easy to read",
+              seen["dark"]["back"] < 0.05 and seen["light"]["back"] > 0.8 and all(v["contrast"] >= 7 for v in seen.values()), seen)
+        pages = ("unifi/www/index.html", "ddwrt/www/index.html", "asuswrt-merlin/www/lobbyfence/app.asp", "freshtomato/www/lobbyfence/app.asp")
+        rules = {f: [l for l in (ROOT / f).read_text().splitlines() if l.startswith("textarea.lf-debug-text {")] for f in pages}
+        check("...on every router's page", all(len(r) == 1 for r in rules.values()) and len({r[0] for r in rules.values()}) == 1, rules)
         check("no JavaScript errors", not errors, errors)
         browser.close()
     print("ALL UNIFI LAYOUT TESTS PASSED" if all(results) else "SOME UNIFI LAYOUT TESTS FAILED")

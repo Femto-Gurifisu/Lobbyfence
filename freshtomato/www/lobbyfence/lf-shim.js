@@ -2,27 +2,50 @@
  * LobbyFence on FreshTomato - a small stand-in for the parts of LuCI's
  * JavaScript API that LobbyFence's pages use (E, _, L, uci, fs, ui, rpc, poll,
  * network, view). The map page is the very same file as on OpenWrt; here it
- * talks to the router through /ext/cgi-bin/lobbyfence.cgi.
+ * talks to the router through /ext/cgi-bin/lobbyfence.cgi (cgiUrl below).
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 (function(window, document) {
 'use strict';
 
 window.LF_PLATFORM = window.LF_PLATFORM || 'tomato';
-var CGI = window.LF_CGI || '/ext/cgi-bin/lobbyfence.cgi';
 
 /* ------------------------------------------------------------- router link */
 
-function call(cmdline, data) {
+/* FreshTomato 2026.6 and newer run a script only with the id its pages carry (nvram http_id)
+   in the address as well - without it they hang up, with no answer. Older ones don't look at
+   it. (DD-WRT's and UniFi OS's pages say where theirs is: LF_CGI) */
+function cgiUrl() {
+	return window.LF_CGI || '/ext/cgi-bin/lobbyfence.cgi?_http_id=' + encodeURIComponent(String(window.LF_TOKEN || ''));
+}
+/* ...and after a restart the router can have a new one: looked up in LobbyFence's page there.
+   -> true when it is another one now */
+function newId() {
+	return window.fetch('/ext/lobbyfence/app.asp', { credentials: 'same-origin', cache: 'no-store' }).then(function(r) {
+		return r.ok ? r.text() : '';
+	}).then(function(t) {
+		var m = /http_id['"]?\s*:\s*['"]([^'"]+)['"]/.exec(t);
+		if (!m || m[1] === String(window.LF_TOKEN))
+			return false;
+		window.LF_TOKEN = m[1];
+		return true;
+	}).catch(function() { return false; });
+}
+
+function call(cmdline, data, again) {
 	var body = String(window.LF_TOKEN || '') + '\n' + cmdline + '\n' + (data || '');
 	var headers = { 'Content-Type': 'text/plain' };
 	/* (UniFi OS, behind UniFi's sign-in: UniFi's CSRF token on every request, as
 	   UniFi's own pages send it - UniFi's web server checks it; a new one comes
 	   back with the answers) */
 	if (window.LF_CSRF) headers['X-Csrf-Token'] = window.LF_CSRF;
-	return window.fetch(CGI, {
+	/* (the settings: given up after 30 s without an answer - one save waits for the other,
+	   and a request can get lost on Wi-Fi or when the router restarts) */
+	var stop = window.AbortController && /^(config|stage|revert)\b/.test(cmdline) ? new window.AbortController() : null,
+	    timer = stop && window.setTimeout(function() { stop.abort(); }, 30000);
+	return window.fetch(cgiUrl(), {
 		method: 'POST', body: body, credentials: 'same-origin', cache: 'no-store',
-		headers: headers
+		headers: headers, signal: stop ? stop.signal : undefined
 	}).then(function(r) {
 		var c = window.LF_UNIFI_LOGIN && (r.headers.get('X-Updated-Csrf-Token') || r.headers.get('X-Csrf-Token'));
 		if (c) window.LF_CSRF = c;
@@ -36,9 +59,22 @@ function call(cmdline, data) {
 		try { d = JSON.parse(t); } catch (e) { throw new Error(_('Unexpected answer from the router')); }
 		if (d && d.signin && typeof window.LF_ON_SIGNIN === 'function')
 			window.LF_ON_SIGNIN();
-		if (d && d.error)
-			throw new Error(d.error);
+		if (d && d.error) {
+			var e = new Error(d.error);
+			e.oldId = !!d.signin;
+			throw e;
+		}
+		window.clearTimeout(timer);
 		return d;
+	}).catch(function(err) {
+		window.clearTimeout(timer);
+		if (err && err.name === 'AbortError')
+			throw new Error(_('no answer'));
+		/* (FreshTomato: it hung up, or the script says the id is an old one - it did nothing
+		   then. With the new one, once more) */
+		if (!window.LF_CGI && !again && err && (err.oldId || err.name === 'TypeError'))
+			return newId().then(function(is) { if (is) return call(cmdline, data, true); throw err; });
+		throw err;
 	});
 }
 
@@ -57,7 +93,9 @@ var cgiTransport = {
 		var merged;
 		return call('config').then(function(d) {
 			merged = replay(parseConfig(d.text), ops);
-			return call('stage', serializeConfig(merged));
+			var text = serializeConfig(merged);
+			/* (with its length in bytes: the router can tell when a part of it is missing) */
+			return call('stage ' + unescape(encodeURIComponent(text)).length, text);
 		}).then(function(d) { return { secs: merged, staged: !!d.staged }; });
 	},
 	apply: function() { return call('apply'); },
@@ -293,17 +331,27 @@ var uci = {
 	},
 	/* LuCI's "Save": the changes go to the router, but are not applied yet.
 	 * They are replayed onto the router's current file, then the page's copy
-	 * is that result (plus anything changed while this was under way) */
+	 * is that result (plus anything changed while this was under way).
+	 * One after the other: two at the same time would both start from the
+	 * file as it was, and the second would take the first one's changes out
+	 * again (Save & Apply pressed a second after a change, on a slow router) */
 	save: function() {
-		var self = this, ops = this.ops;
+		var self = this, before = this.saving, p, end;
 		if (!this.data.lobbyfence) return Promise.resolve();
-		this.ops = [];
-		this.dirty = false;
-		return T.save(ops).then(function(d) {
-			self.data.lobbyfence = replay(d.secs, self.ops);
-			self.staged = !!d.staged;
-			updateIndicator();
-		}, function(err) { self.ops = ops.concat(self.ops); self.dirty = true; throw err; });
+		function run() {
+			var ops = self.ops;
+			if (before && !ops.length) return;   /* (the one before took everything along) */
+			self.ops = [];
+			self.dirty = false;
+			return T.save(ops).then(function(d) {
+				self.data.lobbyfence = replay(d.secs, self.ops);
+				self.staged = !!d.staged;
+				updateIndicator();
+			}, function(err) { self.ops = ops.concat(self.ops); self.dirty = true; throw err; });
+		}
+		p = before ? before.then(run) : run();
+		end = this.saving = p.catch(function() {}).then(function() { if (self.saving === end) self.saving = null; });
+		return p;
 	},
 	changes: function() {
 		return Promise.resolve(this.staged ? { lobbyfence: [ [ 'set', 'lobbyfence' ] ] } : {});
@@ -317,9 +365,15 @@ var uci = {
 			return r;
 		});
 	},
+	/* (after a save that is still under way: it would put its changes back) */
 	revert: function() {
 		var self = this;
-		return T.revert().then(function() { self.staged = false; self.ops = []; });
+		this.ops = [];
+		return Promise.resolve(this.saving).then(function() { return T.revert(); }).then(function() {
+			self.staged = false;
+			self.ops = [];
+			self.dirty = false;
+		});
 	}
 };
 
@@ -447,6 +501,12 @@ var poll = {
 };
 
 var network = { getHostHints: function() { return Promise.resolve(null); } };
+
+/* Escape: a window's Cancel / Close (the Map page does that itself, and stops the key there) */
+document.addEventListener('keydown', function(ev) {
+	var b = ev.key === 'Escape' && document.body.classList.contains('modal-overlay-active') && document.querySelector('.modal [data-modal-cancel]');
+	if (b) b.click();
+});
 
 /* ------------------------------------------------------------------ view */
 

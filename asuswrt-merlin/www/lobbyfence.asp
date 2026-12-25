@@ -29,7 +29,14 @@
 <script src="/user/lobbyfence/lf-i18n.js?v=@LFVER@"></script>
 <style>
 	#lf-frame { display: block; width: 100%; height: 900px; border: 0; background: transparent; border-radius: 4px; }
-	#lf-open { float: right; font-size: 12px; color: #FFCC00; }
+	/* the way to the map's own window: a button nobody misses */
+	#FormTitle #lf-open { float: right; position: relative; z-index: 1; margin: -6px 4px 0 14px; padding: 6px 14px; border: 1px solid #a86f00;
+		border-radius: 6px; background: #ffc21a; color: #1d1600; font: bold 13px/1.3 Arial, Helvetica, sans-serif; text-shadow: none;
+		white-space: nowrap; text-decoration: none; }
+	#FormTitle #lf-open:hover, #FormTitle #lf-open:focus { background: #ffd968; }
+	@keyframes lf-flash { 0% { background: #fff6d6; box-shadow: 0 0 0 0 rgba(255, 140, 0, .95); } 75% { box-shadow: 0 0 0 13px rgba(255, 140, 0, 0); } }
+	#FormTitle #lf-open.lf-flash { animation: lf-flash 1.5s ease-out 10; }
+	@media (prefers-reduced-motion: reduce) { #FormTitle #lf-open.lf-flash { animation: none; } }
 	#lf-phone { display: none; margin: 8px 0 10px; padding: 14px; border-radius: 6px; background: #FFCC00; color: #000;
 		font-size: 28px; line-height: 1.3; text-align: center; font-weight: bold; text-decoration: none; }
 </style>
@@ -67,6 +74,14 @@ function lfPhone() {
 	var phone = false;
 	try { phone = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820; } catch (e) {}
 	if (phone) document.getElementById('lf-phone').style.display = 'block';
+	else lfFlash();
+}
+/* the button to the full window flashes for 15 seconds once the page is seen, or until it is pointed at */
+function lfFlash() {
+	var a = document.getElementById('lf-open');
+	if (document.hidden) { document.addEventListener('visibilitychange', lfFlash, { once: true }); return; }
+	a.className = 'lf-flash';
+	a.onmouseenter = a.onfocus = function() { a.className = ''; };
 }
 /* the map page starts only once the router has drawn its menu: show_menu()
    moves the page's content into a new box (browser_compatibility), and a frame
@@ -123,7 +138,7 @@ function initial() {
 <tr>
 <td bgcolor="#4D595D" colspan="3" valign="top">
 <div>&nbsp;</div>
-<div class="formfonttitle">LobbyFence <a id="lf-open" href="/user/lobbyfence/app.asp" target="_blank" data-lf-i18n>open full window &#x2197;</a></div>
+<div class="formfonttitle">LobbyFence <a id="lf-open" href="/user/lobbyfence/app.asp" target="_blank" data-lf-i18n>Open full window &#x2197;</a></div>
 <div style="margin:10px 0 10px 5px;" class="splitLine"></div>
 <div class="formfontdesc" data-lf-i18n>Game servers by region: which servers your games may use, on a map. Changes take effect with Save &amp; Apply inside the page.</div>
 <a id="lf-phone" href="/user/lobbyfence/app.asp" data-lf-i18n>On a phone? Open LobbyFence in phone layout &#x2197;</a>

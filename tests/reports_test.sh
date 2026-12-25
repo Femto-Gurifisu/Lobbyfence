@@ -29,8 +29,21 @@ fw_zone_servers() { :; }; fw_zone_mip() { :; }; fw_load_sets() { :; }; fw_overri
 fw_seen() { :; }
 fw_now() { :; }; fw_open_left() { echo 0; }; counters_load() { COUNTERS=""; }
 fw_status_json() { printf '"platform":"stub",'; }
-fw_debug() { echo "table inet lobbyfence {"; echo "  ip saddr 192.168.1.100 ether saddr 30:c5:99:aa:bb:01 ip daddr != 192.168.0.0/16 counter"; echo "  ip6 saddr fe80::/10 accept"; echo "}"; }
+fw_debug() {
+	echo "traffic control:"; echo "qdisc noqueue 0: dev lo root refcnt 2"; echo "qdisc mq 0: dev eth1 root"; echo "qdisc cake 8001: dev eth0 root bandwidth 80Mbit"
+	echo "table inet lobbyfence {"; echo "  ip saddr 192.168.1.100 ether saddr 30:c5:99:aa:bb:01 ip daddr != 192.168.0.0/16 counter"; echo "  ip6 saddr fe80::/10 accept"
+	# (long, from a program that complains when its reader stops early - as OpenWrt's "head" did)
+	( trap '' PIPE; awk 'BEGIN { for (i = 1; i <= 5000; i++) print "  rule " i " of jamie_s_ps5" }' | head -n 5000 )
+	echo "}"
+}
 EOF
+# (Asus's firmware version looks like an address)
+cat > "$W/bin/nvram" <<'EOF'
+#!/bin/sh
+case "$2" in firmver) echo 3.0.0.4;; buildno) echo 388.11;; esac
+EOF
+chmod +x "$W/bin/nvram"
+echo "90000.00 1.00" > "$W/uptime"
 # everything a real router could hold that says who or where someone is
 cat > "$W/lobbyfence.conf" <<EOF
 config globals 'globals'
@@ -85,7 +98,7 @@ pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; FAIL=1; }
 lf() { env -i PATH="$W/bin:$W/bb" LF_SHARE="$W/share" LF_FW=stub LF_FUNCTIONS="$W/share/functions.sh" LF_CONF_FILE="$W/lobbyfence.conf" \
 	LF_RUN="$W/run" LF_DATA_DEFAULT="$W/data" LF_LEASES="$W/leases" LF_HOSTNAME_FILE="$W/hostname" \
-	LF_DEBUG_EXTRA="$EXTRA" LF_REPORT_URL="http://127.0.0.1:$PORT/forms/d/e/r/formResponse" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@"; }
+	LF_DEBUG_EXTRA="$EXTRA" LF_PROC_UPTIME="$W/uptime" LF_REPORT_URL="http://127.0.0.1:$PORT/forms/d/e/r/formResponse" "$BB" sh "$REPO/files/usr/sbin/lobbyfence" "$@"; }
 posts() { [ -f "$W/form.log" ] && wc -l < "$W/form.log" | tr -d ' ' || echo 0; }
 # the learning loop for a moment: until the form got answer number $1 (or a few seconds)
 run_loop() {
@@ -127,6 +140,8 @@ PY
 }
 
 # --- what a report holds
+# (the learning loop's last step can name a zone)
+echo "updating the firewall's server lists: sorting jamie_s_ps5's servers by the region" > "$W/run/phase"
 out="$(lf reports preview 2>"$W/err.log")"; rc=$?
 echo "$out" > "$W/preview.txt"
 [ $rc = 0 ] && [ "$(echo "$out" | head -n 2 | tr '\n' '|')" = "lobbyfence-report 1|reason: preview|" ] \
@@ -148,6 +163,46 @@ grep -q 'ip daddr != 192.168.0.0/16' "$W/preview.txt" && grep -q 'ip6 saddr fe80
 	&& pass "a private network with its prefix stays (the firewall rules still read)" || fail "rules: $(grep -E 'daddr|ip6 saddr' "$W/preview.txt")"
 [ "$(wc -c < "$W/preview.txt")" -le 40000 ] && grep -q '^==== End of report' "$W/preview.txt" \
 	&& pass "whole and at most 40 KB ($(wc -c < "$W/preview.txt") bytes)" || fail "size $(wc -c < "$W/preview.txt"), end missing?"
+grep -q "^last step: updating the firewall's server lists: sorting zone1's servers by the region" "$W/preview.txt" \
+	&& pass "the learning loop's last step: without the zone's own name" || fail "last step: $(grep '^last step' "$W/preview.txt")"
+grep -q '^  rule 200 of zone1' "$W/preview.txt" && ! grep -q '^  rule 300 ' "$W/preview.txt" && grep -q '^\.\.\. ([0-9]* more lines)' "$W/preview.txt" \
+	&& ! grep -q -e 'I/O error' -e 'Broken pipe' "$W/preview.txt" && pass "a long firewall part: cut with a note, no program complaining about it" \
+	|| fail "firewall part: $(grep -n -e 'rule 2[0-9][0-9] ' -e 'more lines' -e 'error' -e 'pipe' "$W/preview.txt" | tail -n 5)"
+[ "$(grep -n -e '^==== Files' -e '^==== Processes' -e '^==== Firewall' -e '^==== End' "$W/preview.txt" | sed 's/.*==== //' | tr '\n' ' ')" = "Files Processes Firewall End of report " ] \
+	&& pass "the firewall part comes last (a report too long loses its end)" || fail "order: $(grep '^====' "$W/preview.txt" | tr '\n' ' ')"
+grep -q '^qdisc cake 8001: dev eth0' "$W/preview.txt" && ! grep -q -e '^qdisc noqueue' -e '^qdisc mq' "$W/preview.txt" && grep -q 'default queue: left out' "$W/preview.txt" \
+	&& pass "network devices with the default queue take no room" || fail "qdiscs: $(grep qdisc "$W/preview.txt")"
+grep -q '^nvram firmver: 3_0_0_4$' "$W/preview.txt" && grep -q '^nvram buildno: 388.11$' "$W/preview.txt" \
+	&& pass "Asus's firmware version is not taken for an address" || fail "firmware version: $(grep '^nvram' "$W/preview.txt")"
+# OpenWrt's listing: nft prints every set over several lines, all of them before the first rule
+{
+	sed -n '/^nft_short() {/,/^}/p' "$REPO/files/usr/share/lobbyfence/fw-nft.sh"
+	echo 'nft_short 400 < "$1"; echo "--"; nft_short 10 < "$1"; echo "--"; echo "Error: No such file or directory" | nft_short 400'
+} > "$W/nft_short.sh"
+python3 - "$W/listing" <<'PY'
+import sys
+out = ["table inet lobbyfence {"]
+for z in "123":
+    for s in range(1, 18):
+        out += [f"\tset z_{z}_s{s} {{", "\t\ttype ipv4_addr", "\t\tsize 65535", "\t\tflags dynamic,timeout", "\t}", ""]
+for z in "123":
+    for c in range(1, 7):
+        out += [f"\tchain z_{z}_c{c} {{", "\t\tudp dport { 3074, 30000-45000 } return", "\t\tdrop", "\t}", ""]
+out += ["\tchain forward {", "\t\ttype filter hook forward priority -5; policy accept;", "\t}", "}"]
+open(sys.argv[1], "w").write("\n".join(out) + "\n")
+PY
+env PATH="$W/bb" "$BB" sh "$W/nft_short.sh" "$W/listing" > "$W/short.txt" 2>&1
+python3 - "$W/short.txt" <<'PY' && pass "OpenWrt's firewall listing: every rule first, then each set on a line of its own" || fail "nft listing: $(head -c 400 "$W/short.txt")"
+import sys
+full, cut, err = open(sys.argv[1]).read().split("--\n")
+l = full.splitlines()
+first = next(i for i, x in enumerate(l) if x.startswith("\tset "))
+assert l[:3] == ["table inet lobbyfence {", "\tchain z_1_c1 {", "\t\tudp dport { 3074, 30000-45000 } return"], l[:3]
+assert sum(x.startswith("\tchain ") for x in l[:first]) == 19 and "\t\ttype filter hook forward priority -5; policy accept;" in l[:first]
+assert len(l) - first == 51 and l[first] == "\tset z_1_s1: type ipv4_addr, size 65535, flags dynamic,timeout", l[first]
+assert cut.splitlines()[-1] == f"... ({len(l) - 10} more lines)" and len(cut.splitlines()) == 11, cut
+assert err == "Error: No such file or directory\n", err
+PY
 no_scratch() {
 	for f in "$W/run"/report.*; do
 		case "$f" in *.raw|*.names|*.generic|*.alias|*.sig|*.preview|*.body|*.txt) [ ! -f "$f" ] || return 1;; esac
@@ -238,6 +293,10 @@ run_loop 4 6
 
 # --- the weekly one
 echo $(($(date +%s) - 5)) > "$W/data/reports.next"
+echo "600.00 1.00" > "$W/uptime"
+run_loop 4 6
+[ "$(posts)" = 3 ] && pass "a weekly one due while the router just started waits until it is up for an hour" || fail "weekly right after the start: posts $(posts)"
+echo "3700.00 1.00" > "$W/uptime"
 run_loop 4
 nx="$(cat "$W/data/reports.next")"; now="$(date +%s)"
 [ "$(posts)" = 4 ] && tail -n 1 "$W/form.log" | grep -q 'reason: weekly' && [ "$nx" -ge $((now + 604800 - 10900)) ] && [ "$nx" -le $((now + 604800 + 10900)) ] \
