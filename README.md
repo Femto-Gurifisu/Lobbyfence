@@ -8,7 +8,7 @@ circles and polygons you draw on a map, country codes, or any mix of them.
 Zones filter **strictly** by default: only servers located inside your region
 (or allowed by you) get through.
 
-https://github.com/user-attachments/assets/9effa941-76af-4a43-a172-32797c01a261
+https://github.com/user-attachments/assets/373c5811-f2d1-493d-8e74-36845f57de1a
 
 > **Use at your own risk.** LobbyFence runs as root on your router and changes
 > its firewall. It is free software with **no warranty**: the author is not
