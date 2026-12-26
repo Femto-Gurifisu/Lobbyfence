@@ -911,7 +911,7 @@ type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-
 | Preset | Ports | Source |
 |--------|-------|--------|
 | Any game | UDP 1024-65535 (server side) | - |
-| Any mobile game | TCP 443, 3013, 5001, 5003, 9001, 9330-9340, 10001-10094, 10514, 17500, 18082, 30000-30999, 39003, 39698, 39779, 65010, 65050 (server side); starts in Enforce | 443 / 65010 / 65050: official - [Activision](https://support.activision.com/content/atvi/support/web/en/articles/ports-used-for-call-of-duty-games.html) (CoD: Mobile); the rest: community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports) |
+| Any mobile game | TCP 443, 3013, 5001, 5003, 9001, 9330-9340, 10001-10094, 10514, 17500, 18082, 30000-30999, 39003, 39698, 39779, 65010, 65050 (server side); starts in Enforce | 443 / 65010 / 65050: official - [Activision](https://support.activision.com/content/atvi/support/web/en/articles/ports-used-for-call-of-duty-games.html) (CoD: Mobile); the rest: community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9), [OpenWrt forum](https://forum.openwrt.org/t/port-forward-mobile-legends-port/71959) |
 | Custom | your own ports and name | - |
 | Apex Legends | PC: UDP 7700-7799, 8100-8199, 9000-9099, 10000-10599, 10700-10899, 15000-15099, 22200-22299, 27000-27199, 49000-49099 · PlayStation: UDP 1000-1099, 1900-1999, 3000-3199, 7700-7799, 8100-8199, 10000-10999, 27000-27199, 27500-27599, 34100-34199 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) | players' routers (EA's own list - 1024-1124, 37000-40000 - misses the match ports) |
 | Call of Duty series (the ports Activision lists for Black Ops 7/6, Warzone and MW III) | UDP 3074-3079, either side | official - [Activision](https://support.activision.com/content/atvi/support/web/en/articles/ports-used-for-call-of-duty-games.html) |
@@ -920,7 +920,7 @@ type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-
 | League of Legends | UDP 5000-5500 | official - Riot, via [British Esports](https://britishesports.org/wp-content/uploads/2023/02/PORT-IP-24-25.pdf) |
 | Minecraft | TCP 25565 (Java Edition), UDP 19132-19133 (Bedrock Edition: consoles, phones, Windows) - the servers' default ports; a server on another port: add it with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) | official - Mojang's defaults ([Bedrock server](https://learn.microsoft.com/en-us/minecraft/creator/documents/bedrockserver/server-properties)) |
 | Overwatch (Overwatch 2 until 2026) | PlayStation: UDP 26500-26599 · PC, Xbox and Nintendo Switch: UDP 3478-3479, 5060, 5062, 6250, 12000-64000 (wide range) | players' routers (PlayStation); official - Blizzard, via [NASEF](https://www.nasef.org/overwatch-it-help-page) (PC, Xbox, Nintendo Switch) |
-| Rainbow Six Siege X | UDP 3074, 6015, 10000-10099 | community - [Netduma forum](https://forum.netduma.com/topic/38151-duma-not-recognizing-rainbow-six-siege-xr1000/), [IPFire forum](https://community.ipfire.org/t/rainbow-six-siege-server/4361) |
+| Rainbow Six Siege X | UDP 3074, 6015, 10000-10099 | community - [IPFire forum](https://community.ipfire.org/t/rainbow-six-siege-server/4361) |
 | Roblox (PC, console and mobile) | UDP 49152-65535 (wide range) | official - [Roblox](https://en.help.roblox.com/hc/articles/203312880) |
 | Rocket League | UDP 7000-9000 | official - Psyonix, via [British Esports](https://britishesports.org/wp-content/uploads/2023/02/PORT-IP-24-25.pdf) |
 | Rockstar Games (GTA Online, Red Dead Online) | UDP 6672, 61455-61458, either side - peer-to-peer, see below | official - Rockstar ([GTA Online](https://support.rockstargames.com/articles/52C2oBx4yUOClVNK6enH8z), [Red Dead Online](https://support.rockstargames.com/articles/3LzU9sNfbcR8Z2sZ8gpFLH/red-dead-online-pc-connection-troubleshooting)) |
@@ -931,12 +931,12 @@ type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-
 | **Fighting games:** Street Fighter 6 | UDP 30840-30859, 30870-30879, either side - peer-to-peer, see below | community - Capcom's ports, via [portforward.com](https://portforward.com/street-fighter-6/) |
 | Dragon Ball Xenoverse 2 (peer-to-peer, see below) | PC: UDP 3400-3499, 4100-4299, 27000-27199 · PlayStation: UDP 1900-2099, 3300-3499, 3600-3699, 8500-8599, 8700-8799, 9500-9599, 22700-22799, 23900-23999, 31500-31599, 32400-32499, 40800-40899, 43400-43499, 45400-45499, 47400-47499, 52200-52499, 54800-54899, 56200-56299, 57800-57899, 59400-59499, 60000-60099 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) | players' routers |
 | **Fighting games:** Dragon Ball: Sparking! ZERO, Guilty Gear -Strive-, Mortal Kombat 1, Super Smash Bros. Ultimate, TEKKEN 8 | UDP 1024-65535 (server side) - peer-to-peer, see below; their match ports aren't published or measured yet: narrow the zone with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) after a few matches | - |
-| Arena of Valor | UDP/TCP 10001-10094, 17000 | community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports) |
+| Arena of Valor | UDP/TCP 10001-10094, 17000 | community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9) |
 | Call of Duty: Mobile | UDP 7500-8000 | official - [Activision](https://support.activision.com/content/atvi/support/web/en/articles/ports-used-for-call-of-duty-games.html) |
-| Clash Royale / Clash of Clans | UDP/TCP 9330-9340 | community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports) |
-| Free Fire | UDP 10001-10012 | community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports) |
-| Mobile Legends: Bang Bang | UDP/TCP 5001, 5003, 9001, 30000-30999 | community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports), [OpenWrt forum](https://forum.openwrt.org/t/port-forward-mobile-legends-port/71959) |
-| PUBG Mobile | UDP 10010-20002 | community - [Netduma forum list](https://forum.netduma.com/topic/55803-list-of-mobile-games-and-its-ports) |
+| Clash Royale / Clash of Clans | UDP/TCP 9330-9340 | community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9) |
+| Free Fire | UDP 10001-10012 | community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9) |
+| Mobile Legends: Bang Bang | UDP/TCP 5001, 5003, 9001, 30000-30999 | community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9), [OpenWrt forum](https://forum.openwrt.org/t/port-forward-mobile-legends-port/71959) |
+| PUBG Mobile | UDP 10010-20002 | community - [game port list](https://gist.github.com/renomureza/f990392f4f3c78b83bb8a0bb42a438f9) |
 
 *Open for server tests* is filled in per game: Apex Legends and Fortnite
 (PC/console and mobile) 2 (raise it if needed); Call of Duty, Call of Duty:
