@@ -29,6 +29,26 @@ STYLE = {"version": 8, "sources": {}, "layers": [{"id": "background", "type": "b
 SAT_TILE = (0x1a, 0x2a, 0x4a)
 
 
+def side_seam(page):
+    """Satellite on a map far wider than tall: the columns from the sea at the left across the photo's edge, each averaged
+    from top to bottom (clear of the zoom buttons)."""
+    import io
+    from PIL import Image
+    g = page.evaluate("""(() => { const m = window.view.map, c = m.getCanvas().getBoundingClientRect(),
+        n = parseInt(getComputedStyle(document.querySelector('.lf-app')).getPropertyValue('--lf-sea').trim().slice(1), 16);
+        return { left: c.left, top: c.top, w: c.width, h: c.height, edge: m.project([-180, 0]).x, fade: m.project([-175, 0]).x,
+                 sea: [n >> 16, (n >> 8) & 255, n & 255] }; })()""")
+    im = Image.open(io.BytesIO(page.screenshot(clip={"x": g["left"], "y": g["top"], "width": g["w"], "height": g["h"]}))).convert("RGB")
+    px = im.load()
+    ys = range(120, int(g["h"]) - 60, 7)
+    col = lambda x: [round(sum(px[x, y][k] for y in ys) / len(ys)) for k in range(3)]
+    far = lambda a, b: max(abs(p - q) for p, q in zip(a, b))
+    edge, fade = int(round(g["edge"])), int(round(g["fade"]))
+    cols = [col(x) for x in range(max(0, edge - 8), fade + 8)]
+    return {"room": edge, "fade_px": fade - edge, "sea": g["sea"], "step": max(far(cols[i], cols[i + 1]) for i in range(len(cols) - 1)),
+            "sea_off": far(col(max(0, edge // 2)), g["sea"]), "photo_off": far(col(fade + 4), SAT_TILE)}
+
+
 def solid_png(rgb):
     import io
     from PIL import Image
@@ -334,15 +354,15 @@ def main():
         page.locator("button", has_text="View").click()
         page.locator(".lf-menu").get_by_text("Endless map").click()
         page.locator(".lf-menu").get_by_text("Country borders").click()
-        # Zoomed out as far as it goes, the whole world is in view - Greenland's north to Antarctica (WORLD_BOUNDS), all the
-        # way round - as big as it fits in the part of the map in view (the panel over the map's corner covers the rest:
-        # the map's padding). That is Fit's view too. A world smaller than the part in view sits in its middle (sea around
-        # it); a bigger one never shows empty space at its edges.
+        # Zoomed out as far as it goes, the world fills the part of the map in view from side to side (the panel over the
+        # map's corner covers the rest: the map's padding) - no empty strips at its sides, on any style (a user's request:
+        # Satellite looked like a smaller box in the middle). That is Fit's view too. Only a map far wider than tall (2.33
+        # to 1 and up) leaves sea at the sides: 2.7 of the world's 6.28 Mercator units, top to bottom, stay in view.
         whole = """() => { const m = window.view.map, c = m.getContainer(), w = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight;
-            const l = m.project([-180, 0]).x, r = m.project([180, 0]).x, t = m.project([0, 84]).y, b = m.project([0, -78]).y;
-            const endless = window.view.endless, ws = r - l;
-            return [(endless || (l >= -1 && r <= w + 1)) && t >= -1 && b <= h + 1 && (ws >= w - 3 || b - t >= h - 3)
-                    && (endless || ws >= w - 3 || Math.abs((l + r) / 2 - w / 2) < 2), [l, r, t, b, w, h].map(Math.round), m.getZoom(), m.getMinZoom()]; }"""
+            const l = m.project([-180, 0]).x, r = m.project([180, 0]).x, endless = window.view.endless, ws = r - l, most = h * 2 * Math.PI / 2.7;
+            const fills = ws >= w && ws <= w * 1.002 + 1 && (endless || (l <= 0.5 && l >= -w * 0.002 - 1 && r >= w - 0.5 && r <= w * 1.002 + 1));
+            const sea = w > most && Math.abs(ws - most) <= most * 0.002 + 1 && (endless || Math.abs((l + r) / 2 - w / 2) < 2);
+            return [fills || sea, [l, r, w, h].map(v => Math.round(v * 10) / 10), m.getZoom(), m.getMinZoom(), fills ? 'fills' : 'sea at the sides']; }"""
         proper = """() => { const m = window.view.map, c = m.getContainer(), w = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight;
             const l = m.project([-180, 0]).x, r = m.project([180, 0]).x, t = m.project([0, 85.0511]).y, b = m.project([0, -85.0511]).y;
             const okx = window.view.endless || (r - l > w ? l <= 2 && r >= w - 2 : Math.abs((l + r) / 2 - w / 2) < 2);
@@ -351,7 +371,7 @@ def main():
         page.evaluate("window.view.map.zoomTo(-2, { duration: 0 })")
         page.wait_for_timeout(300)
         r = page.evaluate(whole)
-        check("real MapLibre: zoomed out as far as it goes, the whole world is in view (Greenland to Antarctica, all the way round)", r[0], r)
+        check("real MapLibre: zoomed out as far as it goes, the world fills the map from side to side", r[0] and r[4] == "fills", r)
         page.evaluate("window.view.map.zoomTo(-2, { duration: 0 })")
         r2 = page.evaluate(whole)
         check("real MapLibre: ...and no further (the world does not shrink past that)", r2[0] and abs(r2[2] - r[2]) < 0.01, [r, r2])
@@ -365,18 +385,21 @@ def main():
         r = page.evaluate(proper)
         check("real MapLibre: endless map off after scrolling sideways - no empty strip, without touching the map", r[0], r)
         # the map area changes size (borderless, panel) while zoomed out all the way: still the whole world, at once
-        page.evaluate("window.view.map.zoomTo(-2, { duration: 0 })")
+        # (by hand, not with Fit)
+        page.evaluate("window.view.fitWorld = false; window.view.map.zoomTo(-2, { duration: 0 })")
         page.wait_for_timeout(300)
         page.evaluate("window.view.setBorderless(true)")
         page.wait_for_timeout(900)
         r = page.evaluate(whole)
-        check("real MapLibre: zoomed out, borderless on: the whole world fitted to the bigger area at once", r[0], r)
+        check("real MapLibre: zoomed out, borderless on: the world fills the bigger area at once", r[0], r)
         page.evaluate("window.view.setBorderless(false); window.view.setPanel(false)")
         page.wait_for_timeout(900)
         r = page.evaluate(whole)
         check("real MapLibre: ...borderless off, panel hidden: fitted again at once", r[0], r)
         page.evaluate("window.view.setPanel(true)")
         page.wait_for_timeout(900)
+        r = page.evaluate(whole)
+        check("real MapLibre: ...the panel back: zoomed out as far as it goes beside it", r[0] and page.evaluate("window.view.fitWorld") is False, r)
         page.set_viewport_size({"width": 390, "height": 844})
         page.wait_for_timeout(900)
         r = page.evaluate(whole)
@@ -385,21 +408,25 @@ def main():
             page.screenshot(path=str(SHOTS / "real-zoomout-phone.png"))
         page.set_viewport_size({"width": 1400, "height": 900})
         page.wait_for_timeout(900)
-        check("real MapLibre: no Whole world in the View menu (zoomed out, the whole world is in view anyway)",
+        check("real MapLibre: no Whole world in the View menu (that is Fit, and zoomed out)",
               page.evaluate("window.view.toggleViewMenu(true), [...document.querySelectorAll('.lf-menu .lf-mitem')].every(l => !/Whole world/.test(l.innerText))"))
         page.keyboard.press("Escape")
-        # Fit: the whole world, as big as it fits in the part in view, in its middle
+        # Fit: the world from side to side of the part in view, and from top to bottom what there is room for: all of it, else
+        # without Antarctica (down to 58 south), else without the far north too (at least 69 north to 51 south)
         seen = """() => { const m = window.view.map, c = m.getContainer(), pad = m.getPadding().right || 0;
             const w = c.clientWidth, h = c.clientHeight, v = w - pad, l = m.project([-180, 0]).x, r = m.project([180, 0]).x;
             const t = m.project([0, 84]).y, u = m.project([0, -78]).y, p = document.querySelector('.lf-panel'), pr = p.getBoundingClientRect(),
                   cr = c.getBoundingClientRect(), at = document.querySelector('.maplibregl-ctrl-attrib').getBoundingClientRect(),
                   nav = document.querySelector('.maplibregl-ctrl-zoom-in').getBoundingClientRect();
             return { w, h, pad, zoom: m.getZoom(), fit: window.view.fitWorld, ws: Math.round(r - l),
-                     whole: l >= -1 && r <= v + 1 && t >= -1 && u <= h + 1 && (r - l >= v - 3 || u - t >= h - 3),
-                     centred: Math.abs((l + r) / 2 - v / 2) < 2, sides: r - l < v - 3,
+                     fills: r - l >= v && r - l <= v * 1.002 + 1 && l <= 0.5 && r >= v - 0.5,
+                     whole: t >= -1 && u <= h + 1, top: m.unproject([v / 2, 0]).lat, bottom: m.unproject([v / 2, h]).lat,
+                     rows: (() => { const tall = h / (r - l) * 2 * Math.PI, a = m.unproject([v / 2, 0]).lat, b = m.unproject([v / 2, h]).lat;
+                         return tall >= 5.21 ? t >= -1 && u <= h + 1 : tall >= 4.2 ? Math.abs(a - 84) < 0.2 && b < -57.8 : tall >= 3.28 ? a > 74.8 && a < 84.2 && Math.abs(b + 58) < 0.3 : a > 68 && a < 75.2 && b < -50 && b > -58.3; })(),
+                     centred: Math.abs((l + r) / 2 - v / 2) < 2, sides: r - l < v - 3, side: m.getLayer('lf-side-fade') ? m.getLayoutProperty('lf-side-fade', 'visibility') : '',
                      over: p.offsetParent !== null && getComputedStyle(p).position === 'absolute', panel: Math.round(pr.width),
-                     inview: pad === 0 || Math.abs(cr.right - pr.left + 10 - pad) <= 2,
-                     attrib: at.right <= cr.right - pad + 1, navleft: nav.left - cr.left < 60,
+                     inview: pad === 0 || Math.abs(cr.right - pr.left - pad) <= 1,
+                     attrib: at.right <= cr.right - pad - (pad ? 9 : 0) + 1, navleft: nav.left - cr.left < 60,
                      sea: getComputedStyle(document.querySelector('.lf-mapwrap')).backgroundColor,
                      floor: m.unproject([(c.clientWidth - pad) / 2, c.clientHeight - 1]).lat > -85.04 }; }"""
         seawater = """(() => { const c = (window.view.theme().map || {}).water || '#0b1622', n = parseInt(c.slice(1), 16);
@@ -408,9 +435,9 @@ def main():
         page.wait_for_timeout(600)
         r = page.evaluate(seen)
         check("real MapLibre: the panel over the map's corner (%d px); the map leaves the part under it out" % r["panel"],
-              r["over"] and r["pad"] == r["panel"] + 20 and r["inview"], r)
-        check("real MapLibre: ...Fit: the whole world, Greenland to Antarctica, as big as it fits in the part in view (%dx%d), in its middle"
-              % (r["w"] - r["pad"], r["h"]), r["whole"] and r["centred"] and r["fit"], r)
+              r["over"] and r["pad"] == r["panel"] + 10 and r["inview"], r)
+        check("real MapLibre: ...Fit: the world from the map's left edge to the panel (%dx%d), top to bottom what there is room for"
+              % (r["w"] - r["pad"], r["h"]), r["fills"] and r["rows"] and r["centred"] and r["fit"], r)
         check("real MapLibre: ...the map's credits are not under the panel, the zoom buttons top left", r["attrib"] and r["navleft"], r)
         if SHOTS:
             page.screenshot(path=str(SHOTS / "real-fit-page.png"))
@@ -418,39 +445,129 @@ def main():
         page.wait_for_timeout(300)
         r2 = page.evaluate(seen)
         check("real MapLibre: ...zooming out goes no further than Fit: Fit and the zoomed-out map are one and the same",
-              abs(r2["zoom"] - r["zoom"]) < 0.01 and r2["whole"], [r, r2])
+              abs(r2["zoom"] - r["zoom"]) < 0.01 and r2["fills"] and r2["rows"], [r, r2])
         # folding the panel away: the whole map in view, Fit (still in effect) fits the world to all of it
         page.evaluate("window.view.fitWorldView(false)")
         page.locator(".lf-ptab").click()
         page.wait_for_timeout(700)
         r = page.evaluate(seen)
-        check("real MapLibre: the panel folded away: no padding, Fit fits the world to the whole map, in its middle",
-              r["pad"] == 0 and r["whole"] and r["centred"] and r["fit"] and r["attrib"], r)
-        check("real MapLibre: ...the space at its sides (a map wider than the world is tall) is the style's sea, not the panel colour",
-              r["sides"] and r["sea"] == page.evaluate(seawater), r)
+        check("real MapLibre: the panel folded away: no padding, Fit fills the whole map (%dx%d) with the world" % (r["w"], r["h"]),
+              r["pad"] == 0 and r["fills"] and r["rows"] and r["centred"] and r["fit"] and r["attrib"], r)
+        check("real MapLibre: ...behind it the style's sea, not the panel colour", r["sea"] == page.evaluate(seawater), r)
         page.locator(".lf-ptab").click()
         page.wait_for_timeout(700)
         r = page.evaluate(seen)
-        check("real MapLibre: ...back: Fit fits the part in view again", r["pad"] == r["panel"] + 20 and r["whole"] and r["centred"] and r["fit"], r)
-        # the full window / borderless on a wide screen: the map spans it, the panel over its corner, the world in the middle
+        check("real MapLibre: ...back: Fit fills the part in view again", r["pad"] == r["panel"] + 10 and r["fills"] and r["rows"] and r["centred"] and r["fit"], r)
+        # the full window / borderless on a wide screen: the map spans it, the panel over its corner, the world up to the panel
         page.set_viewport_size({"width": 2100, "height": 1000})
         page.evaluate("window.view.setBorderless(true)")
         page.wait_for_timeout(900)
         page.evaluate("window.view.fitWorldView(false)")
         page.wait_for_timeout(600)
         r = page.evaluate(seen)
-        check("real MapLibre: a wide screen, borderless (%dx%d map, %d px panel over it): Fit shows the whole world, sea at its sides"
-              % (r["w"], r["h"], r["panel"]), r["over"] and r["whole"] and r["centred"] and r["sides"] and r["fit"], r)
+        check("real MapLibre: a wide screen, borderless (%dx%d map, %d px panel over it): the world fills it up to the panel, no strips at its sides"
+              % (r["w"], r["h"], r["panel"]), r["over"] and r["fills"] and r["rows"] and r["centred"] and r["fit"], r)
+        # his three pages (window sizes of a user's OpenWrt, FreshTomato and UniFi tabs): every style alike
+        for size, less in [((3200, 1696), 80), ((2142, 1223), 189), ((2508, 1171), 80)]:
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            page.wait_for_timeout(900)
+            r = page.evaluate(seen)
+            check("real MapLibre: ...a %dx%d window: the same" % size, r["over"] and r["fills"] and r["rows"] and r["centred"] and r["fit"], r)
         if SHOTS:
             page.screenshot(path=str(SHOTS / "real-fit-wide-panel.png"))
         page.set_viewport_size({"width": 2400, "height": 1000})
         page.evaluate("window.view.setPanel(false)")
         page.wait_for_timeout(900)
         r = page.evaluate(seen)
-        check("real MapLibre: ...wider still, the panel hidden (Fit stays in effect): the whole world in the middle", r["pad"] == 0 and r["whole"] and r["centred"] and r["fit"], r)
+        check("real MapLibre: ...far wider than tall, the panel hidden (%dx%d, Fit stays in effect): 69 north to 51 south in view, sea at the sides"
+              % (r["w"], r["h"]), r["pad"] == 0 and r["sides"] and r["rows"] and r["centred"] and r["fit"], r)
+        # ...Satellite there: the photo's sides fade into that sea (no hard line), and only there
+        page.locator(".lf-bar select").last.select_option("satellite")
+        page.wait_for_function("window.view.map.getLayer('satellite') && window.view.map.loaded() && window.view.map.areTilesLoaded()", timeout=15000)
+        page.wait_for_timeout(600)
+        s = side_seam(page)
+        check("real MapLibre: ...Satellite: the photo fades into the sea at its sides - no line (%d px of sea left and right)" % s["room"],
+              s["room"] > 30 and s["step"] <= 3 and s["sea_off"] <= 2 and s["photo_off"] <= 2 and page.evaluate(seen)["side"] == "visible", s)
+        page.set_viewport_size({"width": 2100, "height": 1000})
+        page.wait_for_timeout(900)
+        r = page.evaluate(seen)
+        check("real MapLibre: ...a less wide window: the photo fills it to its very edge, no fade", r["fills"] and r["side"] == "none", r)
+        page.evaluate("window.view.setEndless(true)")
+        page.set_viewport_size({"width": 2400, "height": 1000})
+        page.wait_for_timeout(900)
+        r = page.evaluate(seen)
+        check("real MapLibre: ...an endless map goes on at the sides: no fade there", r["side"] == "none", r)
+        page.evaluate("window.view.setEndless(false)")
+        page.wait_for_timeout(300)
+        check("real MapLibre: ...switched off again: the fade back", page.evaluate(seen)["side"] == "visible")
+        page.locator(".lf-bar select").last.select_option("midnight")
+        page.wait_for_function("!window.view.map.getLayer('satellite') && window.view.map.getLayer('lf-home')", timeout=15000)
+        page.wait_for_timeout(600)
         if SHOTS:
             page.screenshot(path=str(SHOTS / "real-fit-wide.png"))
-        # zoomed in by hand, then out again: back to the whole world, no further
+        # names at the edges of the map (and at the panel): whole or not at all. (this map has no type: pictures stand for the names,
+        # MapLibre keeps them off each other in the same way)
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.evaluate("window.view.setBorderless(false); window.view.setPanel(true); window.view.fitWorldView(false)")
+        page.wait_for_timeout(900)
+        names = """(at) => { const m = window.view.map, c = m.getContainer(), v = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight;
+            if (!m.hasImage('tst')) m.addImage('tst', { width: 60, height: 24, data: new Uint8Array(60 * 24 * 4).fill(200) });
+            const f = Object.entries(at).map(([n, p]) => { const q = m.unproject([p[0] < 0 ? v + p[0] : p[0], p[1] < 0 ? h + p[1] : p[1]]);
+                return { type: 'Feature', properties: { n }, geometry: { type: 'Point', coordinates: [q.lng, q.lat] } }; }), data = { type: 'FeatureCollection', features: f };
+            if (m.getSource('tst')) m.getSource('tst').setData(data);
+            else { m.addSource('tst', { type: 'geojson', data }); m.addLayer({ id: 'tst', type: 'symbol', source: 'tst', layout: { 'icon-image': 'tst' } }, 'lf-circle-fill'); } }"""
+        shown = "() => [...new Set(window.view.map.queryRenderedFeatures([[0, 0], [3000, 2000]], { layers: ['tst'] }).map(f => f.properties.n))].sort().join()"
+        page.evaluate(names, {"top cut": [300, 5], "top whole": [500, 16], "side cut": [-20, 200], "side whole": [-34, 300], "left cut": [25, 400], "left whole": [34, 450],
+                              "bottom cut": [600, -8], "bottom whole": [800, -16], "middle": [400, 300]})
+        page.wait_for_timeout(1200)
+        s = page.evaluate(shown)
+        check("real MapLibre: names cut by an edge of the map or by the panel are not shown, whole ones are", s == "bottom whole,left whole,middle,side whole,top whole", s)
+        # ...moved by hand: they come in as usual, and at rest again none is cut
+        box = page.locator("canvas.maplibregl-canvas").bounding_box()
+        page.mouse.move(box["x"] + 500, box["y"] + 200)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 500, box["y"] + 140, steps=4)
+        page.wait_for_timeout(900)
+        s = page.evaluate(shown)
+        off = page.evaluate("window.view.rimAt")
+        page.mouse.up()
+        page.wait_for_timeout(1200)
+        s2 = page.evaluate(shown)
+        check("real MapLibre: ...the map moved by hand: names at the edges come and go as usual, at rest again none is cut",
+              off == "" and "left cut" in s and "side cut" in s and s2 == "bottom cut,bottom whole,left whole,middle,side whole", (s, s2, off))
+        rim = """() => { const m = window.view.map, c = m.getContainer(), v = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight, n = b => m.queryRenderedFeatures(b, { layers: ['lf-rim'] }).length;
+            return [ n([[0, -3], [v, -1]]) >= Math.floor(v / 64), n([[0, h + 1], [v, h + 3]]) >= Math.floor(v / 64), n([[-3, 0], [0, h]]) >= Math.floor(h / 64), n([[v, 0], [v + 3, h]]) >= Math.floor(h / 64),
+                     n([[70, 40], [v - 70, h - 40]]) ].join(); }"""
+        page.evaluate("window.view.fitWorldView(false)")
+        page.wait_for_timeout(900)
+        r = [page.evaluate(rim)]
+        page.evaluate("window.view.setPanel(false)")
+        page.wait_for_timeout(900)
+        r.append(page.evaluate(rim))
+        page.evaluate("window.view.setPanel(true)")
+        page.locator(".lf-bar select").last.select_option("light")
+        page.wait_for_function("!window.view.map.getLayer('tst') && window.view.map.getLayer('lf-home')", timeout=15000)
+        page.wait_for_timeout(900)
+        r.append(page.evaluate(rim))
+        page.locator(".lf-bar select").last.select_option("midnight")
+        page.wait_for_timeout(1500)
+        check("real MapLibre: ...the same with the panel folded away, back again and in another style", r == ["true,true,true,true,0"] * 3, r)
+        page.get_by_role("button", name="Globe").click()
+        page.wait_for_timeout(1200)
+        r = [page.evaluate("window.view.rimAt"), page.evaluate("window.view.map.querySourceFeatures('lf-rim').length")]
+        page.get_by_role("button", name="Globe").click()
+        page.wait_for_timeout(1500)
+        check("real MapLibre: ...not on the globe (it has no edges to cut names)", r == ["", 0] and page.evaluate("window.view.fitWorldView(false), window.view.rimAt") != "", r)
+        # an endless map narrower than its window shows a place twice: nothing missing across its middle
+        page.set_viewport_size({"width": 2400, "height": 1000})
+        page.evaluate("window.view.setPanel(false); window.view.setEndless(true); window.view.fitWorldView(false)")
+        page.wait_for_timeout(900)
+        page.evaluate(names, {"n%d" % x: [x, 300] for x in range(100, 1900, 80)})
+        page.wait_for_timeout(1200)
+        s = page.evaluate(shown)
+        check("real MapLibre: ...an endless map: no name missing in its middle", len(s.split(",")) == len(range(100, 1900, 80)), s)
+        page.evaluate("window.view.setEndless(false); window.view.map.removeLayer('tst'); window.view.map.removeSource('tst')")
+        # zoomed in by hand, then out again: back to that view, no further
         page.evaluate("window.view.map.zoomTo(3, { duration: 0 }, { originalEvent: {} })")
         page.wait_for_timeout(400)
         r = page.evaluate(proper)
@@ -458,7 +575,7 @@ def main():
         page.evaluate("window.view.map.zoomTo(-2, { duration: 0 })")
         page.wait_for_timeout(400)
         r = page.evaluate(whole)
-        check("real MapLibre: ...zoomed out again: the whole world", r[0], r)
+        check("real MapLibre: ...zoomed out again: as far as Fit", r[0], r)
         page.set_viewport_size({"width": 1400, "height": 900})
         page.evaluate("window.view.setBorderless(false); window.view.setPanel(true)")
         page.wait_for_timeout(900)
@@ -498,7 +615,7 @@ def main():
         page.wait_for_timeout(600)
         r = page.evaluate(seen)
         check("real MapLibre: a phone: the panel below the map (not over it), Fit shows the whole world across the screen",
-              not r["over"] and r["pad"] == 0 and r["whole"] and r["fit"] and r["floor"], r)
+              not r["over"] and r["pad"] == 0 and r["whole"] and r["fills"] and r["fit"] and r["floor"], r)
         page.set_viewport_size({"width": 1400, "height": 900})
         page.wait_for_timeout(900)
         page.get_by_role("button", name="Draw polygon").click()
@@ -743,6 +860,16 @@ def main():
                           info["names"] >= 3 and info["all"] and info["countries"] and isinstance(info["ant"], str), info)
             check("real style in other languages: MapLibre accepts every style", not page.evaluate("window.__merr"), page.evaluate("window.__merr"))
             page.evaluate("delete window.LFI18N")
+
+        # a page opened on a phone (or in ASUS's own page): no panel over the map, so nothing had set its limits yet when it was
+        # fitted, and MapLibre's own ones left the sides of the world out
+        page.set_viewport_size({"width": 390, "height": 844})
+        for name, left in [("", None), (", left zoomed out all the way", {"fit": False, "floor": True, "center": [0, 20], "zoom": -0.5})]:
+            T.boot(page, cfg, files, services, fail_gl=True, storage={"lobbyfence.view": json.dumps(left)} if left else {})
+            page.wait_for_function("window.view && window.view.map && window.view.styleReady", timeout=30000)
+            page.wait_for_timeout(900)
+            r = page.evaluate(whole)
+            check("real MapLibre: a page opened on a phone%s: the whole world from side to side at once" % name, r[0] and r[2] < 0, r)
 
         real = [e for e in errs if "net::" not in e and "AJAXError" not in e and "Failed to fetch" not in e]
         check("real MapLibre: no JavaScript errors", not real, real[:5])

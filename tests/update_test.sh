@@ -48,7 +48,7 @@ update() ( PATH="$ROUTER_PATH"; sh "$W/main" update "$@" )
 expect() { a="$1"; shift; b="$(update "$@")"; [ "$b" = "$a" ] || fail "$* expected $a got $b"; }
 check() {
 	set -- $(update check)
-	[ "$#" = 7 ] && [ "$1 $2 $3 $4" = "offer 1.5.2 1.10.0 $asset" ] && [ "$5" = "$hash" ] && [ "${#7}" = 32 ] || fail "offer $*"
+	[ "$#" = 7 ] && [ "$1 $2 $3 $4" = "offer 1.5.3 1.10.0 $asset" ] && [ "$5" = "$hash" ] && [ "${#7}" = 32 ] || fail "offer $*"
 	token="$7"
 }
 wait_job() {
@@ -95,7 +95,7 @@ pass "private worker, URLs, missing and extra arguments denied before any reques
 	for router in freshtomato ddwrt unifi; do
 		fixture nft "$router" "$router"
 		cp "$repo/$router/lobbyfence" "$LF_HOME/lobbyfence"
-		cgi localtest check | grep -q "offer 1.5.2 1.10.0 $asset" || fail "$router CGI check"
+		cgi localtest check | grep -q "offer 1.5.3 1.10.0 $asset" || fail "$router CGI check"
 		cgi localtest status | grep -q '"stdout":"idle"' || fail "$router CGI status"
 		cgi localtest 'install 00000000000000000000000000000000' | grep -q expired || fail "$router CGI install"
 		cgi localtest 'install https://example.org' | grep -q 'not allowed' || fail "$router CGI URL"
@@ -109,7 +109,7 @@ pass "private worker, URLs, missing and extra arguments denied before any reques
 		sh "$repo/asuswrt-merlin/lobbyfence" web-cmd
 		cat "$LF_RUN/web/res-$id.json"
 	}
-	merlin check | grep -q "offer 1.5.2 1.10.0 $asset" || fail "Merlin check"
+	merlin check | grep -q "offer 1.5.3 1.10.0 $asset" || fail "Merlin check"
 	merlin status | grep -q '"stdout":"idle"' || fail "Merlin status"
 	merlin 'install 00000000000000000000000000000000' | grep -q expired || fail "Merlin install"
 	merlin worker | grep -q 'not allowed' || fail "Merlin worker"
@@ -131,7 +131,7 @@ fi
 
 fixture nft openwrt .
 cp json good
-for v in 1.5.2 1.5.1 1.4.99; do
+for v in 1.5.3 1.5.2 1.5.1 1.4.99; do
 	sed "s/v1.10.0/v$v/g" good > json
 	expect current check
 done

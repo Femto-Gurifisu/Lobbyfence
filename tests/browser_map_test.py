@@ -35,6 +35,12 @@ export class Map extends Evented {
     this.canvas = document.createElement('canvas'); o.container.appendChild(this.canvas);
     this.touchZoomRotate = { disableRotation() {} };
     window.__map = this;
+    /* (a page changing size while the map still loads, as in a tab in the background) */
+    const early = localStorage.getItem('test.early');
+    if (early === 'resize') setTimeout(() => this.fire('moveend', {}), 1);
+    /* (the user, quicker than the map) */
+    if (early === 'fit') setTimeout(() => [...document.querySelectorAll('.lf-bar button')].find(b => b.textContent === 'Fit').click(), 1);
+    if (early === 'pan') setTimeout(() => this.userPan(10, 50, 5), 1);
     setTimeout(() => this.fire('style.load'), 10);
   }
   addControl() {} isStyleLoaded() { return true; } getCanvas() { return this.canvas; }
@@ -902,6 +908,22 @@ def main():
         boot(page, saved, clear_storage=False)
         jumps = calls(page, "jumpTo")
         check("after reload: keeps a view the user chose", len(jumps) == 1 and jumps[0]["zoom"] == 6 and calls(page, "fitBounds") == [], jumps)
+        # ...also when the page changes size before the map has loaded (it saved the map's start view over it)
+        page.evaluate("localStorage.setItem('test.early', 'resize')")
+        boot(page, saved, clear_storage=False)
+        jumps = calls(page, "jumpTo")
+        check("...also when the page changes size while the map is still loading (a tab in the background)", len(jumps) == 1 and jumps[0]["zoom"] == 6
+              and jumps[0]["center"] == [-74, 40.7] and calls(page, "fitBounds") == [], jumps)
+        page.evaluate("localStorage.setItem('test.early', 'pan')")
+        boot(page, saved, clear_storage=False)
+        view = json.loads(page.evaluate("localStorage.getItem('lobbyfence.view')"))
+        check("the map moved by the user while it is still loading: stays there", calls(page, "jumpTo") == [] and calls(page, "fitBounds") == []
+              and view["center"] == [10, 50] and view["zoom"] == 5 and view["fit"] is False, (calls(page, "jumpTo"), view))
+        page.evaluate("localStorage.setItem('test.early', 'fit')")
+        boot(page, saved, clear_storage=False)
+        view = json.loads(page.evaluate("localStorage.getItem('lobbyfence.view')"))
+        check("Fit pressed while the map is still loading: stays so", calls(page, "jumpTo") == [] and calls(page, "fitBounds")[-1:] == [world] and view["fit"] is True, (calls(page, "jumpTo"), view))
+        page.evaluate("localStorage.removeItem('test.early')")
 
         # ---- 5. servers panel + API status
         cfg = dict(fresh)
@@ -2865,7 +2887,7 @@ def main():
         page.wait_for_function("window.__map.style.layers[0].id === 'satellite'")
         st = page.evaluate("window.__map.style")
         check("Satellite: imagery with borders and place names on top",
-              "eox.at" in st["sources"]["satellite"]["tiles"][0] and [l["id"] for l in st["layers"]] == ["satellite", "satellite-hd", "lf-polar-fade"], [l["id"] for l in st["layers"]])
+              "eox.at" in st["sources"]["satellite"]["tiles"][0] and [l["id"] for l in st["layers"]] == ["satellite", "satellite-hd", "lf-polar-fade", "lf-side-fade"], [l["id"] for l in st["layers"]])
         # beside the panel the map is taller than the world and the room above it showed a dark fallback blue, the photo
         # ending in a hard line under it (a user's recording): the imagery's own sea there, the photo's top fading into it
         sea = page.evaluate("getComputedStyle(document.querySelector('.lf-app')).getPropertyValue('--lf-sea').trim()")

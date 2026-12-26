@@ -64,7 +64,7 @@ NOW = 1770000000
 CONFIG = {"globals": {".name": "globals", ".type": "globals", "enabled": "1"},
           "game": {".name": "game", ".type": "zone", "label": "Fortnite", "game": "fortnite", "enabled": "1", "mode": "enforce",
                    "device": ["192.168.1.23"], "circle": ["38.8,-78.2,973"]}}
-STATUS = {"version": "1.5.2", "enabled": True, "active": True, "updated": NOW, "interval": 20, "tc": True,
+STATUS = {"version": "1.5.3", "enabled": True, "active": True, "updated": NOW, "interval": 20, "tc": True,
           "geo": {"last_ok": NOW - 60, "pending": 1, "error": ""},
           "zones": [{"id": "game", "label": "Fortnite", "enabled": True, "mode": "enforce", "strict": True, "region": True, "servers": 5, "inside": 2,
                      "outside": 2, "pending": 1, "unlocatable": 0, "packets": 0, "blocked": 0, "devices": ["192.168.1.23"], "macs": 0,

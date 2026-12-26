@@ -20,7 +20,7 @@ CORS = {"Access-Control-Allow-Origin": "*"}
 results = []
 RELEASES = [{"tag_name": "v9.9.9", "draft": False, "prerelease": False, "body": "## What's new\n\n* A **new** thing, see [the page](https://github.com/x/y)\n* `code` too"}]
 EXEC = {
-    "update check": "offer 1.5.2 9.9.9 lobbyfence-unifi.tar.gz " + "a" * 64 + " 1234567 " + "b" * 32,
+    "update check": "offer 1.5.3 9.9.9 lobbyfence-unifi.tar.gz " + "a" * 64 + " 1234567 " + "b" * 32,
     "reports status": json.dumps({"auto": 1, "last": 1770000000, "last_ok": 1, "next": 1770600000, "id": "3f9a1c2e"}),
     "reports preview": "lobbyfence-report 1\nsome text",
     "debug": "LobbyFence debug report\n==== System\nline",

@@ -45,7 +45,7 @@ const stubs = {
 	rpc: { declare: () => () => Promise.resolve({}) }, poll: { add() {} },
 	network: { getHostHints: () => Promise.resolve(null) }
 };
-const HELPERS = [ 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
+const HELPERS = [ 'edgeNames', 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
 	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'rangesText', 'playedMinutes', 'portsShareText', 'seenOnMap', 'peerGame', 'inServerNetwork', 'inNetworks', 'RELAY_NETWORKS', 'RELAY_PORTS', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
 	'themedStyle', 'drawableNames', 'readableLabels', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
@@ -850,7 +850,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			{ id: 'boundary_country', type: 'line', paint: {} }, { id: 'place_city', type: 'symbol', layout: { 'icon-image': 'x' } },
 			{ id: 'road_label', type: 'symbol' }, { id: 'poi_label', type: 'symbol' } ] };
 		const st = h.satelliteStyle(base);
-		assert.deepStrictEqual(st.layers.map((l) => l.id), [ 'satellite', 'satellite-hd', 'lf-polar-fade', 'boundary_country', 'place_city' ]);
+		assert.deepStrictEqual(st.layers.map((l) => l.id), [ 'satellite', 'satellite-hd', 'lf-polar-fade', 'lf-side-fade', 'boundary_country', 'place_city' ]);
 		// the photo's top edge (85 N) fading into the sea past it - beside the panel the room above the world was a dark
 		// fallback blue and the photo ended in a hard line under it (a user's recording)
 		const fade = st.layers[2], strips = st.sources['lf-polar'].data.features;
@@ -868,7 +868,17 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		const city = st.layers.find((l) => l.id === 'place_city');
 		assert.strictEqual(city.paint['text-color'], '#ffffff');
 		assert(!('icon-image' in city.layout));
-		assert.deepStrictEqual(h.satelliteStyle(null).layers.map((l) => l.id), [ 'satellite', 'satellite-hd', 'lf-polar-fade' ], 'works without the vector style');
+		assert.deepStrictEqual(h.satelliteStyle(null).layers.map((l) => l.id), [ 'satellite', 'satellite-hd', 'lf-polar-fade', 'lf-side-fade' ], 'works without the vector style');
+		// the photo's sides (180 degrees) fading into the sea, for a map with sea at its sides: off until there is some
+		const side = st.layers.find((l) => l.id === 'lf-side-fade'), bars = st.sources['lf-sides'].data.features;
+		assert(side.layout.visibility === 'none' && side.paint['fill-color'] === h.THEMES.satellite.sea && side.paint['fill-antialias'] === false && side.maxzoom === 10);
+		const west = bars.filter((f) => f.geometry.coordinates[0][0][0] < 0), east = bars.filter((f) => f.geometry.coordinates[0][0][0] > 0);
+		[ west, east ].forEach((l, n) => {
+			const lo = l.map((f) => f.geometry.coordinates[0].map((c) => Math.abs(c[0])));
+			assert(l.length >= 12 && Math.max(...lo[0]) === 180 && Math.abs(Math.min(...lo[l.length - 1]) - 175) < 1e-6, 'the last 5 degrees');
+			assert(lo.every((v, i) => i === 0 || Math.max(...v) === Math.min(...lo[i - 1])), 'strips edge to edge');
+			assert(l.every((f, i) => i === 0 || f.properties.a < l[i - 1].properties.a) && l[0].properties.a > 0.98 && l[l.length - 1].properties.a < 0.02, 'from the sea to the photo');
+		});
 	});
 	await check('Satellite keeps the village, other place and river names supplied by Positron', () => {
 		const layers = [ 'label_village', 'label_other', 'waterway_line_label', 'highway-name-major', 'poi' ].map((id, i) => ({
@@ -876,8 +886,8 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			minzoom: 9, layout: { 'text-field': '{name}', 'icon-image': 'dot' }
 		}));
 		const st = h.satelliteStyle({ sources: {}, layers });
-		assert.deepStrictEqual(st.layers.slice(3).map((l) => l.id), layers.slice(0, 3).map((l) => l.id));
-		assert(st.layers.slice(3).every((l) => l.minzoom === 9 && !l.layout['icon-image']));
+		assert.deepStrictEqual(st.layers.slice(4).map((l) => l.id), layers.slice(0, 3).map((l) => l.id));
+		assert(st.layers.slice(4).every((l) => l.minzoom === 9 && !l.layout['icon-image']));
 		assert.strictEqual(layers[0].layout['icon-image'], 'dot');
 	});
 	await check('names whose second line the map\'s type can\'t draw (Canadian syllabics): the first line alone', () => {
@@ -899,7 +909,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		const base = { sources: {}, layers: [ layer('waterway_line_label', 'Noto Sans Italic', 'waterway'), layer('water_name_point_label', 'Noto Sans Italic', 'water_name'),
 			layer('water_name_line_label', 'Noto Sans Italic', 'water_name'), layer('poi_r1', 'Noto Sans Regular', 'poi'), layer('poi-level-1', 'Noto Sans Regular', 'poi'),
 			layer('label_city', 'Noto Sans Regular', 'place'), layer('label_country_1', 'Noto Sans Bold', 'place') ] };
-		const st = h.satelliteStyle(base), names = st.layers.slice(3);
+		const st = h.satelliteStyle(base), names = st.layers.slice(4);
 		// ("point" has "poi" in it: the sea names were left out with the points of interest)
 		assert.deepStrictEqual(names.map((l) => l.id), [ 'waterway_line_label', 'water_name_point_label', 'water_name_line_label', 'label_city', 'label_country_1' ]);
 		names.forEach((l) => {
@@ -909,7 +919,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		});
 		assert.deepStrictEqual(base.layers[0].layout['text-font'], [ 'Noto Sans Italic' ], 'input untouched');
 		// a basemap without a bold type: as it is
-		assert.deepStrictEqual(h.satelliteStyle({ sources: {}, layers: [ base.layers[5] ] }).layers[3].layout['text-font'], [ 'Noto Sans Regular' ]);
+		assert.deepStrictEqual(h.satelliteStyle({ sources: {}, layers: [ base.layers[5] ] }).layers[4].layout['text-font'], [ 'Noto Sans Regular' ]);
 	});
 	await check('Antarctica gets a label in the theme\'s country-label style; Fit includes it', () => {
 		const base = { version: 8, glyphs: 'g', sources: {}, layers: [
@@ -921,6 +931,36 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(h.addExtraLabels({ version: 8, sources: {}, layers: [] }).layers.length, 0, 'no fonts -> no label');
 		const lat = st.sources['lf-labels'].data.features[0].geometry.coordinates[1];
 		assert(lat > h.WORLD_BOUNDS[0][1] && lat < -60, 'label inside the Fit view');
+	});
+	await check('names close to the map\'s sides are written towards its middle (the panel hid the end of OCEANIA)', () => {
+		const sym = (id, layout, extra) => Object.assign({ id, type: 'symbol', layout: Object.assign({ 'text-field': '{name}' }, layout) }, extra);
+		const st = h.edgeNames({ layers: [ sym('place', {}), sym('own', { 'text-anchor': 'bottom' }), sym('dot', { 'icon-image': 'x' }), sym('river', { 'symbol-placement': 'line' }),
+			sym('village', {}, { minzoom: 9 }), { id: 'land', type: 'fill' }, sym('moved', { 'text-offset': [ 0, 1 ] }) ] });
+		assert(!('text-offset' in st.layers[1].layout) && st.layers[1].layout['text-anchor'] === 'bottom', 'a layer with its own place for the name: as it is');
+		[ 2, 3, 4 ].forEach((i) => assert(!('text-anchor' in st.layers[i].layout) && !('text-offset' in st.layers[i].layout), st.layers[i].id));
+		assert.deepStrictEqual(st.layers[6].layout['text-offset'], [ 0, 1 ]);
+		// what MapLibre makes of it: at a zoom, for a name at a place
+		let name = null;
+		const val = (e, z, lon, lat) => {
+			if (!Array.isArray(e)) return e;
+			if (e[0] === 'literal') return e[1];
+			if (e[0] === '==') return e[1][0] === 'get' && e[1][1] === 'name_en' && name === e[2];
+			if (e[0] === 'within') return inRing(e[1].coordinates[0], lon, lat);
+			if (e[0] === 'case') { for (let i = 1; i < e.length - 1; i += 2) if (val(e[i], z, lon, lat)) return val(e[i + 1], z, lon, lat); return val(e[e.length - 1], z, lon, lat); }
+			if (e[0] === 'step') { let v = e[2]; for (let i = 3; i < e.length; i += 2) if (z >= e[i]) v = e[i + 1]; return val(v, z, lon, lat); }
+			throw new Error(e[0]);
+		};
+		const o = st.layers[0].layout, at = (z, lon, lat) => [ val(o['text-anchor'], z, lon, lat), val(o['text-offset'], z, lon, lat)[0] ].join(' ');
+		assert.strictEqual(at(1, 174, -16), 'right 0', 'Oceania'); assert.strictEqual(at(2, 178, -17.8), 'right 0', 'Fiji'); assert.strictEqual(at(1, -175, 58), 'left 0', 'the Bering Sea');
+		assert.strictEqual(at(1, 172.8, -41.5), 'center -0.7', 'New Zealand: a bit'); assert.strictEqual(at(0, 172.8, -41.5), 'right 0', '...far zoomed out: all the way'); assert.strictEqual(at(2, 172.8, -41.5), 'center 0');
+		[ 0, 1, 2, 5 ].forEach((z) => [ [ 134, -25 ], [ 0, 51 ], [ -98, 39 ], [ -157, 21 ], [ 160, -40 ] ].forEach((q) => assert.strictEqual(at(z, q[0], q[1]), 'center 0', z + ' ' + q)));
+		assert.strictEqual(at(4, 174, -16), 'center 0', 'zoomed in: as usual');
+		// Baffin Bay's name: lower, amid the bay (the top edge of a wide map ran through it), and only that one
+		const down = (z) => val(o['text-offset'], z, -66.2, 73.4)[1];
+		assert.deepStrictEqual([ 1, 2, 3, 4, 6 ].map(down), [ 0, 0, 0, 0, 0 ], 'another name there');
+		name = 'Baffin Bay';
+		assert.deepStrictEqual([ 1, 2, 3, 4, 6 ].map(down), [ 1.6, 2.8, 2.8, 0, 0 ]);
+		assert.strictEqual(at(2, -66.2, 73.4), 'center 0');
 	});
 	await check('Fit shows the whole world: Greenland\'s north and Antarctica', () => {
 		assert(h.WORLD_BOUNDS[1][1] >= 83.6 && h.WORLD_BOUNDS[0][1] <= -75, JSON.stringify(h.WORLD_BOUNDS));

@@ -62,11 +62,13 @@ function lfFit() {
 	if (menu) h = Math.max(h, menu - top - 6);
 	h = Math.round(Math.min(1400, Math.max(560, h)));
 	if (f.style.height !== h + 'px') f.style.height = h + 'px';
-	/* the map no taller than the window, so it is seen whole (the frame's
-	   own room below it goes to the panel and the server list) */
+	/* the map no taller than the window, so it is seen whole, and no taller
+	   than it is wide: the whole world is a square, above it there would be
+	   nothing but empty sea (the frame's own room below the map goes to the
+	   panel and the server list) */
 	try {
-		var r = f.contentDocument && f.contentDocument.documentElement;
-		if (r) r.style.setProperty('--lf-maph', Math.round(Math.max(440, Math.min(h * 0.72, window.innerHeight - 24))) + 'px');
+		var r = f.contentDocument && f.contentDocument.documentElement, w = r && r.querySelector('.lf-mapwrap');
+		if (r) r.style.setProperty('--lf-maph', Math.round(Math.max(440, Math.min(h * 0.72, window.innerHeight - 24, w && w.clientWidth || 698))) + 'px');
 	} catch (e) {}
 }
 /* phones: ASUS's pages are desktop-sized - offer the map's own phone layout */

@@ -332,11 +332,11 @@ above the map, with the steps for your browser); the icon opens straight to
 the map.
 
 **Which build do I have?** The map's Status header, installer and
-`lobbyfence version` show the installed build, such as **1.5.2 Test 2**.
+`lobbyfence version` show the installed build, such as **1.5.3 Test 2**.
 The test number identifies a LobbyFence build on any of the five platforms.
 Use `lobbyfence version --numeric` for the release number alone.
 The browser checks GitHub at most twice a day. The updater compares only
-release numbers, so switching between tests of 1.5.2 uses a manual install.
+release numbers, so switching between tests of 1.5.3 uses a manual install.
 
 For a new test build, increment `LF_TEST_BUILD` in `files/usr/sbin/lobbyfence`
 before packaging all five platforms. Set it to an empty string for a regular
@@ -1537,7 +1537,7 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   (on the Globe a big one looks squeezed on its side toward the pole, and the
   panel says why). The radius in the panel follows the edge handle while you
   drag it. Grown far enough, a circle takes in the whole map: once it is as
-  wide as the world, drag its edge handle off the map's side (or type a big
+  wide as the world, drag its edge handle to the map's side (or type a big
   radius - more than the whole map is the whole map). Its handle then stays on
   the map, to make it smaller again.
 * **View menu** on the map: *Borderless* (the map fills the browser window
@@ -1547,14 +1547,18 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   and the short names of the US states, Canada's provinces, Australia's states
   and Brazil's states - NY, ON, NSW, SP ...). The choices are remembered in
   your browser.
-* **Fit** shows the whole world - Greenland's north to Antarctica, all the way
-  round - as big as it fits in the map (the part beside the panel), in its
-  middle. That is also as far out as you can zoom. On a map wider than the
-  world is tall (the full window, full screen, borderless) the space at its
-  sides is sea; *Endless map* fills it with the map repeating instead. It stays that way (also after Save & Apply)
-  until you pan or zoom yourself. Otherwise the map keeps the view you left it
-  in; it never jumps to a circle on its own. Click a circle's number in the
-  panel to zoom to it.
+* **Fit** shows the whole world from side to side: it fills the map (the part
+  beside the panel), on every router's page and in every map style. That is
+  also as far out as you can zoom. A wide map has no room for all of it from
+  top to bottom then - Antarctica and the far north are just outside: drag the
+  map up or down to see them. (Only a map far wider than it is tall leaves sea
+  at the sides, and only one taller than it is wide - on a phone held upright -
+  sea above the world.) It stays that way (also after Save & Apply) until you pan or
+  zoom yourself. Otherwise the map keeps the view you left it in; it never
+  jumps to a circle on its own. Click a circle's number in the panel to zoom to
+  it.
+* **Names on the map** are shown whole or not at all: one that the edge of the
+  map or the panel would cut off is left out until you move the map.
 * **The map** loads MapLibre GL JS from unpkg (jsDelivr as fallback) and tiles
   from OpenFreeMap, so the browser you use for LuCI needs internet access and
   WebGL2. The router itself only needs to reach the geolocation service.
@@ -1853,7 +1857,10 @@ text (empty) and drops what they no longer have.
   top or bottom of the map, wider than the world, taking in the whole map - are
   checked pixel by pixel against the router's rule, flat and on the globe (its
   pole caps too), with no line drawn where a shape is cut; the edge handle
-  dragged off the map's side, with the endless map off and on. Pass the `dist` folder of a maplibre-gl release (its
+  dragged off the map's side, with the endless map off and on. The world fills
+  the map from side to side in windows of many sizes, beside the panel and
+  without it, on a phone as soon as the page opens; names at the map's edges are
+  whole or not there. Pass the `dist` folder of a maplibre-gl release (its
   `dist.zip` on GitHub); with OpenFreeMap's `styles/positron/style.json`
   (github.com/hyperknot/openfreemap-styles) it also checks the real basemap
   layers: country borders on/off and the Antarctica label in every theme, and
@@ -2132,7 +2139,8 @@ text (empty) and drops what they no longer have.
   reports commands it lets the page run).
 * `browser_merlin_layout_test.py` — the Merlin page's size in a 1366x641
   window, with a stand-in for the router's menu: the map's frame reaches down
-  to the end of the menu, the map in it no taller than the window, a resized
+  to the end of the menu, the map in it no taller than the window (nor than it
+  is wide), a resized
   window and Full screen followed; the map page loaded once although Merlin
   moves the page's content while it draws its menu; and the *Open full window*
   button (it flashes until it is pointed at, for 15 seconds at most).

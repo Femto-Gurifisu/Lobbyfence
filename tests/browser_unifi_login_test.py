@@ -105,7 +105,7 @@ def context(p):
               body="", headers={"Access-Control-Allow-Origin": "*"}))
     ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
               body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-    ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.2"}',
+    ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.3"}',
               headers={"Access-Control-Allow-Origin": "*"}))
     return browser, ctx
 

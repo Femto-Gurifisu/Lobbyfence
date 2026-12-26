@@ -616,9 +616,17 @@ var WIDE_MAX = 1340;
 /* a panel this wide (below the map on a narrower screen) shows its parts
    side by side */
 var PANEL_TWO = 760;
+var RIM_BAR = 64, RIM_OUT = 2;                           /* px: the bars that keep names off the map's edges (placeRim), so far outside them */
 var LABEL_FADE = 300;                                    /* ms: map labels fading in and out (MapLibre's own default) */
 
 var WORLD_BOUNDS = [ [ -180, -78 ], [ 180, 84 ] ];      /* the whole world - Greenland's north and Antarctica too */
+/* Zoomed out as far as it goes, the world fills the map from side to side. A
+   map wider than the world is tall cannot show all of it then: Antarctica goes
+   first (down to FIT_LANDS' south, just below Cape Horn), then the far north
+   (down to its north), then a little of both. At least FIT_LEAST of it (in
+   Mercator units: 69 degrees north to 51 south) stays in view - on a map wider
+   still, sea is left at the sides. */
+var FIT_LANDS = [ -58, 75 ], FIT_LEAST = 2.7;
 
 /* These administrative areas have no state point in the place tiles. Hawaii
  * and Puerto Rico have island names from zoom 8. Stop the extra labels there.
@@ -756,6 +764,37 @@ var SLOT_SHIFT = [ [ 0, 0 ], [ -10, 0 ], [ 10, 0 ], [ 0, -15 ] ];
 function inkOn(hex) {
 	var c = [ 1, 3, 5 ].map(function(i) { var v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
 	return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.179 ? '#05070a' : '#ffffff';   /* (whichever stands out more) */
+}
+
+/* Names close to the map's sides (180 degrees) are written towards its middle,
+   not across the side: where the world ends at the panel or at the window's
+   edge, the end of "OCEANIA" was hidden (a user's pages - with more or less
+   of it, depending on the window). Far zoomed out (zoom 0) from a little
+   further in; at zoom 1 the next ones - "New Zealand" - just move over a bit
+   (all the way, they would meet the Tasman Sea's name); from zoom 4 on there is
+   room all round them. */
+function edgeNames(s) {
+	var none = [ 'literal', [ 0, 0 ] ];
+	/* (the map data has Baffin Bay's name at the bay's north end, right where the
+	   top edge of a wide map is with Fit: a little lower, amid the bay, it fits) */
+	var baffin = [ '==', [ 'get', 'name_en' ], 'Baffin Bay' ];
+	function band(w, e) {
+		return [ 'within', { type: 'Polygon', coordinates: [ [ [ w, -85 ], [ e, -85 ], [ e, 85 ], [ w, 85 ], [ w, -85 ] ] ] } ];
+	}
+	function side(deg) {
+		return [ 'case', band(180 - deg, 180), 'right', band(-180, deg - 180), 'left', 'center' ];
+	}
+	(s.layers || []).forEach(function(l) {
+		var o = l.layout;
+		if (l.type !== 'symbol' || !o || !o['text-field'] || o['text-anchor'] || o['text-variable-anchor'] || o['icon-image'] ||
+		    (o['symbol-placement'] || 'point') !== 'point' || l.minzoom >= 4)
+			return;
+		o['text-anchor'] = [ 'step', [ 'zoom' ], side(12), 1, side(7), 4, 'center' ];
+		if (!o['text-offset'])
+			o['text-offset'] = [ 'step', [ 'zoom' ], none, 1, [ 'case', band(169, 173), [ 'literal', [ -0.7, 0 ] ], band(-173, -169), [ 'literal', [ 0.7, 0 ] ],
+				baffin, [ 'literal', [ 0, 1.6 ] ], none ], 2, [ 'case', baffin, [ 'literal', [ 0, 2.8 ] ], none ], 4, none ];
+	});
+	return s;
 }
 
 /* Use the provider's place points and fonts. At world scale, leave country
@@ -1490,6 +1529,27 @@ function polarFade() {
 	return { type: 'FeatureCollection', features: feats };
 }
 
+/* The same at the photo's left and right edge (180 degrees), for a map so wide
+   that sea shows past them (seaAtSides): the last degrees fading into the sea,
+   whatever ends there - no line, and no land cut off sharply. */
+var SIDE_FADE = 5, SIDE_FADE_STEPS = 16;
+
+function sideFade() {
+	var feats = [], i, a, x0, x1;
+	function strip(w, e) {
+		feats.push({ type: 'Feature', properties: { a: Math.round(a * a * (3 - 2 * a) * 1000) / 1000 },
+		             geometry: { type: 'Polygon', coordinates: [ [ [ w, -85.0511 ], [ e, -85.0511 ], [ e, 85.0511 ], [ w, 85.0511 ], [ w, -85.0511 ] ] ] } });
+	}
+	for (i = 0; i < SIDE_FADE_STEPS; i++) {
+		x0 = Math.round((180 - SIDE_FADE * i / SIDE_FADE_STEPS) * 1e5) / 1e5;
+		x1 = Math.round((180 - SIDE_FADE * (i + 1) / SIDE_FADE_STEPS) * 1e5) / 1e5;
+		a = 1 - (i + 0.5) / SIDE_FADE_STEPS;
+		strip(-x0, -x1);
+		strip(x1, x0);
+	}
+	return { type: 'FeatureCollection', features: feats };
+}
+
 /* the dark rim of the names on the photos */
 var PHOTO_RIM = { color: 'rgba(0,0,0,0.95)', width: 2.2, blur: 0.6 };
 
@@ -1499,12 +1559,15 @@ function satelliteStyle(base) {
 		version: 8,
 		sources: { satellite: JSON.parse(JSON.stringify(SATELLITE_SOURCE)),
 		           'satellite-hd': JSON.parse(JSON.stringify(SATELLITE_HD_SOURCE)),
-		           'lf-polar': { type: 'geojson', data: polarFade() } },
+		           'lf-polar': { type: 'geojson', data: polarFade() },
+		           'lf-sides': { type: 'geojson', data: sideFade() } },
 		layers: [ { id: 'satellite', type: 'raster', source: 'satellite', maxzoom: SATELLITE_HD_FROM + 1 },
 		          { id: 'satellite-hd', type: 'raster', source: 'satellite-hd', minzoom: SATELLITE_HD_FROM,
 		            paint: { 'raster-opacity': [ 'interpolate', [ 'linear' ], [ 'zoom' ], SATELLITE_HD_FROM, 0, SATELLITE_HD_FROM + 1, 1 ],
 		                     'raster-fade-duration': 150 } },
 		          { id: 'lf-polar-fade', type: 'fill', source: 'lf-polar', maxzoom: SATELLITE_HD_FROM,
+		            paint: { 'fill-color': THEMES.satellite.sea, 'fill-opacity': [ 'get', 'a' ], 'fill-antialias': false } },
+		          { id: 'lf-side-fade', type: 'fill', source: 'lf-sides', maxzoom: SATELLITE_HD_FROM, layout: { visibility: 'none' },
 		            paint: { 'fill-color': THEMES.satellite.sea, 'fill-opacity': [ 'get', 'a' ], 'fill-antialias': false } } ]
 	};
 	if (!base)
@@ -1942,6 +2005,7 @@ var STYLE_CSS = [
 		'.lf-app.lf-borderless .lf-panel{border-radius:8px;border-width:1px}' +
 		'.lf-app .lf-ptab{display:flex;align-items:center;gap:6px;position:absolute;top:10px;right:10px;z-index:6;margin:0;padding:6px 10px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.3);background:var(--lf-panel)}' +
 		'.lf-app:not(.lf-nopanel) .lf-ptab{right:calc(var(--lf-padr,0px) - 10px);border-radius:8px 0 0 8px;border-right:0;padding:6px 8px}' +
+		'.lf-app.lf-pulling .lf-panel,.lf-app.lf-pulling .lf-ptab{pointer-events:none}' +
 		'.lf-app .lf-mapwrap .maplibregl-ctrl-bottom-right{right:var(--lf-padr,0px)}' +
 		'.lf-app .lf-mapwrap .lf-prompt{left:calc((100% - var(--lf-padr,0px)) / 2);max-width:calc(100% - 24px - var(--lf-padr,0px))}' +
 		'.lf-app .lf-mapwrap .lf-message,.lf-app .lf-mapwrap .lf-overlay{padding-right:calc(16px + var(--lf-padr,0px))}' +
@@ -2130,13 +2194,14 @@ function circleCoverKm(c) {
 
 /* where a circle's edge handle sits: on its edge `a` degrees clockwise from up,
    or - once the edge is past the map - at the map's edge on that line, so it can
-   still be grabbed to make the circle smaller */
-function circleHandle(c, a, back) {
+   still be grabbed to make the circle smaller (`room`: that many degrees short
+   of the map's sides, 1 without it) */
+function circleHandle(c, a, back, room) {
 	var m = circleMerc(c), t = toRad(a), s = Math.sin(t), co = Math.cos(t), lim = mercY(84), d = m.r;
-	if (Math.abs(s) > 1e-9) d = Math.min(d, toRad(s > 0 ? 179 - wrapLon(c.lon) : wrapLon(c.lon) + 179) / Math.abs(s));   /* (on the world as drawn) */
+	if (Math.abs(s) > 1e-9) d = Math.min(d, toRad(180 - (room || 1) + (s > 0 ? -wrapLon(c.lon) : wrapLon(c.lon))) / Math.abs(s));   /* (on the world as drawn) */
 	if (Math.abs(co) > 1e-9) d = Math.min(d, ((co > 0 ? lim : -lim) - m.y) / co);
 	if (d < Math.min(m.r, 0.05) && !back)
-		return circleHandle(c, a + 180, true);   /* (a middle at the map's very top: the other way) */
+		return circleHandle(c, a + 180, true, room);   /* (a middle at the map's very top: the other way) */
 	if (d >= m.r)
 		return circlePoint(c, a);   /* (on its edge) */
 	d = Math.max(0, d);
@@ -4186,8 +4251,8 @@ return view.extend({
 		}, _('Delete zone'));
 		this.fitButton = E('button', {
 			'class': 'lf-btn lf-b-map',
-			'title': _('Show the whole world, Greenland to Antarctica - and keep it that way'),
-			'click': function(ev) { ev.preventDefault(); self.fitWorldView(true); }
+			'title': _('Show the whole world - and keep it that way'),
+			'click': function(ev) { ev.preventDefault(); self.viewBack = true; self.fitWorldView(true); }
 		}, _('Fit'));
 		this.globeButton = E('button', {
 			'class': 'lf-btn lf-b-map',
@@ -4398,7 +4463,7 @@ return view.extend({
 		var t = this.theme(), style;
 		if (t.satellite || this.baseStyle) {
 			style = t.satellite ? satelliteStyle(this.baseStyle) : themedStyle(this.baseStyle, t);
-			style = addStateLayers(addExtraLabels(localizeLabels(drawableNames(style))), t, this.states, this.labels);
+			style = edgeNames(addStateLayers(addExtraLabels(localizeLabels(drawableNames(style))), t, this.states, this.labels));
 			/* (a big map has the room for a size up: 12 pixels at the least) */
 			style = phoneWide() ? readableLabels(style, 12, 1.08)
 				: readableLabels(style, this.mapWrap && this.mapWrap.clientWidth >= BIG_MAP ? 12 : 11, 1);
@@ -4556,12 +4621,14 @@ return view.extend({
 	},
 
 	fitPanel: function() {
-		var p = this.panelNode, map = this.map, pad = 0, now;
+		var p = this.panelNode, map = this.map, pad = 0, floor = this.atFloor, now;
 		if (!this.app || !p)
 			return;
 		if (!this.panelHidden && p.offsetWidth > 0 && window.getComputedStyle(p).position === 'absolute')
-			pad = p.offsetWidth + 20;
-		this.app.style.setProperty('--lf-padr', pad + 'px');
+			pad = p.offsetWidth + 10;
+		/* (what sits on the map beside the panel keeps 10 pixels off it; the map
+		   itself goes up to it: the world ends at the panel, not in a gap before) */
+		this.app.style.setProperty('--lf-padr', (pad ? pad + 10 : 0) + 'px');
 		if (!map || typeof map.setPadding !== 'function')
 			return;
 		now = map.getPadding() || {};
@@ -4571,6 +4638,8 @@ return view.extend({
 		this.applyLimits();
 		if (this.fitWorld)
 			this.fitWorldView(false);
+		else if (floor && !this.globe)
+			map.jumpTo({ zoom: this.fitZoom() });   /* (zoomed out as far as it goes: still so) */
 	},
 
 	/* On a wide screen LuCI's themes keep the page in a narrow column and leave
@@ -4805,6 +4874,10 @@ return view.extend({
 			self.addLayers();
 			if (first) {
 				self.bindLayerEvents();
+				/* (the limits first: MapLibre's own ones keep the world as tall as the map,
+				   and with no panel over it - on a phone, in ASUS's page - nothing had set
+				   ours yet: Fit left the sides of the world out until the next resize) */
+				self.applyLimits();
 				self.restoreView();
 			}
 			self.applyProjection();
@@ -4816,6 +4889,7 @@ return view.extend({
 			self.drawRegions();
 			self.drawDraft();
 			self.drawServers();
+			self.placeRim();
 		});
 
 		this.map.on('click', function(ev) {
@@ -4861,11 +4935,18 @@ return view.extend({
 
 		/* Fit stays in effect until the user moves the map themselves */
 		this.map.on('moveend', function(ev) {
-			if (ev && ev.originalEvent)
+			if (ev && ev.originalEvent) {
 				self.fitWorld = false;
+				self.viewBack = true;
+			}
 			/* zoomed out as far as it goes (kept so when the map area changes size) */
 			self.atFloor = typeof self.map.getMinZoom === 'function' && self.map.getZoom() <= self.map.getMinZoom() + 0.02;
 			self.saveView();
+			self.placeRim();
+		});
+		this.map.on('movestart', function(ev) {
+			if (ev && ev.originalEvent)
+				self.placeRim(true);
 		});
 		/* the map area changed size (borderless, panel, full screen, window):
 		   the limits depend on it - apply them at once, not on the next move */
@@ -4957,9 +5038,11 @@ return view.extend({
 	addLayers: function() {
 		var map = this.map, t = this.theme(), o = t.overlay, empty = { type: 'FeatureCollection', features: [] };
 
+		/* (tolerance: MapLibre leaves out points of a line it thinks nobody sees,
+		   but far zoomed out a circle got corners from it) */
 		[ 'lf-circles', 'lf-edges', 'lf-draft', 'lf-servers' ].forEach(function(id) {
 			if (!map.getSource(id))
-				map.addSource(id, { type: 'geojson', data: empty });
+				map.addSource(id, { type: 'geojson', data: empty, tolerance: 0.1 });
 		});
 
 		if (!map.getLayer('lf-circle-fill'))
@@ -5013,17 +5096,73 @@ return view.extend({
 					'text-offset': [ 'match', [ 'get', 'slot' ], 1, [ 'literal', [ -0.833, 0 ] ], 2, [ 'literal', [ 0.833, 0 ] ], 3, [ 'literal', [ 0, -1.25 ] ], [ 'literal', [ 0, 0 ] ] ],
 					'text-allow-overlap': true, 'text-ignore-placement': true },
 				paint: { 'text-color': [ 'match', [ 'get', 'state' ], 'in', inkOn(o.allowed), inkOn(o.blocked) ], 'text-opacity': [ 'coalesce', [ 'get', 'fade' ], 0.9 ] } });
+		/* the bars of placeRim (on top: what comes first keeps its place) */
+		if (typeof map.unproject === 'function' && !map.getLayer('lf-rim')) {
+			[ [ 'lf-rim-h', RIM_BAR, 1 ], [ 'lf-rim-v', 1, RIM_BAR ] ].forEach(function(b) {
+				if (!map.hasImage(b[0]))
+					map.addImage(b[0], { width: b[1], height: b[2], data: new Uint8Array(b[1] * b[2] * 4) });
+			});
+			map.addSource('lf-rim', { type: 'geojson', data: empty });
+			map.addLayer({ id: 'lf-rim', type: 'symbol', source: 'lf-rim',
+				layout: { 'icon-image': [ 'get', 'bar' ], 'icon-allow-overlap': true, 'icon-padding': 0 } });
+			this.rimAt = '';
+		}
+	},
+
+	/* A name cut in two by the edge of the map (or by the panel) tells nobody
+	   anything. Names keep off each other on the map: see-through bars along its
+	   edges make them keep off these too, so they show whole or not at all. The
+	   bars are put in place each time the map has come to rest (off: while the
+	   user moves it, names come and go at the edges as usual). */
+	placeRim: function(off) {
+		var self = this, map = this.map, src = map && this.styleReady && typeof map.unproject === 'function' && map.getSource('lf-rim');
+		var v, a, b, key, world, list = [], i;
+		if (!src)
+			return;
+		off = off || this.globe;
+		v = this.viewSize();
+		/* (what the map itself says is at two of its corners: the page can have
+		   its new size already while the map still has the old one) */
+		a = map.unproject([ 0, 0 ]);
+		b = map.unproject([ v.W, v.H ]);
+		key = off ? '' : [ v.W, v.H, a.lng, a.lat, b.lng, b.lat, this.endless ].join();
+		if (key === this.rimAt)
+			return;
+		this.rimAt = key;
+		world = 512 * Math.pow(2, map.getZoom());
+		function bar(img, x, y) {
+			var p = map.unproject([ x, y ]), lng = p.lng, past = (Math.abs(lng) - 180) * world / 360;
+			/* past the world's end there is no name, and the bar would come out on
+			   its other side (a hair past it, as with Fit: at its very end) */
+			if (past > 0 && past <= 2 * RIM_OUT && !self.endless)
+				lng = lng < 0 ? -180 : 179.96;
+			if ((self.endless || Math.abs(lng) <= 180) && Math.abs(p.lat) < 85.05)
+				list.push({ type: 'Feature', properties: { bar: img }, geometry: { type: 'Point', coordinates: [ lng, p.lat ] } });
+		}
+		if (!off) {
+			for (i = RIM_BAR / 2; i < v.W + RIM_BAR / 2; i += RIM_BAR) {
+				bar('lf-rim-h', i, -RIM_OUT);
+				bar('lf-rim-h', i, v.H + RIM_OUT);
+			}
+			/* (an endless map narrower than its window shows the same place twice: no bars across its middle) */
+			for (i = RIM_BAR / 2; i < v.H + RIM_BAR / 2 && !(this.endless && world < v.W); i += RIM_BAR) {
+				bar('lf-rim-v', -RIM_OUT, i);
+				bar('lf-rim-v', v.W + RIM_OUT, i);
+			}
+		}
+		src.setData({ type: 'FeatureCollection', features: list });
 	},
 
 	/* ----------------------------------------------------- camera */
 
-	/* Camera limits (the flat map): zoomed out as far as it goes, the whole
-	   world is in view - Greenland's north to Antarctica, all the way round -
-	   which is Fit's view too. On a map wider than the world is tall (the full
-	   window, full screen, borderless) the space at its sides is sea; a world
-	   bigger than the map never shows empty space at its edges. All of it in the
-	   part of the map in view: the panel over the map covers the rest
-	   (viewSize). The globe: MapLibre's own limits. */
+	/* Camera limits (the flat map): zoomed out as far as it goes, the world
+	   fills the map from side to side, which is Fit's view too - on every map
+	   style and every firmware's page. A wide map has no room for all of it from
+	   top to bottom then: Antarctica and the far north are a drag away
+	   (FIT_LANDS). Only a map far wider than tall leaves sea at the sides
+	   (FIT_LEAST). A world bigger than the map never shows empty space at its
+	   edges. All of it in the part of the map in view: the panel over the map
+	   covers the rest (viewSize). The globe: MapLibre's own limits. */
 
 	/* the part of the map in view: all of it, less what the panel covers (the
 	   map's padding) */
@@ -5037,12 +5176,31 @@ return view.extend({
 		return { W: Math.max(0, W), H: Math.max(0, H) };
 	},
 
-	/* the zoom where the whole world (WORLD_BOUNDS, all the way round) just fits
-	   the part in view (-2 at the least) */
+	/* the zoom where the world just fills the part in view from side to side
+	   (-2 at the least) */
 	fitZoom: function() {
-		var v = this.viewSize(), W = v.W, H = v.H, span = mercY(WORLD_BOUNDS[1][1]) - mercY(WORLD_BOUNDS[0][1]);
-		/* (the world is 512 * 2^zoom pixels wide, 2 pi in Mercator units) */
-		return (W > 0 && H > 0) ? Math.max(-2, Math.log(Math.min(W, H * 2 * Math.PI / span) / 512) / Math.LN2) : -2;
+		var v = this.viewSize(), W = v.W, H = v.H;
+		/* (the world is 512 * 2^zoom pixels wide, 2 pi in Mercator units. A hair
+		   more than the width: rounding never leaves a line at the edges) */
+		return (W > 0 && H > 0) ? Math.max(-2, Math.log(Math.min(W * 1.0015, H * 2 * Math.PI / FIT_LEAST) / 512) / Math.LN2) : -2;
+	},
+
+	/* sea at the sides of the world, zoomed out: a map far wider than tall */
+	seaAtSides: function() {
+		return 512 * Math.pow(2, this.fitZoom()) < this.viewSize().W - 1;
+	},
+
+	/* Fit's top and bottom (Mercator units) for a map that shows this much of
+	   the world from top to bottom */
+	fitRows: function(tall) {
+		var top = mercY(WORLD_BOUNDS[1][1]), low = mercY(WORLD_BOUNDS[0][1]), south = mercY(FIT_LANDS[0]), north = mercY(FIT_LANDS[1]);
+		if (tall >= top - low)
+			return [ top, low ];                              /* all of it */
+		if (tall >= top - south)
+			return [ top, top - tall ];                       /* less of Antarctica */
+		if (tall >= north - south)
+			return [ south + tall, south ];                   /* less of the far north */
+		return [ north * tall / (north - south), south * tall / (north - south) ];
 	},
 
 	/* (a hair below: the camera at Fit counts as zoomed out all the way) */
@@ -5062,11 +5220,12 @@ return view.extend({
 		   it is also lost when the projection changes) */
 		map.setTransformConstrain(this.passFn);
 		map.setTransformConstrain(on ? this.constrainFn : null);
+		this.applyFades();   /* (whether sea shows at the sides depends on the size) */
 	},
 
-	/* the flat map's limits: no further out than the whole world fitting; a
-	   world smaller than the part in view stays centred in it (the sea around
-	   it), a bigger one never shows empty space at its edges */
+	/* the flat map's limits: no further out than the world filling it; a world
+	   smaller than the part in view stays centred in it (the sea around it), a
+	   bigger one never shows empty space at its edges */
 	constrainView: function(lngLat, zoom) {
 		var map = this.map, ml = this.ml, v = this.viewSize(), W = v.W, H = v.H;
 		var lng = lngLat.lng, lat = Math.max(-85.0511, Math.min(85.0511, lngLat.lat)), ws, x, y, n;
@@ -5091,14 +5250,22 @@ return view.extend({
 		return { center: new ml.LngLat(lng, lat), zoom: zoom };
 	},
 
-	/* Fit's camera: the whole world - Greenland's north to Antarctica, all the
-	   way round - as big as it fits in the part of the map in view, in its
-	   middle */
+	/* a circle's edge handle pulled to the map's very side, the circle about as
+	   wide as the world: the same as off the map's side (zoomed out, the world
+	   ends where the map does) */
+	pulledOut: function(c, p, r) {
+		var x = this.map && this.mapNode && typeof this.map.project === 'function' ? this.map.project(p).x : NaN;
+		return !this.globe && (x <= 10 || x >= this.mapNode.clientWidth - 10) && r >= 0.9 * Math.PI * EARTH_KM * Math.cos(toRad(c.lat));
+	},
+
+	/* Fit's camera: the world from side to side of the part of the map in view,
+	   and as much of it from top to bottom as there is room for (fitRows) */
 	fitCamera: function() {
-		var v = this.viewSize(), yN = mercY(WORLD_BOUNDS[1][1]), yS = mercY(WORLD_BOUNDS[0][1]);
+		var v = this.viewSize(), zoom = this.fitZoom(), rows;
 		if (!(v.W > 0 && v.H > 0))
 			return null;
-		return { center: [ 0, toDeg(Math.atan(Math.sinh((yN + yS) / 2))) ], zoom: this.fitZoom() };
+		rows = this.fitRows(v.H / (512 * Math.pow(2, zoom)) * 2 * Math.PI);
+		return { center: [ 0, toDeg(Math.atan(Math.sinh((rows[0] + rows[1]) / 2))) ], zoom: zoom };
 	},
 
 	fitWorldView: function(animate) {
@@ -5120,18 +5287,29 @@ return view.extend({
 	saveView: function() {
 		var c;
 		this.fitButton.classList.toggle('lf-on', !!this.fitWorld);
-		if (!this.map)
+		/* (not before the last view is back, or the user moved the map: a page that
+		   changed size while the map was still loading put its start view in its place) */
+		if (!this.map || !this.viewBack)
 			return;
 		c = this.map.getCenter();
-		store('view', { fit: !!this.fitWorld, center: [ c.lng, c.lat ], zoom: this.map.getZoom() });
+		store('view', { fit: !!this.fitWorld, floor: !!this.atFloor, center: [ c.lng, c.lat ], zoom: this.map.getZoom() });
 	},
 
-	/* keep the camera the user left - also across Save & Apply page reloads */
+	/* keep the camera the user left - also across Save & Apply page reloads
+	   (zoomed out as far as it goes stays so, also in a window of another size) */
 	restoreView: function() {
 		var v = store('view');
+		if (this.viewBack) {
+			/* (Fit pressed, or the map moved, while it was still loading: that stays) */
+			if (this.fitWorld)
+				this.fitWorldView(false);
+			return;
+		}
+		this.viewBack = true;
 		if (v && !v.fit && v.center && isFinite(v.zoom)) {
 			this.fitWorld = false;
-			this.map.jumpTo({ center: v.center, zoom: v.zoom });
+			this.fitPanel();
+			this.map.jumpTo({ center: v.center, zoom: v.floor && !this.globe ? this.fitZoom() : v.zoom });
 			this.saveView();
 		}
 		else {
@@ -5143,6 +5321,7 @@ return view.extend({
 		if (!this.map)
 			return;
 		this.fitWorld = false;
+		this.viewBack = true;
 		this.map.flyTo({ center: center, zoom: Math.max(this.map.getZoom(), zoom) });
 	},
 
@@ -5150,6 +5329,7 @@ return view.extend({
 		if (!this.map)
 			return;
 		this.fitWorld = false;
+		this.viewBack = true;
 		this.map.fitBounds(bounds, { padding: 40, maxZoom: 7 });
 	},
 
@@ -5213,6 +5393,7 @@ return view.extend({
 		if (this.map && typeof this.map.setRenderWorldCopies === 'function')
 			this.map.setRenderWorldCopies(this.endless);
 		this.applyLimits();   /* (the limits depend on it: applied now, not on the next move) */
+		this.placeRim();
 	},
 
 	setBorders: function(on) {
@@ -5312,11 +5493,22 @@ return view.extend({
 			if (this.globe)
 				fixGlobeTiles(this.map);
 		}
-		/* the satellite photo's top edge fading into the sea past it: the flat map
-		   only - the globe stretches the photo's top row over the pole, and a
-		   ring of the fade's colour would show at 85 degrees north there */
-		if (this.map && this.styleReady && this.map.getLayer('lf-polar-fade'))
-			this.map.setLayoutProperty('lf-polar-fade', 'visibility', this.globe ? 'none' : 'visible');
+		this.applyFades();
+		this.placeRim();
+	},
+
+	/* the satellite photo's edges fading into the sea past them: the flat map
+	   only - the globe stretches the photo's top row over the pole, and a ring
+	   of the fade's colour would show at 85 degrees north there. At its sides
+	   only while sea shows there (not on an endless map, which goes on) */
+	applyFades: function() {
+		var map = this.map;
+		if (!map || !this.styleReady)
+			return;
+		if (map.getLayer('lf-polar-fade'))
+			map.setLayoutProperty('lf-polar-fade', 'visibility', this.globe ? 'none' : 'visible');
+		if (map.getLayer('lf-side-fade'))
+			map.setLayoutProperty('lf-side-fade', 'visibility', !this.globe && !this.endless && this.seaAtSides() ? 'visible' : 'none');
 	},
 
 	/* ------------------------------------------------- drawing */
@@ -8425,23 +8617,37 @@ return view.extend({
 			/* the edge handle stays where it was let go (a big circle's east is
 			   not on its right on a flat map - it jumped there) */
 			var key = self.zone + '/' + ci, hb = self.edgeBearing && self.edgeBearing.key === key ? self.edgeBearing.b : 90;
+			/* (all of the handle on the map, also zoomed out: half its size and a little) */
+			var room = self.globe ? 1 : Math.max(1, Math.min(10, 16 * 360 / (512 * Math.pow(2, self.fitZoom()))));
 			var centre = new ml.Marker({ element: self.handleElement('centre'), draggable: true })
 				.setLngLat([ c.lon, c.lat ]).addTo(self.map);
 			var edge = new ml.Marker({ element: self.handleElement('edge'), draggable: true })
-				.setLngLat(circleHandle(c, hb)).addTo(self.map);
+				.setLngLat(circleHandle(c, hb, false, room)).addTo(self.map);
 
 			self.syncCircleHandles = function(edited) {
 				if (edited !== c) return;
 				centre.setLngLat([ c.lon, c.lat ]);
-				edge.setLngLat(circleHandle(c, hb));
+				edge.setLngLat(circleHandle(c, hb, false, room));
 			};
 			centre.on('drag', function() {
 				var p = centre.getLngLat();
 				c.lat = Math.max(-85, Math.min(85, p.lat));
 				c.lon = wrapLon(p.lng);
-				edge.setLngLat(circleHandle({ lat: c.lat, lon: p.lng, r: c.r }, hb));
+				edge.setLngLat(circleHandle({ lat: c.lat, lon: p.lng, r: c.r }, hb, false, room));
 				self.updateRegionSource();
 				self.showCircleNumbers(ci);
+			});
+			/* the handle follows the mouse over the panel too, off the map's side
+			   (the panel lets it through until it is let go) */
+			edge.on('dragstart', function() {
+				var ends = [ 'pointerup', 'pointercancel', 'mouseup', 'touchend', 'touchcancel' ];
+				function off() {
+					ends.forEach(function(n) { window.removeEventListener(n, off, true); });
+					/* (after the map has got the mouse button's "up" - not the panel) */
+					window.setTimeout(function() { self.app.classList.remove('lf-pulling'); }, 0);
+				}
+				self.app.classList.add('lf-pulling');
+				ends.forEach(function(n) { window.addEventListener(n, off, true); });
 			});
 			edge.on('drag', function() {
 				var p = edge.getLngLat();
@@ -8449,7 +8655,7 @@ return view.extend({
 				   the circle is as wide as the world, it does (its far corners can't be
 				   reached with the handle) */
 				var t = circleThrough(c, p.lat, p.lng), all = circleCoverKm(c);
-				c.r = Math.max(1, t.r >= 0.95 * all || t.out ? all : t.r);
+				c.r = Math.max(1, t.r >= 0.95 * all || t.out || self.pulledOut(c, p, t.r) ? all : t.r);
 				self.updateRegionSource();
 				self.showCircleNumbers(ci);
 			});

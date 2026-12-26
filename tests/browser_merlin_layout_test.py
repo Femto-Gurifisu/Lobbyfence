@@ -81,7 +81,7 @@ def main():
                   body="", headers={"Access-Control-Allow-Origin": "*"}))
         ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                   body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.2"}',
+        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.3"}',
                   headers={"Access-Control-Allow-Origin": "*"}))
         page = ctx.new_page()
         errors = []
@@ -96,7 +96,7 @@ def main():
                 m = document.getElementById('mainMenu').getBoundingClientRect(), d = f.contentDocument,
                 w = d.querySelector('.lf-mapwrap').getBoundingClientRect();
                 return { frameBottom: Math.round(r.bottom), menuBottom: Math.round(m.bottom), frame: Math.round(r.height),
-                         map: Math.round(w.height), win: innerHeight, inner: d.documentElement.scrollHeight - d.documentElement.clientHeight }; }""")
+                         map: Math.round(w.height), mapw: Math.round(w.width), win: innerHeight, inner: d.documentElement.scrollHeight - d.documentElement.clientHeight }; }""")
 
         check("the map page loads once (Merlin moves the page's content while drawing its menu)", len(LOADS) == 1, len(LOADS))
         check("the router's menu is drawn before the map page starts (no black box where the menu goes)",
@@ -114,6 +114,7 @@ def main():
         g2 = geo()
         check("a tall window: the frame down to the window's bottom, the map bigger",
               g2["frameBottom"] >= g2["menuBottom"] - 12 and g2["frame"] > g["frame"] and g2["map"] > g["map"], g2)
+        check("... but no taller than it is wide (the whole world is a square: no empty sea above it)", abs(g2["map"] - g2["mapw"]) <= 3, g2)
         page.set_viewport_size({"width": 1366, "height": 641})
         page.wait_for_timeout(600)
         g3 = geo()

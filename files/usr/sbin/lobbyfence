@@ -17,7 +17,7 @@ umask 022
 # BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
 trap '' HUP
 
-LF_VERSION="1.5.2"
+LF_VERSION="1.5.3"
 # Increment for each test package of this version. Leave empty for a release.
 LF_TEST_BUILD=""
 LF_DISPLAY_VERSION="$LF_VERSION${LF_TEST_BUILD:+ Test $LF_TEST_BUILD}"
