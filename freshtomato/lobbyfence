@@ -1,12 +1,13 @@
 #!/bin/sh
-# LobbyFence for FreshTomato - service commands around the router script
+# LobbyFence for FreshTomato and Tomato64 - service commands around the router script
 #
 #   start | stop | restart   filter + learning loop on / off (start also sets up the web page)
 #   reload                   apply the configuration (after Save & Apply on the web page)
 #   fwhook                   run by FreshTomato after it rebuilt its firewall
 #   watchdog                 run every minute by cron: restarts the learning loop if it died
 #   web                      (re)install the web page (http://<router>/ext/lobbyfence.asp)
-#   menu                     add "LobbyFence" to FreshTomato's menu and say how it went
+#   menu | menu-off          add "LobbyFence" to the router's menu and say how it went |
+#                            take it out again
 #   restore                  bring back the settings and learned servers LobbyFence had
 #                            before the router was reset to its defaults (or before "fresh")
 #   fresh                    start fresh by hand: default settings, no zones, no learned
@@ -236,6 +237,38 @@ lf_unpark() {
 	return 0
 }
 
+# A folder for settings that are kept -> its path. The name says when, and by the order of the names
+# the newest is the last one. At boot the router's clock is often not set yet (1970), and two
+# resets can come in the same second of it: then it goes on from the newest one there is.
+kept_folder() { # before-reset / before-fresh / replaced
+	local t last n
+	t="$(date +%Y%m%d-%H%M%S)"
+	last="$(ls -d "$LF_HOME"/before-reset-* "$LF_HOME"/before-fresh-* "$LF_HOME"/replaced-* 2>/dev/null | \
+		sed -n 's#^.*/[a-z-]*-\([0-9]\{8\}-[0-9-]*\)$#\1#p' | sort | tail -n 1)"
+	if [ -n "$last" ] && [ "$(printf '%s\n' "$t" "$last" | sort | tail -n 1)" = "$last" ]; then
+		n="${last#????????-??????}"; n="${n#-}"; n="${n#0}"     # (nothing, -02, -03 ...)
+		t="$(printf '%.15s-%02d' "$last" $((${n:-1} + 1)))"
+	fi
+	echo "$LF_HOME/$1-$t"
+}
+
+# LobbyFence as it starts: no zone, nothing learned. There is nothing to keep of it - the router
+# was reset twice in a row, say: what was kept at the first time stays the newest.
+nothing_to_keep() {
+	! grep -q "^config zone" "$LF_CONF_FILE" 2>/dev/null && [ -z "$(ls "$LF_HOME/data/zones" 2>/dev/null)" ]
+}
+
+# LobbyFence started fresh at boot, before the router's clock was set: the page could not say
+# when, and said nothing. Once the clock is right, that is when it happened.
+fresh_clock() {
+	local t d n
+	[ -s "$LF_FRESH_FILE" ] && read -r t d < "$LF_FRESH_FILE" || return 0
+	n="$(date +%s)"
+	[ "${t:-0}" -lt 1700000000 ] 2>/dev/null && [ "$n" -ge 1700000000 ] 2>/dev/null || return 0
+	echo "$n $d" > "$LF_FRESH_FILE"
+	"$MAIN" status >/dev/null 2>&1
+}
+
 # the 3 newest of a kind of folder are kept
 lf_prune() { # before-reset / before-fresh / replaced
 	local d
@@ -250,12 +283,14 @@ lf_drop() {
 }
 
 fresh_start() { # reset (the router was reset to its defaults) / fresh (asked for)
-	local b d other
-	b="$LF_HOME/before-$1-$(date +%Y%m%d-%H%M%S)"
+	local b="" d other when
 	d="$(conf_data_dir "$LF_CONF_FILE")"
 	case "$d" in ''|"$LF_HOME/data"|"$LF_HOME/data/") other="";; *) other="$d";; esac
 	daemon_stop
-	lf_park "$b" || { log err "could not start fresh: cannot write $b"; return 1; }
+	nothing_to_keep || {
+		b="$(kept_folder "before-$1")"
+		lf_park "$b" || { log err "could not start fresh: cannot write $b"; return 1; }
+	}
 	if [ -f "$LF_SHARE/lobbyfence.conf.default" ]; then
 		cp "$LF_SHARE/lobbyfence.conf.default" "$LF_CONF_FILE"
 		sed "s#option data_dir .*#option data_dir '$LF_HOME/data'#" "$LF_SHARE/lobbyfence.conf.default" > "$LF_CONF_FILE.new" && \
@@ -266,11 +301,17 @@ fresh_start() { # reset (the router was reset to its defaults) / fresh (asked fo
 	mkdir -p "$LF_HOME/data"
 	# (records in memory from before: a crash, the last error)
 	rm -f "$LF_RUN/crash.log" "$LF_RUN/last_error"
+	if [ -z "$b" ]; then
+		rm -f "$LF_CONF_STAGED"
+		[ "$1" = reset ] && log notice "the router was reset to its default settings - LobbyFence had no zones yet and starts fresh as well"
+		return 0
+	fi
+	when="$(date '+%F %T')"; case "$when" in 19*|200*) when="the router's clock was not set yet";; esac
 	{
 		if [ "$1" = reset ]; then
-			echo "LobbyFence's settings, learned servers and records from before the router was reset to its default settings ($(date '+%F %T'))."
+			echo "LobbyFence's settings, learned servers and records from before the router was reset to its default settings ($when)."
 		else
-			echo "LobbyFence's settings, learned servers and records from before it was started fresh ($(date '+%F %T'))."
+			echo "LobbyFence's settings, learned servers and records from before it was started fresh ($when)."
 		fi
 		echo "To bring them back: $SELF restore"
 		[ -n "$other" ] && echo "(The learned servers in $other, the data folder those settings named, were left where they are.)"
@@ -305,7 +346,7 @@ do_restore() {
 		return 1
 	fi
 	do_stop
-	cur="$LF_HOME/replaced-$(date +%Y%m%d-%H%M%S)"
+	cur="$(kept_folder replaced)"
 	lf_park "$cur" || { echo "cannot write $cur" >&2; do_start; return 1; }
 	if ! lf_unpark "$b"; then
 		lf_unpark "$cur" && lf_drop "$cur"     # (what was in use, back as it was)
@@ -333,32 +374,82 @@ web_install() {
 	menu_link
 }
 
-# "LobbyFence" in FreshTomato's menu: a copy of the firmware's own tomato.js
-# with the entry added right before "About", laid over the original until the
-# next reboot. The firmware ships tomato.js minified, so the entry is put
-# into the text itself (not as a line of its own); if the About entry can't
-# be found, nothing is changed. (menu_link [verbose] - "lobbyfence menu")
-menu_mounted() { awk -v f="$1" '$2 == f { m = 1 } END { exit !m }' /proc/mounts 2>/dev/null; }
+# "LobbyFence" in the router's menu: an entry right before "About" in the
+# firmware's own tomato.js. That file can be minified, so the entry is put into
+# the text itself (not as a line of its own); if the About entry can't be found,
+# nothing is changed. (menu_link [verbose] - "lobbyfence menu")
+#
+# How it gets there goes by the disk the firmware is on:
+# - a firmware image (FreshTomato; Tomato64 on routers with flash memory): a
+#   changed copy is laid over the original until the next reboot. (There a changed
+#   file could go on hiding a newer firmware's.)
+# - a plain disk (Tomato64 on all other routers and on PCs): into the file itself.
+#   An update of Tomato64 replaces the files there one by one, and one with a copy
+#   laid over it can't be replaced: the update stopped half way, with the new
+#   version's programs and still the old Linux. The new version's file comes
+#   without the entry, and the next start puts it in again.
+MENU_JS="${LF_TOMATO_JS:-/www/tomato.js}"
 
-menu_link() {
-	local js="${LF_TOMATO_JS:-/www/tomato.js}" tmp="$LF_RUN/tomato.js" v="$1" err
-	say() { [ -n "$v" ] && echo "$*"; }
-	if [ -f "$LF_HOME/.nomenu" ]; then say "menu entry switched off ($LF_HOME/.nomenu exists)"; menu_unlink; return 0; fi
-	# always start from the firmware's own file (an older copy may be laid over it)
-	menu_mounted "$js" && umount "$js" 2>/dev/null
-	if [ ! -f "$js" ]; then say "no $js - not FreshTomato?"; return 0; fi
-	if grep -q "ext/lobbyfence.asp" "$js"; then say "menu entry is there"; return 0; fi
-	mkdir -p "$LF_RUN"
-	if ! awk '!done && match($0, /\[[ \t]*["\047]About["\047][ \t]*,[ \t]*["\047]about\.asp["\047][ \t]*\]/) {
+menu_mounted() { awk -v f="$MENU_JS" '$2 == f { m = 1 } END { exit !m }' /proc/mounts 2>/dev/null; }
+menu_there() { grep -q 'ext/lobbyfence\.asp' "$MENU_JS" 2>/dev/null; }
+
+# (the disk the file is on, whatever is laid over the file itself)
+menu_on_disk() {
+	awk -v f="$MENU_JS" '$2 != f { d = $2; if (d != "/") d = d "/"; if (index(f, d) == 1 && length(d) >= n) { n = length(d); t = $3 } }
+		END { exit !(t ~ /^(ext[234]|btrfs|f2fs|xfs)$/) }' "${LF_MOUNTS:-/proc/mounts}" 2>/dev/null
+}
+
+menu_insert() {
+	awk '!done && match($0, /\[[ \t]*["\047]About["\047][ \t]*,[ \t]*["\047]about\.asp["\047][ \t]*\]/) {
 			$0 = substr($0, 1, RSTART - 1) "[\"LobbyFence\",\"ext/lobbyfence.asp\"]," substr($0, RSTART); done = 1 }
 		{ print }
-		END { exit !done }' "$js" > "$tmp" 2>/dev/null; then
-		rm -f "$tmp"
-		log warning "menu entry not added: no About entry found in tomato.js"
-		say "could not find the About entry in $js - menu left as it is (the page works at /ext/lobbyfence.asp)"
+		END { exit !done }'
+}
+menu_strip() { sed 's#\["LobbyFence","ext/lobbyfence\.asp"\],##'; }
+
+# the menu file itself with other content. That is written next to it first, and has
+# to give the one there now when it is changed back: a full disk must not leave half
+# a file (every page of the router needs it)
+menu_put() { # <file with the new content> <what changes it back>
+	local n="$MENU_JS.lf$$"
+	if { cat "$1" > "$n" && [ "$("$2" < "$n")" = "$(cat "$MENU_JS")" ] && chmod 644 "$n" && sync && mv -f "$n" "$MENU_JS"; } 2>/dev/null; then
 		return 0
 	fi
-	if ! err="$(mount --bind "$tmp" "$js" 2>&1)"; then
+	rm -f "$n" 2>/dev/null
+	return 1
+}
+
+# the firmware's own file is there again (a copy laid over it goes - by an older
+# version of LobbyFence on a plain disk too)
+menu_uncover() {
+	while menu_mounted; do
+		umount "$MENU_JS" 2>/dev/null || umount -l "$MENU_JS" 2>/dev/null || return 0
+	done
+}
+
+menu_link() {
+	local tmp="$LF_RUN/tomato.js" v="$1" err
+	say() { [ -n "$v" ] && echo "$*"; }
+	if [ -f "$LF_HOME/.nomenu" ]; then say "menu entry switched off ($LF_HOME/.nomenu exists)"; menu_unlink; return 0; fi
+	menu_uncover
+	if [ ! -f "$MENU_JS" ]; then say "no $MENU_JS - not FreshTomato or Tomato64?"; return 0; fi
+	if menu_there; then say "menu entry is there"; return 0; fi
+	mkdir -p "$LF_RUN"
+	if ! menu_insert < "$MENU_JS" > "$tmp" 2>/dev/null; then
+		rm -f "$tmp"
+		log warning "menu entry not added: no About entry found in tomato.js"
+		say "could not find the About entry in $MENU_JS - menu left as it is (the page works at /ext/lobbyfence.asp)"
+		return 0
+	fi
+	if menu_on_disk; then
+		menu_put "$tmp" menu_strip || err="could not change $MENU_JS (is the disk full, or read-only?)"
+		rm -f "$tmp"
+		if [ -n "$err" ]; then
+			log warning "menu entry not added: $err"
+			say "$err - menu left as it is (the page works at /ext/lobbyfence.asp)"
+			return 0
+		fi
+	elif ! err="$(mount --bind "$tmp" "$MENU_JS" 2>&1)"; then
 		rm -f "$tmp"
 		log warning "menu entry not added: mount failed: $err"
 		say "mount failed: $err"
@@ -368,20 +459,32 @@ menu_link() {
 }
 
 menu_unlink() {
-	local js="${LF_TOMATO_JS:-/www/tomato.js}"
-	menu_mounted "$js" && umount "$js" 2>/dev/null
+	menu_uncover
+	if menu_there && menu_on_disk; then
+		mkdir -p "$LF_RUN"
+		menu_strip < "$MENU_JS" > "$LF_RUN/tomato.js" 2>/dev/null
+		menu_put "$LF_RUN/tomato.js" menu_insert || log warning "could not take LobbyFence out of the menu file $MENU_JS"
+	fi
 	rm -f "$LF_RUN/tomato.js"
 	return 0
 }
 
-# the debug report's FreshTomato part (run by "lobbyfence debug")
+# the debug report's FreshTomato part (run by "lobbyfence debug"). Tomato64 has no
+# JFFS: LobbyFence is in a folder on the main disk there
 debug_extra() {
-	printf '\n==== FreshTomato\n'
-	echo "JFFS: $(grep ' /jffs ' /proc/mounts 2>/dev/null || echo 'NOT mounted')"
+	local t64="" k
+	grep -q '>Tomato64</a>' "${LF_TOMATO_WWW:-/www}/about.asp" 2>/dev/null && t64=1
+	printf '\n==== %s\n' "$([ -n "$t64" ] && echo Tomato64 || echo FreshTomato)"
+	echo "JFFS: $(grep ' /jffs ' /proc/mounts 2>/dev/null || { [ -n "$t64" ] && echo "none, /jffs is a folder on the main disk ($(awk '$2 == "/" { l = $3 " " substr($4, 1, 2) } END { print l }' /proc/mounts 2>/dev/null))" || echo 'NOT mounted'; })"
+	if [ -n "$t64" ]; then
+		# (an update of Tomato64 that stopped half way: the new version's files, and still the old Linux)
+		k="$(ls "${LF_MODULES:-/lib/modules}" 2>/dev/null | tr '\n' ' ')"
+		echo "Linux: running $(uname -r), on the disk ${k:-?}$([ "$k" = "$(uname -r) " ] || echo '- NOT the same: the last Tomato64 update is not complete, or the router was not restarted after it')"
+	fi
 	echo "hooks: $(ls /jffs/etc/config/ 2>/dev/null | grep -i lobbyfence | tr '\n' ' ')"
 	echo "cron: $(have cru && cru l 2>/dev/null | grep lobbyfence)"
 	echo "web page links: $(ls "$WWWEXT" "$WWWEXT/cgi-bin" 2>/dev/null | grep -i lobbyfence | tr '\n' ' ')"
-	echo "menu entry: $(menu_mounted "${LF_TOMATO_JS:-/www/tomato.js}" && echo added || echo 'not added')"
+	echo "menu entry: $(if ! menu_there; then echo 'not added'; elif menu_mounted; then echo added; else echo "added, in $MENU_JS itself"; fi)"
 	echo "reset check: $(if [ ! -f "$RESET_MARK" ]; then echo 'not set up yet'; elif [ "$(mark_in_nvram)" = "$(cat "$RESET_MARK")" ]; then echo 'line in the Init script'; else echo 'line in the Init script is MISSING (reset to defaults? the next start starts fresh)'; fi)"
 	echo "kept from before a reset or a fresh start: $(ls -d "$LF_HOME"/before-* "$LF_HOME"/replaced-* 2>/dev/null | sed 's#.*/##' | tr '\n' ' ')"
 }
@@ -428,6 +531,7 @@ case "$1" in
 		[ -d "$LF_RUN" ] || exit 0
 		"$MAIN" fwhook < /dev/null > /dev/null 2>&1 &;;
 	watchdog)
+		fresh_clock
 		[ -f "$LF_RUN/stopped" ] && exit 0
 		[ -L "$WWWEXT/lobbyfence.asp" ] || web_install
 		# (a start, stop or reload is at work: the loop is theirs right now)

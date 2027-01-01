@@ -397,6 +397,8 @@ t "against relays: ...what the device sends on a high UDP port counts" "8.221.48
 t "against relays: the list of ports seen says they are covered" "udp/40338 1 1|tcp/40339 1 1|udp/7500 1 0|tcp/10201 1 0|" \
 	"$(printf 'udp/40338 1 500 100 100 1\ntcp/40339 1 500 100 100 1\nudp/7500 1 500 100 100 1\ntcp/10201 1 500 100 100 1\n' | ra ports_show -v proto=udp -v rp='7700-7799' -v relayport="10000 20000" | awk '{ print $1, $2, $7 }' | tr '\n' '|')"
 sed -i '/8\.221\.48\.21[01]\|159\.153\.64\.1/d' /tmp/lf_act.$$ /tmp/lf_asrv.$$
+t "relays: RustDesk's ports are left alone, those next to them are not" "udp/21114 1|udp/21115 0|udp/21116 0|udp/21119 0|udp/21120 1|tcp/21114 1|tcp/21116 0|tcp/21120 1|" \
+	"$(for i in udp/21114 udp/21115 udp/21116 udp/21119 udp/21120 tcp/21114 tcp/21116 tcp/21120; do echo "$i 1 500 100 100 1"; done | ra ports_show -v proto=udp -v rp='7700-7799' -v relayport="10000 20000 21115 21119" | awk '{ print $1, $7 }' | sort | awk '{ k[$1] = $2 } END { n = split("udp/21114 udp/21115 udp/21116 udp/21119 udp/21120 tcp/21114 tcp/21116 tcp/21120", o, " "); for (i = 1; i <= n; i++) print o[i], k[o[i]] }' | tr '\n' '|')"
 t "relays: covered on the ports relays use - from 10000 on over UDP, from 20000 on over TCP -, another game's lower one is not" \
 	"udp/33237 1 7245 1 7245|udp/7500 1 900 0 900|tcp/46920 1 800 1 800|tcp/10201 1 700 0 700 1|1000 tcp/10201" "$(an -v relays="$RL" -v relayport="10000 20000")"
 t "relays: ...a zone that doesn't block them" "udp/33237 1 7245 0 7245 1|udp/7500 1 900 0 900|tcp/46920 1 800 0 800 1|tcp/10201 1 700 0 700 1|1000 udp/33237 tcp/46920 tcp/10201" "$(an)"
@@ -427,7 +429,7 @@ t "servers.txt: each address once per game" "" "$(awk '{ print $6, $1 }' /tmp/lf
 printf '13.113.128.68\n45.32.7.134\n7.7.7.7\n' > /tmp/lf_w.$$
 printf '13.113.128.68 1 1 JP 5 apex own\n' > /tmp/lf_sc.$$
 t "shared_hit: the router's own / imported locations first, then the ones LobbyFence comes with" \
-	"13.113.128.68 1 1 JP 5|45.32.7.134 40.4993 -74.399 US 1794182174|" \
+	"13.113.128.68 1 1 JP 5|45.32.7.134 40.4993 -74.399 US 1794096000|" \
 	"$(ra shared_hit /tmp/lf_w.$$ /tmp/lf_sc.$$ /tmp/lf_bi.$$ | tr '\n' '|')"
 
 # share-servers: only this router's own finds, listed games, data-centre

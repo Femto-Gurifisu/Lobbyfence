@@ -1,10 +1,11 @@
 # LobbyFence
 
-A geographic game-server filter for OpenWrt (GL.iNet's firmware too), FreshTomato,
-Asuswrt-Merlin, DD-WRT and UniFi OS gateways. LobbyFence watches which servers a
-game on your network talks to, looks up where they are, and — once you switch it
-on — blocks connections to servers outside the regions you allow. Regions are
-circles and polygons you draw on a map, country codes, or any mix of them.
+A geographic game-server filter for OpenWrt (GL.iNet's firmware too), FreshTomato
+and Tomato64, Asuswrt-Merlin, DD-WRT, UniFi OS gateways and MikroTik (RouterOS).
+LobbyFence watches which servers a game on your network talks to, looks up where
+they are, and — once you switch it on — blocks connections to servers outside the
+regions you allow. Regions are circles and polygons you draw on a map, country
+codes, or any mix of them.
 Zones filter **strictly** by default: only servers located inside your region
 (or allowed by you) get through.
 
@@ -17,7 +18,8 @@ https://github.com/user-attachments/assets/373c5811-f2d1-493d-8e74-36845f57de1a
 > [Safety](#safety) for what it does and doesn't touch.
 
 * Pure shell + awk + nftables: no compiled code, nothing extra to install on a
-  stock OpenWrt 23.05 / 24.10 router.
+  stock OpenWrt 23.05 / 24.10 router. (A MikroTik takes no add-ons: there it runs
+  in a small container of its own, see [MikroTik](#mikrotik).)
 * Lives in its own `inet lobbyfence` table, so firewall reloads don't touch it.
 * Opens on a map (MapLibre GL JS with OpenFreeMap tiles): create a zone, draw
   circles, and watch learned servers turn green or red as you drag. A side
@@ -74,7 +76,11 @@ https://github.com/user-attachments/assets/373c5811-f2d1-493d-8e74-36845f57de1a
   names glowing like lit windows), Midnight (black & grey, the default),
   Satellite (Sentinel-2 imagery, sharp Esri close-ups, borders and place
   names), Light, Galaxy (deep-space colours with drifting nebulae, moving and
-  twinkling stars and shooting stars), Cyberpunk (a neon city at night:
+  twinkling stars and shooting stars), Galaxy (purple & blue) (a spiral galaxy
+  that turns behind the map), Nebula (blue) (glowing gas that never stands still,
+  twinkling stars, a shooting star now and then) - in these two the sea is
+  see-through -, Antarctica (aurora) (northern and southern lights over the ends
+  of the world, ice, penguins, icebergs, drifting snow), Cyberpunk (a neon city at night:
   magenta coastlines, glowing cyan names, a skyline on the horizon whose
   lights go off and on at random, a grid floor rolling towards it, neon rain,
   a scan band, glitches and a HUD frame), Storm (clouds drifting over, slanting rain, lightning now and then),
@@ -86,12 +92,13 @@ https://github.com/user-attachments/assets/373c5811-f2d1-493d-8e74-36845f57de1a
   and Terminal (an old green screen: glowing coastlines, names in capitals,
   scan lines, a curved dark edge and a blinking prompt). Your circles and
   polygons take each style's own colour - ice blue in winter, silver on
-  Midnight, amber on Satellite, neon cyan on Cyberpunk, yellow on Storm, cyan on Retro arcade, gold on Galaxy, bronze on the
-  treasure map, white on Terminal - picked to stand out from the map and from
+  Midnight, amber on Satellite, neon cyan on Cyberpunk, yellow on Storm, cyan on Retro arcade, gold on both Galaxies, Nebula and
+  Antarctica, bronze on the treasure map, white on Terminal - picked to stand out from the map and from
   the server dots - and the allowed and blocked servers take each style's colours
   too (amber for blocked on Terminal, orange in the Storm). The effects
   never get in the way of clicks and stop if your system asks for reduced
-  motion.
+  motion. The purple & blue Galaxy, the Nebula and the aurora are painted by your
+  computer's graphics chip; where the browser can't use it, they are still pictures.
 * **Open for server tests** (off by default): when a zone sees more than a set
   number of servers at once (a game testing data centres at login), all of
   them are let through for a few seconds, then your region applies again.
@@ -139,8 +146,9 @@ and they are restored after a reboot.
 
 * A router with one of: OpenWrt 23.05 or newer (fw4 / nftables), GL.iNet's
   own firmware 4.x (OpenWrt-based - the OpenWrt package), FreshTomato on an ARM
-  router, Asuswrt-Merlin 384.15+ on an HND model, a recent DD-WRT build on a
-  Broadcom ARM router, or a UniFi OS gateway (see [Install](#install))
+  router, Tomato64, Asuswrt-Merlin 384.15+ on an HND model, a recent DD-WRT build
+  on a Broadcom ARM router, a UniFi OS gateway, or a MikroTik with RouterOS 7.23
+  or newer and an arm64, arm or x86 processor (see [Install](#install))
 * Internet access from the router to the geolocation service
 * The gaming device needs a fixed address (a static DHCP lease) - or pick it
   by its MAC address
@@ -167,9 +175,10 @@ runs on these routers:
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
 | ASUS RT-BE58 Go (Wi-Fi 7) | Asuswrt-Merlin | netem, built for this model |
 | GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 | netem works |
-| GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11 | netem works on both |
+| GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11, Tomato64 2026.5 | netem works on all three |
 | Linksys EA8100 | Kwrt (based on OpenWrt) | netem works |
 | Linksys MX2000 | Kwrt (based on OpenWrt) | netem works |
+| MikroTik hAP ax³ | RouterOS 7.23.7 and 7.25.3 | none (RouterOS lets no other program delay packets) |
 | Netgear R7000 | OpenWrt, FreshTomato (2026.6 too), DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
 | UniFi Cloud Gateway Ultra | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
 | UniFi Dream Machine Pro | UniFi OS | lf-lagd (UniFi OS has no netem) |
@@ -191,11 +200,13 @@ Download the package for your router's firmware from the
 | OpenWrt 23.05 or newer | `lobbyfence-openwrt.tar.gz` | `root` | - |
 | GL.iNet's firmware 4.x | `lobbyfence-openwrt.tar.gz` | `root` (the admin panel's password) | [LuCI available](#glinet-firmware) |
 | FreshTomato (ARM) | `lobbyfence-freshtomato.tar.gz` | `root` | [JFFS and SSH on](#freshtomato) |
+| Tomato64 | `lobbyfence-freshtomato.tar.gz` | `root` | [SSH on](#tomato64) |
 | Asuswrt-Merlin (HND, 384.15+) | `lobbyfence-asuswrt-merlin.tar.gz` | your router login (e.g. `admin`) | [JFFS and SSH on](#asuswrt-merlin) |
 | DD-WRT (Broadcom ARM, e.g. R7000) | `lobbyfence-ddwrt.tar.gz` | `root` | [JFFS and SSH on](#dd-wrt) |
 | UniFi OS (Cloud Gateway, Dream Machine) | `lobbyfence-unifi.tar.gz` | `root` | [SSH on](#unifi-os) |
+| MikroTik (RouterOS 7.23 or newer) | nothing to download, [two lines in its Terminal](#install-mikrotik) | - | - |
 
-Then, on a computer on the same network, open a terminal and run the two
+Then (not for a MikroTik), on a computer on the same network, open a terminal and run the two
 lines for your firmware. The first goes to your **Downloads** folder, where
 your browser saved the package; the second copies the package to the router
 and installs it. You are asked for the router's password once.
@@ -215,7 +226,8 @@ and installs it. You are asked for the router's password once.
   at the end of the second line.
 
 Use your router's address if it isn't the one below (ASUS routers usually use
-192.168.50.1, GL.iNet's 192.168.8.1, most others 192.168.1.1).
+192.168.50.1, GL.iNet's 192.168.8.1, MikroTik's 192.168.88.1, most others
+192.168.1.1).
 
 **OpenWrt**
 
@@ -251,7 +263,7 @@ LuCI: in the admin panel, **SYSTEM > Advanced Settings > Go To LuCI** (or
 model offers to install LuCI there, do that first. Before firmware 4.7 the address
 has no `:8080`; from 4.7 on, the page stays empty without it (*No related RPC reply*).
 
-**FreshTomato**
+**FreshTomato, Tomato64**
 
 ```sh
 cd Downloads
@@ -291,8 +303,25 @@ ssh root@192.168.1.1 "cat > /tmp/lf.tgz && cd /tmp && rm -rf lobbyfence-install 
 Then open **LobbyFence** in UniFi's sidebar, or
 **https://192.168.1.1/proxy/network/lobbyfence/** (signed in to UniFi).
 
-**Updating:** the same two lines with the new package. Settings and learned
-servers are kept.
+<a id="install-mikrotik"></a>**MikroTik** (new, see [MikroTik](#mikrotik)) - in the router's own *Terminal*
+(WebFig: top right, WinBox: *New Terminal*). First, once:
+
+```
+/system/device-mode/update container=yes fetch=yes
+```
+
+Then pull the router's power plug within 5 minutes and put it back in: that is MikroTik's
+own safety lock. When the router is back, this line (all of it is one line):
+
+```
+/tool/fetch check-certificate=yes dst-path=lobbyfence.rsc url="https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest/download/lobbyfence.rsc"; :delay 1s; /import lobbyfence.rsc
+```
+
+It ends with the address of LobbyFence's page. If it says that RouterOS's own package for
+containers is missing, press **y**; the router restarts, then enter the line once more.
+
+**Updating:** the same two lines with the new package (MikroTik: the last line
+again). Settings and learned servers are kept.
 
 The package unpacks into `/tmp/lobbyfence-install`. Don't unpack it into
 `/tmp/lobbyfence` or delete that folder while LobbyFence runs: that's where it
@@ -306,9 +335,10 @@ keeps its working files.
 |---|---|---|
 | OpenWrt | `ssh root@192.168.1.1 "sh /usr/share/lobbyfence/install.sh --uninstall"` | `... --uninstall --purge"` |
 | GL.iNet's firmware | `ssh root@192.168.8.1 "sh /usr/share/lobbyfence/install.sh --uninstall"` | `... --uninstall --purge"` |
-| FreshTomato, DD-WRT | `ssh root@192.168.1.1 "sh /jffs/lobbyfence/install.sh remove"` | `... purge"` |
+| FreshTomato, Tomato64, DD-WRT | `ssh root@192.168.1.1 "sh /jffs/lobbyfence/install.sh remove"` | `... purge"` |
 | Asuswrt-Merlin | `ssh admin@192.168.50.1 "sh /jffs/addons/lobbyfence/install.sh remove"` | `... purge"` |
 | UniFi OS | `ssh root@192.168.1.1 "sh /data/lobbyfence/install.sh remove"` | `... purge"` |
+| MikroTik | [one line in its Terminal](mikrotik/README.md#install) (*Remove*) | then delete the folder `lobbyfence` in *Files* |
 
 **"WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED"** from `ssh` means a
 different device answered on that address before - for example you swapped
@@ -332,15 +362,15 @@ above the map, with the steps for your browser); the icon opens straight to
 the map.
 
 **Which build do I have?** The map's Status header, installer and
-`lobbyfence version` show the installed build, such as **1.5.3 Test 2**.
-The test number identifies a LobbyFence build on any of the five platforms.
+`lobbyfence version` show the installed build, such as **1.5.4 Test 2**.
+The test number identifies a LobbyFence build on any of the platforms.
 Use `lobbyfence version --numeric` for the release number alone.
 The browser checks GitHub at most twice a day. The updater compares only
-release numbers, so switching between tests of 1.5.3 uses a manual install.
+release numbers, so switching between tests of 1.5.4 uses a manual install.
 
 For a new test build, increment `LF_TEST_BUILD` in `files/usr/sbin/lobbyfence`
-before packaging all five platforms. Set it to an empty string for a regular
-release. Keep `LF_VERSION` numeric.
+before building the packages. Set it to an empty string for a regular release.
+Keep `LF_VERSION` numeric.
 
 **Updating LobbyFence from the map page**
 
@@ -373,7 +403,7 @@ and keep a known-good copy of your current package before proceeding.
    you have goes on running.)
 
 The updater needs curl with certificate-verified HTTPS (on OpenWrt
-[the installer adds it](#openwrt-curl)), working CA certificates,
+[the installer adds it](#openwrt-curl), on a MikroTik LobbyFence's container has it), working CA certificates,
 an accurate clock, sha256sum (or the `openssl` program), gzip, tar, at least
 20 MiB free in /tmp and room on the installation filesystem. UniFi OS with
 systemd also needs systemd-run. If these are unavailable, use the manual
@@ -383,7 +413,7 @@ official release replaces local customizations, including this updater if the
 release does not include it.
 
 **Building the packages yourself:** `sh tools/build-packages.sh` writes the
-five packages and their checksums to `dist/`. The `Makefile`s build proper
+five packages, the files for MikroTik routers and their checksums to `dist/`. The `Makefile`s build proper
 `lobbyfence` and `luci-app-lobbyfence` packages with the OpenWrt SDK.
 
 ## FreshTomato
@@ -424,9 +454,12 @@ What is different on FreshTomato:
   `/jffs/lobbyfence/.netem-loading` to try again). Switching the lag off,
   stopping LobbyFence or shutting the router down properly ends the guard,
   so a restart after that isn't blamed on netem. It works the same as on
-  OpenWrt (download, upload or both; delay, jitter, loss), but it **needs QoS
-  and the bandwidth limiter off**, because those use the same place in the
-  router's traffic control - the map says so if they are on.
+  OpenWrt (download, upload or both; delay, jitter, loss). **With QoS on**, *Both
+  ways* puts all of the lag on the download: each side of the connection has one
+  place for a queue in the router's traffic control, and QoS uses the upload's.
+  Your ping goes up by the same amount, and the map says so. *Upload only* can't
+  work then. The **bandwidth limiter** uses both places, so the lag simulator
+  needs it off - the map says so if it is on.
 * **CPU use.** The learning loop checks every 2 seconds for servers it hasn't
   seen. That check is now a quick look at a small set that holds only unknown
   servers, instead of reading the whole server list. On a 1 GHz router like
@@ -492,14 +525,33 @@ What is different on FreshTomato:
   servers appear, and at shutdown). Boot, firewall and shutdown hooks:
   `/jffs/etc/config/lobbyfence.init`, `.fire`, `.shut`.
 * The menu entry is added by laying a copy of the firmware's own `tomato.js`
-  (with one extra line) over the original until the next reboot. To leave the
-  menu alone, create the file `/jffs/lobbyfence/.nomenu`; the page still works
-  at the address above.
+  (with one extra entry) over the original until the next reboot. On Tomato64,
+  where updates replace the firmware's files one by one, the entry goes into the
+  file itself, so an update can replace it; LobbyFence adds the entry again when
+  the router starts. To leave the menu alone, create the file
+  `/jffs/lobbyfence/.nomenu`; the page still works at the address above.
 * Command line on the router: `/jffs/lobbyfence/lobbyfence status`,
   `... list <zone>`, `... whereis <address>`, `... restart`, and the other
   commands below.
 
 Not supported: MIPS FreshTomato builds (older firewall tools, usually no curl).
+
+### Tomato64
+
+[Tomato64](https://tomato64.org) is FreshTomato for 64-bit routers and PCs, with a
+current Linux. LobbyFence's package for FreshTomato works there too, and so does
+everything above, apart from this:
+
+* **Before you start**, only SSH has to be on (*Administration > Admin Access >
+  SSH Daemon*). There is no JFFS page: `/jffs` is an ordinary folder there.
+* The lag simulator uses the netem Tomato64 comes with, also with QoS on (see
+  above).
+* **Firmware updates** leave LobbyFence in place. Going by Tomato64's source, the
+  few models that run it from a read-only image (such as the R7000) lose `/jffs`
+  with an update - nobody has tried it yet; install LobbyFence again then.
+
+Checked on the GL.iNet GL-MT6000 (Flint 2) with Tomato64 2026.4 and 2026.5: matches,
+the lag simulator, restarts and a reset to factory defaults.
 
 ## Asuswrt-Merlin
 
@@ -725,9 +777,9 @@ What is different on DD-WRT:
   router's mangle POSTROUTING, after the firewall and the CTF exclusion. The
   map shows which one adds the lag and why, with `tc`'s or the kernel's own
   words; the debug report has the details (`tc`'s exit code, whether the
-  kernel's symbol table has netem, NFQUEUE). netem needs **QoS off** (QoS
-  uses the same place in the router's traffic control); with QoS on, lf-lagd
-  takes over.
+  kernel's symbol table has netem, NFQUEUE). QoS uses the same place in the
+  router's traffic control as netem; with **QoS on**, lf-lagd takes over (without
+  NFQUEUE in the kernel, netem adds all of the lag on the side QoS leaves free).
 * **Hardware acceleration:** with *Shortcut Forwarding Engine* set to
   **CTF**, LobbyFence takes the game devices' connections out of CTF (DD-WRT's
   own mechanism: a special packet mark, applied twice so the mark itself stays
@@ -801,6 +853,30 @@ What is different on UniFi OS:
 * Command line: `/data/lobbyfence/lobbyfence status`, `... diag`,
   `... list <zone>`, `... restart`, `... url`, `... debug`, and the commands
   below.
+
+## MikroTik
+
+LobbyFence also runs on **MikroTik** routers with **RouterOS 7.23 or newer** and an
+arm64, arm or x86 processor (hAP ax², hAP ax³, hAP ac³, RB4011, RB5009, L009,
+hEX refresh, hEX S (2025), CCR2xxx, CHR). RouterOS takes no add-ons, but it can run
+containers: LobbyFence runs in a small one of its own (6 MB) and asks RouterOS to do
+the filtering. Its rules are RouterOS's own firewall rules, its lists RouterOS's own
+address lists, and the page is the same one as on every other router.
+
+**This is new.** It was tried on one model, a **hAP ax³**, in real matches, with the
+files put on the router by hand. The line that gets them straight from GitHub can only
+be tried once a version is out. If something doesn't work on yours, a debug report
+(**Debug…** on the map page) as a GitHub issue helps.
+
+**[mikrotik/README.md](mikrotik/README.md)** has all of it: what you need, installing
+(also by hand), updating, removing, and everything LobbyFence adds to the router. In
+short:
+
+* **No lag simulator:** RouterOS lets no other program delay packets.
+* LobbyFence's first rule has to stay above FastTrack; it puts itself back there.
+* Nothing is filtered while the container is stopped.
+* A router with 16 MB of flash in all (such as the hAP ac²) has no room for it, and
+  mipsbe, mmips, smips and tile models have no containers.
 
 ## Quick start
 
@@ -925,7 +1001,7 @@ type for each - see [A PC and a console in one zone](#a-pc-and-a-console-in-one-
 | Rocket League | UDP 7000-9000 | official - Psyonix, via [British Esports](https://britishesports.org/wp-content/uploads/2023/02/PORT-IP-24-25.pdf) |
 | Rockstar Games (GTA Online, Red Dead Online) | UDP 6672, 61455-61458, either side - peer-to-peer, see below | official - Rockstar ([GTA Online](https://support.rockstargames.com/articles/52C2oBx4yUOClVNK6enH8z), [Red Dead Online](https://support.rockstargames.com/articles/3LzU9sNfbcR8Z2sZ8gpFLH/red-dead-online-pc-connection-troubleshooting)) |
 | VALORANT | UDP 7000-8000, 8180-8181 | official - [Riot](https://support.riotgames.com/en-us/valorant/support-tools/how-to-set-up-port-forwarding) |
-| Marvel Rivals | PlayStation: UDP 7700-7799, 9900-9999 · PC, Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) - on every device TCP 7700-7799, 8800-8899 as well, and against relays every UDP port from 10000 on, see [Games that find another way](#games-that-find-another-way) | players' routers |
+| Marvel Rivals | PC: UDP 5500-5599, 7700-7799, 9900-9999 · PlayStation: UDP 7700-7799, 9900-9999 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) - on every device TCP 7700-7799, 8800-8899 as well, and against relays every UDP port from 10000 on, see [Games that find another way](#games-that-find-another-way) | players' routers |
 | ARC Raiders, Battlefield series, Dead by Daylight, EA SPORTS FC 26, PUBG: BATTLEGROUNDS | UDP 1024-65535 (server side) - their match ports aren't published or measured yet: narrow the zone with [Ports…](#narrowing-a-zone-to-its-games-real-ports-ports) after a few matches | - |
 | THE FINALS | PC: UDP 7200-7299, 7600-7699, 7800-7999, 21100-21199, 32800-32899, 33100-33199, 34800-34899, 41900-41999, 45000-45099, 46800-46899, 47700-47799, 48700-48799, 51700-51799, 58200-58299 · PlayStation: UDP 7000-7399, 7500-7999, 39900-39999, 52000-52099, 56300-56399 · Xbox and Nintendo Switch: UDP 1024-65535 (not measured yet) | players' routers |
 | **Fighting games:** Street Fighter 6 | UDP 30840-30859, 30870-30879, either side - peer-to-peer, see below | community - Capcom's ports, via [portforward.com](https://portforward.com/street-fighter-6/) |
@@ -959,8 +1035,8 @@ As with Rockstar Games, only the game's own servers (login, matchmaking) can be
 sent with *Send to LobbyFence*, never the opponents.
 
 **Games whose match ports aren't known yet** (ARC Raiders, Battlefield series,
-Dead by Daylight, EA SPORTS FC 26, PUBG: BATTLEGROUNDS; Marvel Rivals on every device but the
-PlayStation; THE FINALS on Xbox and Nintendo Switch) start with every UDP port, like *Any game*. After a few matches, **Ports…** shows the
+Dead by Daylight, EA SPORTS FC 26, PUBG: BATTLEGROUNDS; Marvel Rivals and
+THE FINALS on Xbox and Nintendo Switch) start with every UDP port, like *Any game*. After a few matches, **Ports…** shows the
 ports the game really used: keep those, and the device's other traffic (voice
 chat, other games) is left alone. **Roblox** uses its own wide range
 (49152-65535), which voice and video calls on the same device (Discord and the
@@ -994,6 +1070,8 @@ each time.
   The price: voice chats on the zone's devices (Discord, party chats) use high UDP
   ports too. Their servers - or your friends, where a chat goes from person to
   person - have to be inside the zone as well, or on its *Always allow* list.
+  RustDesk's ports (21115-21119) are left alone: that remote desktop program reports
+  to its own server every half a minute.
 
 For Marvel Rivals both are set from the start. A Marvel Rivals zone made before
 1.5.2 gets them once, by itself, the first time the router applies its settings
@@ -1124,7 +1202,8 @@ window (or `lobbyfence debug clear`) forgets them once the problem is solved.
 
 From the command line: `lobbyfence debug > /tmp/lf-debug.txt` (on FreshTomato
 and DD-WRT `/jffs/lobbyfence/lobbyfence debug`, on Merlin
-`/jffs/addons/lobbyfence/lobbyfence debug`).
+`/jffs/addons/lobbyfence/lobbyfence debug`, on UniFi OS
+`/data/lobbyfence/lobbyfence debug`).
 
 ## Automatic reports
 
@@ -1389,7 +1468,7 @@ Download responses (.csv)*, then `tools/sync-servers.py responses.csv`
 checks every line again - a listed game (not Minecraft), an address in
 `files/usr/share/lobbyfence/server-networks.txt`, a sane location and time - and adds the servers
 not listed yet to `files/usr/share/lobbyfence/servers.txt`, each once per
-game; running it twice adds nothing. Then run `python3 tests/safety_static.py`
+game and with the day it was last seen, not the time; running it twice adds nothing. Then run `python3 tests/safety_static.py`
 and commit - the servers go out with the next release - and delete what was
 sent: *Responses → ⋮ → Delete all responses* in the form, and the `.csv`.
 The data centres' networks are renewed with `tools/make-networks.py` (its first
@@ -1468,6 +1547,9 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   still apply. It is off by default (`0`); the *New zone* window fills in the
   chosen game's recommendation. An outside server that was let
   in while the zone was open is cut off again when it closes.
+  (All routers but OpenWrt's and MikroTik's write lines like `Set lf_fortnite_bu4 is
+  full, maxelem 2 reached` into their log then: that is how the router says that the
+  zone saw more servers than the number you set. Nothing is wrong.)
 * **Lag simulator (netem)** - in the map panel, per zone. It makes the zone's
   device's game connection worse on purpose: **extra ping**, **jitter** (ping
   jumping up and down) and **packet loss**, so you can feel how a game plays on
@@ -1540,23 +1622,24 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   wide as the world, drag its edge handle to the map's side (or type a big
   radius - more than the whole map is the whole map). Its handle then stays on
   the map, to make it smaller again.
-* **View menu** on the map: *Borderless* (the map fills the browser window
-  without a frame - Esc leaves it), *Endless map* (keep scrolling sideways; the
-  world repeats - off by default), *Country borders* (on by default), *Place
-  names*, *States* (off by default: the lines between states and provinces,
-  and the short names of the US states, Canada's provinces, Australia's states
-  and Brazil's states - NY, ON, NSW, SP ...). The choices are remembered in
-  your browser.
-* **Fit** shows the whole world from side to side: it fills the map (the part
-  beside the panel), on every router's page and in every map style. That is
-  also as far out as you can zoom. A wide map has no room for all of it from
-  top to bottom then - Antarctica and the far north are just outside: drag the
-  map up or down to see them. (Only a map far wider than it is tall leaves sea
-  at the sides, and only one taller than it is wide - on a phone held upright -
-  sea above the world.) It stays that way (also after Save & Apply) until you pan or
-  zoom yourself. Otherwise the map keeps the view you left it in; it never
-  jumps to a circle on its own. Click a circle's number in the panel to zoom to
-  it.
+* **View menu** on the map: *Map size* - **Whole world** (all of it is in
+  view, Greenland to Antarctica; a wide map has empty sea at its sides then)
+  or **Fill the width** (the world from side to side of the map; a wide map
+  has no room for all of it from top to bottom then - Antarctica and the far
+  north are just outside: drag the map up or down to see them). On a phone
+  held upright both are the same, so there is nothing to choose. *Borderless*
+  (the map fills the browser window without a frame - Esc leaves it), *Endless
+  map* (keep scrolling sideways; the world repeats - off by default), *Country
+  borders* (on by default), *Place names*, *States* (off by default: the lines
+  between states and provinces, and the short names of the US states, Canada's
+  provinces, Australia's states and Brazil's states - NY, ON, NSW, SP ...).
+  The choices are remembered in your browser.
+* **Fit** shows the whole world as big as the map (the part beside the panel)
+  has room for - or from side to side of it, see *Map size* above -, on every
+  router's page and in every map style. That is also as far out as you can
+  zoom. It stays that way (also after Save & Apply) until you pan or zoom
+  yourself. Otherwise the map keeps the view you left it in; it never jumps to
+  a circle on its own. Click a circle's number in the panel to zoom to it.
 * **Names on the map** are shown whole or not at all: one that the edge of the
   map or the panel would cut off is left out until you move the map.
 * **The map** loads MapLibre GL JS from unpkg (jsDelivr as fallback) and tiles
@@ -1597,10 +1680,12 @@ thing an add-on can do. What LobbyFence does and doesn't do about that:
 
 * **It never touches the firmware, the bootloader or flash partitions.** No
   `mtd`, `sysupgrade`, `firstboot`, `mkfs` or the like, and it never reboots
-  the router. It adds its own files (OpenWrt: the LuCI app and
+  the router. (Only the installer for MikroTik may: it asks first, when RouterOS's
+  own package for containers is missing.) It adds its own files (OpenWrt: the LuCI app and
   `/usr/share/lobbyfence`; UniFi OS: `/data/lobbyfence`, a boot service, a
   line in UniFi's own page for the sidebar entry and a file in its web
-  server's configuration for the sign-in; the others: one folder on JFFS), its
+  server's configuration for the sign-in; MikroTik: a container, and
+  [what it needs](mikrotik/README.md#what-it-adds-to-the-router) in RouterOS; the others: one folder on JFFS), its
   own firewall rules and, on DD-WRT and Asuswrt-Merlin, one small nvram setting each
   (DD-WRT: the *Status > My Page* entry; Merlin: custom scripts on, which
   other add-ons need too and which stays on).
@@ -1845,7 +1930,9 @@ text (empty) and drops what they no longer have.
   the browser's language (FreshTomato), the router's from My Page's link
   (DD-WRT) or from the page the router fills in (Merlin); the tabs and
   buttons around the map, the Map and Settings tabs; and English routers
-  staying English. On the Settings tab: limits in its messages written the
+  staying English. On the Map tab: what the lag simulator says when it can't
+  start, and with QoS or the bandwidth limiter on - and where that router
+  switches them off. On the Settings tab: limits in its messages written the
   language's way, and a decimal comma (`0,5`) taken for the point it means.
 * `browser_map_test.py` — the map page in headless Chromium (Playwright) with
   LuCI and MapLibre stand-ins: welcome screen, new-zone dialog, drawing,
@@ -1857,9 +1944,9 @@ text (empty) and drops what they no longer have.
   top or bottom of the map, wider than the world, taking in the whole map - are
   checked pixel by pixel against the router's rule, flat and on the globe (its
   pole caps too), with no line drawn where a shape is cut; the edge handle
-  dragged off the map's side, with the endless map off and on. The world fills
-  the map from side to side in windows of many sizes, beside the panel and
-  without it, on a phone as soon as the page opens; names at the map's edges are
+  dragged off the map's side, with the endless map off and on. Both map sizes
+  (all of the world, or from side to side) in windows of many sizes, beside the
+  panel and without it, on a phone as soon as the page opens; names at the map's edges are
   whole or not there. Pass the `dist` folder of a maplibre-gl release (its
   `dist.zip` on GitHub); with OpenFreeMap's `styles/positron/style.json`
   (github.com/hyperknot/openfreemap-styles) it also checks the real basemap
@@ -1911,7 +1998,9 @@ text (empty) and drops what they no longer have.
   the CGI, `fresh`, an install from before the check, the Init script's
   other lines kept), `diag`, and the lag simulator's tc setup (against
   `fake_tomato_tc.sh`, which records the commands, since the test kernel is
-  not FreshTomato's).
+  not FreshTomato's), also with QoS or the bandwidth limiter on one side of
+  the connection or on both, switched on and off while the lag runs. With
+  `LF_TEST_T64=1` and a BusyBox built like Tomato64's: the same for Tomato64.
 * `tomato_browser_test.sh ... <maplibre-dist> <freshtomato www dir>` — the
   FreshTomato pages in headless Chromium against that router: FreshTomato's own
   `tomato.js` with the added menu entry, the *Open full window* button in each
@@ -2058,6 +2147,15 @@ text (empty) and drops what they no longer have.
   text or a pattern; and the shells read the installed scripts. Asus's and
   FreshTomato's shells count with 32 bits: run the tests with a BusyBox built
   with `-m32` as well.
+* `tomato_menu_unit.sh <new workdir> [the router's BusyBox]` — LobbyFence's
+  entry in FreshTomato's and Tomato64's menu, by the disk the firmware is on.
+  An image (squashfs, overlay): a changed copy is laid over the menu file, which
+  itself is never changed. A plain disk: into the file, so that an update of
+  Tomato64 can replace it (unpacked over it with GNU tar, as the router does),
+  with the entry back at the next start; a copy an older LobbyFence laid over
+  the file goes first. Taken out again, not a byte is different. A full or
+  read-only disk leaves the file whole. The debug report tells an update of
+  Tomato64 that stopped half way.
 * `merlin_menu_unit.sh <workdir> [shell]` — LobbyFence's own entry in
   Merlin's left menu: added once at the end of the menu list (the page's one
   tab, no tab row), next to another add-on's "Addons" menu, moved over from
@@ -2096,9 +2194,19 @@ text (empty) and drops what they no longer have.
   `start_apply.htm`, add-on settings): menu entry, map, live data, always
   allow, Save & Apply of changes kept in the browser, Settings tab, lag
   simulator from the map.
+* `ros_netns_test.sh <workdir> mikrotik/base` — the MikroTik port end to end:
+  LobbyFence in its container, exactly as it is built, next to a stand-in for
+  RouterOS (`fake_ros.py`: its API, with the rules and address lists put into the
+  kernel, so real packets go through them). `LAGGY=--lag`: with RouterOS's delays;
+  `LF_TEST_ARCH=arm64` or `arm`: the programs for that processor; with
+  `LF_BROWSER=<maplibre-dist>` also the page in headless Chromium
+  (`browser_mikrotik.py`).
 * `browser_theme_fx_test.py` — the map themes' moving parts only move or
-  fade (nothing drawn again on every frame, no blending modes or filters on
-  them), all on one clock of 20 changes a second.
+  fade (no blending modes or filters on them), all on one clock of 20 changes a
+  second. What is painted again while you watch (the aurora, the penguins, the
+  purple & blue Galaxy, the Nebula) is painted 30 times a second at most, stands
+  still for people who ask for less motion, and stops, graphics chip and all,
+  when another style is chosen.
 * `browser_text_test.py` — every text of the map page stands out from what is
   behind it (a contrast of at least 4.5) in every map style, on a computer and
   a phone: the bar, the panel's small print and lists, menus, the lag
@@ -2184,3 +2292,7 @@ contributors. Satellite imagery: EOxCloudless by EOX IT Services GmbH
 (contains modified Copernicus Sentinel data 2020), free for non-commercial use
 (CC BY-NC-SA 4.0); close-ups (zoom 10 and in): Esri World Imagery (© Esri,
 Maxar, Earthstar Geographics) under Esri's terms of use.
+
+The container for MikroTik routers also holds BusyBox (GPL-2.0), curl, Mbed TLS,
+lighttpd and Mozilla's list of certificate authorities, each under its own license:
+[mikrotik/base/README.md](mikrotik/base/README.md) says which, and how they are built.

@@ -1,5 +1,5 @@
 # The files of a release, made by GitHub itself: when someone presses "Publish
-# release", this builds the five packages and SHA256SUMS from the tagged code
+# release", this builds the packages and SHA256SUMS from the tagged code
 # (tools/build-packages.sh) and adds them to that release. A file the release
 # already has stays as it is.
 #
@@ -53,7 +53,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
         run: |
           gh release view "$TAG" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/there"
-          for f in "$RUNNER_TEMP"/packages/lobbyfence-*.tar.gz "$RUNNER_TEMP/packages/SHA256SUMS"; do
+          for f in "$RUNNER_TEMP"/packages/lobbyfence* "$RUNNER_TEMP/packages/SHA256SUMS"; do
             name="${f##*/}"
             if grep -qxF "$name" "$RUNNER_TEMP/there"; then
               echo "$name: already there"

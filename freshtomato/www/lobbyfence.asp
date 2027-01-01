@@ -41,8 +41,25 @@ function lfFlash() {
 	a.className = 'lf-flash';
 	a.onmouseenter = a.onfocus = function() { a.className = ''; };
 }
+/* the router's menu is in tomato.js, which browsers keep for days: right after LobbyFence was
+   installed they still have the one without its entry. Then a new copy is fetched, for this page
+   and all the others, and the entry is put into the menu shown now (before "About", as there) */
+function lfMenu() {
+	var navi = document.getElementById('navi'), src = document.querySelector('script[src^="tomato.js"]'), a, i, l;
+	if (!navi || !src || !window.fetch || navi.querySelector('a[href$="ext/lobbyfence.asp"]')) return;
+	fetch(src.getAttribute('src'), { cache: 'reload', credentials: 'same-origin' }).then(function(r) { return r.text(); }).then(function(js) {
+		if (js.indexOf('ext/lobbyfence.asp') < 0) return;       /* (the entry was switched off) */
+		l = navi.querySelectorAll('a');
+		for (i = 0; i < l.length; i++) if (/(^|\/)about\.asp$/.test(l[i].getAttribute('href') || '')) a = l[i];
+		if (!a) return;
+		l = a.cloneNode(true);
+		l.setAttribute('href', 'ext/lobbyfence.asp'); l.textContent = 'LobbyFence';
+		a.parentNode.insertBefore(l, a);
+	}).catch(function() {});
+}
 function init() {
 	if (typeof eventHandler === 'function') eventHandler();
+	lfMenu();
 	lfPhone();
 	lfFit();
 	window.addEventListener('resize', lfFit);

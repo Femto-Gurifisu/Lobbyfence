@@ -82,8 +82,9 @@ var TOMATO = window.LF_PLATFORM === 'tomato';
 var MERLIN = window.LF_PLATFORM === 'merlin';
 var DDWRT = window.LF_PLATFORM === 'ddwrt';
 var UNIFI = window.LF_PLATFORM === 'unifi';
+var MIKROTIK = window.LF_PLATFORM === 'mikrotik';
 /* FreshTomato and Merlin: the page runs outside LuCI, with a Settings tab */
-var EMBED = TOMATO || MERLIN || DDWRT || UNIFI;
+var EMBED = TOMATO || MERLIN || DDWRT || UNIFI || MIKROTIK;
 var ZONE_ID_MAX = EMBED ? 12 : 32;
 var MAPLIBRE_BASES = [
 	'https://unpkg.com/maplibre-gl@' + MAPLIBRE_VERSION + '/dist',
@@ -240,9 +241,47 @@ function themeTable() {
 		       coast: '#29d93c', upper: true },
 		raster: { 'raster-saturation': -1, 'raster-brightness-min': 0.2, 'raster-brightness-max': 0.02 }
 	};
+	/* space behind the map: its seas are see-through (back: what shows there, skyBack; glass:
+	   how solid the land is). A blue nebula with a bright heart and dark gaps full of stars */
+	THEMES.nebula = {
+		label: _('Nebula (blue)'),
+		dark: true,
+		fx: 'nebula', back: 'nebula',
+		ui: { 'bg': '#050916', 'panel': '#0a1024', 'border': '#20305c', 'text': '#eef4ff', 'muted': '#9aabd2',
+		      'btn': '#121b3a', 'hover': '#19254d', 'accent': '#55acff', 'accent-text': '#04142b' },
+		overlay: { circle: '#ffe27a', circleSel: '#fff5cf', circleFill: 0.14, allowed: '#3fe08a', blocked: '#ff5470', unknown: '#9aa6c4' },
+		map: { land: '#080c1c', water: '#03050f', landuse: '#0b1024', road: '#1f2c55', building: '#16203f',
+		       border: '#5d7fd2', label: '#ffffff', waterLabel: '#e2ecff', halo: '#03050f', coast: '#4a78d6', glass: 0.93 },
+		raster: { 'raster-hue-rotate': 220, 'raster-saturation': -0.4, 'raster-brightness-min': 0.2, 'raster-brightness-max': 0.05 }
+	};
+	/* ...a spiral galaxy in purple and blue, turning slowly */
+	THEMES.spiral = {
+		label: _('Galaxy (purple & blue)'),
+		dark: true,
+		fx: 'spiral', back: 'spiral',
+		ui: { 'bg': '#070719', 'panel': '#0e0e2a', 'border': '#2a2a5e', 'text': '#efefff', 'muted': '#a0a4d6',
+		      'btn': '#17173c', 'hover': '#1f1f4e', 'accent': '#9a8cff', 'accent-text': '#0b0922' },
+		overlay: { circle: '#fcd34d', circleSel: '#fef3c7', circleFill: 0.14, allowed: '#34d399', blocked: '#ff5fa2', unknown: '#8f8cc0' },
+		map: { land: '#110e30', water: '#05041a', landuse: '#151238', road: '#2b2766', building: '#221e55',
+		       border: '#726bf0', label: '#f8f7ff', waterLabel: '#e3e6ff', halo: '#05041a', coast: '#4d50c9', glass: 0.9 },
+		raster: { 'raster-hue-rotate': 240, 'raster-saturation': -0.2, 'raster-brightness-min': 0.05, 'raster-brightness-max': 0.3 }
+	};
+	/* the polar night: a dark sea, Antarctica and Greenland in ice, penguins along the
+	   Antarctic coast, icebergs, drifting snow - and the aurora over both ends of the world */
+	THEMES.antarctica = {
+		label: _('Antarctica (aurora)'),
+		dark: true,
+		fx: 'antarctica',
+		ui: { 'bg': '#07131d', 'panel': '#0c1c29', 'border': '#1e3b50', 'text': '#e9f5fb', 'muted': '#8fb0c3',
+		      'btn': '#122838', 'hover': '#183448', 'accent': '#5eead4', 'accent-text': '#04211d' },
+		overlay: { circle: '#fde047', circleSel: '#fef9c3', circleFill: 0.12, allowed: '#4ade80', blocked: '#ff6b6b', unknown: '#8aa3b3' },
+		map: { land: '#163042', water: '#06131d', landuse: '#1a3649', road: '#28495f', building: '#203e52',
+		       border: '#5f93ae', label: '#f0f9ff', waterLabel: '#8fc3de', halo: '#06131d', ice: '#739cb4' },
+		raster: { 'raster-saturation': -0.6, 'raster-hue-rotate': 180, 'raster-brightness-min': 0.3, 'raster-brightness-max': 0.06 }
+	};
 }
 themeTable();
-var THEME_ORDER = [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ];
+var THEME_ORDER = [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'spiral', 'nebula', 'antarctica', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ];
 
 /* tiny seeded random numbers, so the stars and drips look the same on every visit */
 function seeded(seed) {
@@ -260,19 +299,583 @@ function starTile(n, seed) {
 	return 'url("data:image/svg+xml,' + encodeURIComponent(out + '</svg>') + '")';
 }
 
-/* decoration drawn over the map for the Galaxy theme (never catches clicks) */
+/* ---- Effects drawn on a canvas over the map, each thing at its place on it: the aurora,
+   penguins. (A canvas of its own: the map is not drawn again for them) */
+
+/* Where places are on the map now, flat or globe (null: no map yet). at(lon, lat, up) =
+   [ x, y, in sight ], `up` px above the ground (on an endless map the one nearest its
+   middle). The globe is as MapLibre draws it: seen by a camera H px above its middle (its
+   field of view: 36.87 degrees), R px its radius, `rim` its edge on the screen. */
+function mapPlaces(view, h) {
+	var map = view.map, rad = Math.PI / 180, c, a, b, k, R, H, D, sc, cc;
+	if (!map || !view.styleReady || typeof map.project !== 'function' || typeof map.getCenter !== 'function')
+		return null;
+	c = map.getCenter();
+	if (!view.globe) {
+		a = map.project([ 0, 0 ]); b = map.project([ 90, 0 ]); k = (b.x - a.x) / 90;
+		return !(k > 0) ? null : { globe: false, world: k * 360, left: a.x - 180 * k, k: k, x: a.x, y: a.y, at: function(lon, lat, up) {
+			var s = Math.sin(lat * rad);
+			if (view.endless) lon += 360 * Math.round((c.lng - lon) / 360);
+			return [ a.x + lon * k, a.y - k / rad * 0.5 * Math.log((1 + s) / (1 - s)) - (up || 0), true ];
+		} };
+	}
+	a = map.project([ c.lng, c.lat ]); b = map.project([ c.lng, c.lat > 80 ? c.lat - 0.5 : c.lat + 0.5 ]);
+	R = Math.sqrt(Math.pow(b.x - a.x, 2) + Math.pow(b.y - a.y, 2)) / (0.5 * rad); H = 1.5 * h;
+	if (!(R > 0)) return null;
+	D = 1 + H / R; sc = Math.sin(c.lat * rad); cc = Math.cos(c.lat * rad);
+	return { globe: true, R: R, H: H, mid: [ a.x, a.y ], over: [ c.lng * rad, c.lat * rad ], rim: H / Math.sqrt(D * D - 1), at: function(lon, lat, up) {
+		var l = (lon - c.lng) * rad, s = Math.sin(lat * rad), q = Math.cos(lat * rad), z = s * sc + q * cc * Math.cos(l), e = 1 + (up || 0) / R, f = H * e / (D - e * z);
+		return [ a.x + f * q * Math.sin(l), a.y - f * (s * cc - q * sc * Math.cos(l)), e * z > 1 / D ];
+	} };
+}
+
+/* A canvas over the map: painted `fps` times a second while the page is in sight (0: only
+   when the map has moved), and at once when the map moves, so that everything keeps its
+   place. scale: its pixels to a point - a fraction for soft things. Without motion, where the
+   system asks for that. paint(g, seconds, width, height, places) - with paint.gl: g is WebGL 2;
+   with paint.fixed: a picture that stays where it is when the map moves (`scale` a function of
+   its size), drawn only once without a graphics chip; paint.now(): what it shows now */
+function mapCanvas(view, scale, fps, paint) {
+	var c = E('canvas', { 'class': 'lf-fx-canvas' }), g = paint.gl ? c.getContext('webgl2', { antialias: false, depth: false }) : c.getContext('2d'), start = window.performance.now(), last = 0, seen = false, map = null, was = '';
+	var still = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) || !!(paint.fixed && g && softwareGl(c));
+	function draw() {
+		var w = c.clientWidth, h = c.clientHeight, k = paint.fixed ? scale(w, h) : scale, W = Math.round(w * k), H = Math.round(h * k), places = w > 0 && h > 0 && (paint.fixed || mapPlaces(view, h));
+		if (!places || !g)
+			return;
+		if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+		if (!paint.gl) {
+			g.setTransform(1, 0, 0, 1, 0, 0);
+			g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+			g.clearRect(0, 0, W, H);
+			g.setTransform(W / w, 0, 0, H / h, 0, 0);
+		}
+		/* (as if it had been going for a while) */
+		paint(g, still ? 7 : 20 + (window.performance.now() - start) / 1000, w, h, places);
+	}
+	function moved() { if (c.isConnected) draw(); }
+	function follow(m) {
+		if (map && typeof map.off === 'function') map.off('move', moved);
+		map = m;
+		if (map && !paint.fixed && typeof map.on === 'function') map.on('move', moved);
+	}
+	function tick() {
+		var t = window.performance.now(), p, now;
+		if (c.isConnected) seen = true;
+		else if (seen || t - start > 5000) { follow(null); if (paint.gl && g) letGo(g); return; }
+		window.requestAnimationFrame(tick);
+		if (view.map !== map) follow(view.map);
+		if (t - last < 1000 / (still || !fps ? 4 : fps) - 3)
+			return;
+		last = t;
+		if (still || !fps) {
+			p = map && view.styleReady && typeof map.getCenter === 'function' && [ map.getCenter(), map.project([ 0, 0 ]) ];
+			now = paint.fixed ? paint.now() : p ? [ p[0].lng, p[0].lat, p[1].x, p[1].y, c.clientWidth, c.clientHeight, !!view.globe ].join() : '';
+			if (now === was) return;
+			was = now;
+		}
+		draw();
+	}
+	/* (lost, when the graphics chip starts anew: drawn again once it is back) */
+	if (paint.gl) c.addEventListener('webglcontextlost', function(ev) { ev.preventDefault(); });
+	window.requestAnimationFrame(tick);
+	return c;
+}
+/* a canvas as fine as the screen, for things with edges */
+function fineScale() { return Math.min(2, window.devicePixelRatio || 1); }
+
+/* a program for the graphics chip; WebGL 2 let go again (a browser has room for only a few) */
+function glProgram(gl, vertex, fragment) {
+	var pr = gl.createProgram();
+	[ [ gl.VERTEX_SHADER, vertex ], [ gl.FRAGMENT_SHADER, fragment ] ].forEach(function(p) {
+		var x = gl.createShader(p[0]);
+		gl.shaderSource(x, '#version 300 es\nprecision highp float;' + p[1]); gl.compileShader(x); gl.attachShader(pr, x);
+	});
+	gl.linkProgram(pr);
+	return pr;
+}
+function glReady(gl, pr) {
+	if (!gl.getProgramParameter(pr, gl.LINK_STATUS))
+		throw new Error(gl.getProgramInfoLog(pr) || 'no program (' + gl.getError() + ')');
+	gl.useProgram(pr);
+}
+function letGo(gl) {
+	var x = gl.getExtension('WEBGL_lose_context');
+	if (x) x.loseContext();
+}
+
+/* The aurora: curtains of light where it really is - on the ring round each magnetic pole
+   (67 degrees of magnetic latitude): over Canada, Iceland and Norway in the north, and
+   between Antarctica and Australia in the south, which is the north's mirror image. Each
+   curtain wanders about on its ring, lights up and fades in long stretches, and is made of
+   fine upright rays. The graphics chip draws them: each curtain is a strip of columns along
+   its ring; its first program works out where each column stands, how high and how bright it is.
+   N: smooth noise, 0 to 1, from a row of random numbers: `l` of them from `o` on, round and round */
+var AURORA_RINGS = [ [ 5, 10 ], [ 17, 36 ], [ 29, 90 ], [ 41, 240 ], [ 59, 620 ], [ 71, 12 ] ];
+var AURORA_AT = 'uniform sampler2D n;uniform float t,S,j,much,top,more;uniform vec2 size,lon;uniform vec4 at;uniform vec2 over;out vec2 p;out float v,a,k,near;const float r=.017453293;' +
+	'float N(float o,float l,float x){float i=floor(x),f=x-i,q;f=f*f*(3.-2.*f);i-=l*floor((i+.5)/l);q=i+1.>l-.5?0.:i+1.;return mix(texelFetch(n,ivec2(int(o+i),0),0).r,texelFetch(n,ivec2(int(o+q),0),0).r,f);}' +
+	/* how bright a curtain is there: stretches of light that move along it */
+	'float B(float u,float q){float e=clamp((N(0.,10.,u*10.+q*2.7+t*.022*(mod(q,2.)>.5?-1.:1.))-.24)/.42,0.,1.);return e*e*(3.-2.*e);}' +
+	/* the latitude of a magnetic latitude (the magnetic pole: 80.7 north, 72.7 west) */
+	'float L(float m,float l){float b=cos(80.7*r)*cos((l+72.7)*r),c=sin(80.7*r);return (asin(sin(m*r)/sqrt(c*c+b*b))-atan(b/c))/r;}' +
+	'void main(){float i=float(gl_VertexID/2),up=float(gl_VertexID&1),l=lon.x+i*lon.y,u=(l+180.)/360.,o=S<0.?5.:0.,m=66.,e,h,b,s,c,z;v=up;' +
+	'if(j<2.5){m=67.+(j-1.)*2.3+4.4*(N(10.,36.,u*36.+t*.05*(j-1.4)+j*7.)-.5)+1.7*(N(46.,90.,u*90.-t*.11+j*11.)-.5);e=B(u,j+o);}else e=(B(u,o)+B(u,o+1.)+B(u,o+2.))/3.;' +
+	'float r1=N(136.,240.,u*240.*more+t*.32*(j-1.3)+j*50.),r2=N(376.,620.,u*620.*more-t*.5+j*90.);k=N(996.,12.,u*12.+j*3.+t*.03);' +
+	'h=top*(j>2.5?1.25:(.42+.58*N(10.,36.,u*36.-t*.08+j*19.))*(.62+.38*r1))*up;a=much*e*(j>2.5?.42:(.16+.84*r1*r1)*(.62+.38*r2)*.8);' +
+	'b=(S>0.?L(m,l):-L(m,l+180.))*r;s=sin(b);c=cos(b);near=1.;' +
+	/* on the flat map; on the globe (as in mapPlaces) */
+	'if(at.w<=0.)p=vec2(at.x+l*at.z,at.y-at.z/r*.5*log((1.+s)/(1.-s))-h);' +
+	'else{l=l*r-over.x;b=sin(over.y);e=cos(over.y);z=s*b+c*e*cos(l);float E=1.+h/at.z,D=1.+at.w/at.z,f=at.w*E/(D-E*z);p=at.xy+f*vec2(c*sin(l),-(s*e-c*b*cos(l)));near=z>1./D?1.:0.;}' +
+	'gl_Position=vec4(p.x/size.x*2.-1.,1.-p.y/size.y*2.,0,1);}';
+/* its colours on the way up; what stands behind the globe shows above its edge only */
+var AURORA_LIGHT = 'uniform sampler2D c;uniform float j;uniform vec3 rim;in vec2 p;in float v,a,k,near;out vec4 o;' +
+	'void main(){float A=a;if(rim.z>0.&&near<.5)A*=smoothstep(-1.,1.,distance(p,rim.xy)-rim.z);' +
+	'o=A*(j>2.5?texture(c,vec2(v,.8333)):(1.-.8*k)*texture(c,vec2(v,.1667))+k*texture(c,vec2(v,.5)));}';
+var AURORA_COLORS = [ [ [ 0, 'rgba(120,255,190,0)' ], [ .02, 'rgba(170,255,205,.5)' ], [ .06, 'rgba(110,255,175,1)' ], [ .2, 'rgba(48,238,150,.74)' ],
+		[ .44, 'rgba(30,196,170,.38)' ], [ .7, 'rgba(64,120,235,.15)' ], [ 1, 'rgba(110,70,220,0)' ] ],
+	[ [ 0, 'rgba(255,90,190,0)' ], [ .02, 'rgba(255,120,205,.55)' ], [ .07, 'rgba(150,255,205,.9)' ], [ .24, 'rgba(56,205,215,.62)' ],
+		[ .48, 'rgba(112,112,255,.44)' ], [ .74, 'rgba(176,84,255,.24)' ], [ 1, 'rgba(200,60,230,0)' ] ],
+	[ [ 0, 'rgba(40,230,150,0)' ], [ .3, 'rgba(46,235,155,.5)' ], [ .55, 'rgba(40,190,190,.32)' ], [ 1, 'rgba(90,80,230,0)' ] ] ];
+/* (north, south: how bright) */
+function auroraPaint(north, south) {
+	var u = null, failed = false;
+	function picture(gl, unit, put) {
+		gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); put();
+		[ [ gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE ], [ gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE ], [ gl.TEXTURE_MIN_FILTER, unit ? gl.LINEAR : gl.NEAREST ], [ gl.TEXTURE_MAG_FILTER, unit ? gl.LINEAR : gl.NEAREST ] ]
+			.forEach(function(x) { gl.texParameteri(gl.TEXTURE_2D, x[0], x[1]); });
+	}
+	function make(gl) {
+		var pr = glProgram(gl, AURORA_AT, AURORA_LIGHT), noise = [], c = document.createElement('canvas'), g;
+		glReady(gl, pr);
+		u = {};
+		[ 'n', 't', 'S', 'j', 'much', 'top', 'more', 'size', 'lon', 'at', 'over', 'c', 'rim' ].forEach(function(k) { u[k] = gl.getUniformLocation(pr, k); });
+		AURORA_RINGS.forEach(function(x) { for (var r = seeded(x[0]), i = 0; i < x[1]; i++) noise.push(r()); });
+		picture(gl, 0, function() { gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, noise.length, 1, 0, gl.RED, gl.FLOAT, new Float32Array(noise)); });
+		c.width = 128; c.height = 3; g = c.getContext('2d');
+		AURORA_COLORS.forEach(function(stops, y) {
+			var l = g.createLinearGradient(0, 0, 128, 0);
+			stops.forEach(function(s) { l.addColorStop(s[0], s[1]); });
+			g.fillStyle = l; g.fillRect(0, y, 128, 1);
+		});
+		picture(gl, 1, function() { gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, c); });
+		gl.uniform1i(u.n, 0); gl.uniform1i(u.c, 1);
+		gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);   /* (light upon light) */
+	}
+	function paint(gl, t, w, h, P) {
+		/* (a column every 3 px - on the flat map from side to side, on past the world's ends: the ring has none) */
+		var cols = P.globe ? 720 : Math.ceil(w / 3) + 3, step = P.globe ? .5 : 3 / P.k, j;
+		if (failed || gl.isContextLost()) { u = null; return; }
+		try { if (!u) make(gl); }
+		catch (e) { failed = true; noteError('aurora', e && (e.message || e)); return; }
+		gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		gl.uniform1f(u.t, t % 36000); gl.uniform2f(u.size, w, h);
+		gl.uniform1f(u.top, P.globe ? Math.min(P.R * .17, P.H * .15) : Math.max(46, Math.min(288, h * .21, P.world * .19)));
+		/* (zoomed in, as many rays more on the ring: they stay as fine on the screen) */
+		gl.uniform1f(u.more, P.globe ? 1 : Math.pow(2, Math.max(0, Math.round(.8 * Math.log(P.world / 1800) / Math.LN2))));
+		gl.uniform2f(u.lon, P.globe ? -180 : -P.left / P.k - 180 - step, step);
+		if (P.globe) { gl.uniform4f(u.at, P.mid[0], P.mid[1], P.R, P.H); gl.uniform2f(u.over, P.over[0], P.over[1]); gl.uniform3f(u.rim, P.mid[0], P.mid[1], P.rim); }
+		else { gl.uniform4f(u.at, P.x, P.y, P.k, 0); gl.uniform3f(u.rim, 0, 0, 0); }
+		[ [ 1, north ], [ -1, south ] ].forEach(function(s) {
+			gl.uniform1f(u.S, s[0]); gl.uniform1f(u.much, s[1]);
+			/* (three curtains, and the haze behind them) */
+			for (j = 0; j < 4; j++) { gl.uniform1f(u.j, j); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 2 * cols + 2); }
+		});
+	}
+	paint.gl = true;
+	return paint;
+}
+
+/* ---- Antarctica */
+
+/* its coast from 14 degrees west to 162 east, a point every 8 degrees: where the penguins walk */
+var ICE_COAST = [ -72.8, -70.7, -71, -70.4, -70.5, -70.6, -68.9, -68.2, -66.8, -67.4, -68.6, -68.6, -67, -66.7, -66.4, -66.6, -66.5, -66.4, -66.3, -67, -68.2, -69.2, -70.7 ];
+function iceEdge(lon) {
+	var x = Math.max(0, Math.min(ICE_COAST.length - 1.001, (lon + 14) / 8)), i = Math.floor(x);
+	return ICE_COAST[i] + (ICE_COAST[i + 1] - ICE_COAST[i]) * (x - i);
+}
+/* icebergs, and lines of penguins, each walking to and fro along a stretch of the coast */
+function polarPaint() {
+	var was = 0, bergs = [ [ -34, -63.5, 1.1 ], [ 12, -62.5, .8 ], [ 38, -60, 1.25 ], [ 66, -62.8, .7 ], [ 88, -60.5, 1 ], [ 118, -62.6, .85 ], [ 148, -61.5, 1.2 ], [ -96, -66, .9 ],
+		[ -128, -68, 1.15 ], [ -160, -66, .8 ], [ 172, -65, .75 ] ];
+	/* (from, to: degrees; how many) */
+	var lines = [ [ 2, 27, 4 ], [ 41, 65, 5 ], [ 80, 112, 4 ], [ 119, 151, 3 ] ].map(function(l, i) {
+		return { a: l[0], b: l[1], n: l[2], s: (l[1] - l[0]) * (.35 + i * .37 % 1), step: i * 2, stop: 0, slide: 0, next: 5 + i * 4, look: 1 };
+	});
+	function ell(g, x, y, rx, ry, a, col) { g.fillStyle = col; g.beginPath(); g.ellipse(x, y, rx, ry, a, 0, 2 * Math.PI); g.fill(); }
+	function shape(g, col, p) { g.fillStyle = col; g.beginPath(); p.forEach(function(q, i) { if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath(); g.fill(); }
+	/* a penguin, its feet at 0,0, s px high, looking d (-1: left); step: where it is in its waddle (null: it stands); on its belly */
+	function bird(g, s, d, step, slide) {
+		var wag = slide || step === null ? 0 : Math.sin(step);
+		if (slide) { g.translate(0, -.2 * s); g.rotate(d * 1.45); g.translate(0, .42 * s); }
+		else {
+			ell(g, -.12 * s, -.02 * s - Math.max(0, wag) * .06 * s, .13 * s, .05 * s, 0, '#ff9f1c');
+			ell(g, .12 * s, -.02 * s - Math.max(0, -wag) * .06 * s, .13 * s, .05 * s, 0, '#ff9f1c');
+			g.rotate(wag * .13);
+		}
+		ell(g, -.25 * s, -.46 * s, .07 * s, .24 * s, .28 + wag * .2, '#0b1220');
+		ell(g, .25 * s, -.46 * s, .07 * s, .24 * s, -.28 + wag * .2, '#0b1220');
+		ell(g, 0, -.45 * s, .27 * s, .42 * s, 0, '#101a2c');
+		ell(g, d * .05 * s, -.4 * s, .19 * s, .34 * s, 0, '#f6fbff');
+		ell(g, d * .02 * s, -.84 * s, .17 * s, .16 * s, 0, '#101a2c');
+		ell(g, -d * .02 * s, -.73 * s, .1 * s, .06 * s, -d * .5, '#ffc53d');
+		shape(g, '#ff9f1c', [ [ d * .15 * s, -.9 * s ], [ d * .34 * s, -.83 * s ], [ d * .15 * s, -.79 * s ] ]);
+		ell(g, d * .08 * s, -.88 * s, .032 * s, .032 * s, 0, '#ffffff');
+	}
+	function berg(g, s, k) {
+		var top = [ -.1 * s, (k % 2 ? -1.05 : -.72) * s ];
+		shape(g, '#e8f6ff', [ [ -1.1 * s, 0 ], [ -.9 * s, -.42 * s ], [ -.38 * s, -.62 * s ], top, [ .42 * s, -.6 * s ], [ .86 * s, -.4 * s ], [ 1.1 * s, 0 ] ]);
+		shape(g, '#9fcbe4', [ [ 1.1 * s, 0 ], [ .86 * s, -.4 * s ], [ .42 * s, -.6 * s ], top, [ .12 * s, -.3 * s ], [ -.06 * s, 0 ] ]);
+		ell(g, 0, .06 * s, 1.3 * s, .16 * s, 0, 'rgba(120,200,235,.28)');
+	}
+	return function(g, t, w, h, P) {
+		var dt = Math.max(0, Math.min(.2, t - was)), s = Math.max(16, Math.min(31, h * .0235)), few = !P.globe && P.world < 900, k = P.globe ? P.R * Math.PI / 180 * .36 : P.world / 360;
+		was = t;
+		/* drawn upright on the ground there (on the globe: away from its middle) */
+		function stand(lon, lat, draw) {
+			var p = P.at(lon, lat), u;
+			if (!p[2] || p[0] < -30 || p[0] > w + 30 || p[1] < -30 || p[1] > h + 40) return;
+			g.save(); g.translate(p[0], p[1]);
+			if (P.globe) { u = P.at(lon, lat, 12); g.rotate(Math.atan2(u[0] - p[0], p[1] - u[1])); }
+			draw(); g.restore();
+		}
+		bergs.forEach(function(b, i) {
+			if (few && i % 3) return;   /* (a small map: not one beside the other) */
+			stand(b[0] + 3 * Math.sin(t * .012 + i * 2), b[1], function() { g.translate(0, Math.sin(t * .9 + i * 1.9) * 1.1); berg(g, b[2] * s * .62, i); });
+		});
+		lines.forEach(function(l) {
+			var L = l.b - l.a, n = few ? 2 : l.n, i, v, way, at;
+			if (l.stop > 0) l.stop -= dt;
+			else {
+				l.slide = Math.max(0, l.slide - dt);
+				l.s += dt * (l.slide ? 20 : 6.5) / k; l.step += dt * 8.5;
+				/* now and then they stop and look about, or go on on their bellies */
+				if ((l.next -= dt) < 0) { l.next = 7 + Math.random() * 12; if (Math.random() < .3) l.slide = 2.6; else { l.stop = 1.5 + Math.random() * 2.5; l.look = Math.random() < .5 ? -1 : 1; } }
+			}
+			/* (each the same way as the one before it, a little later; the last one is a chick) */
+			for (i = n - 1; i >= 0; i--) {
+				v = l.s - i * s * .78 / k; v = ((v % (2 * L)) + 2 * L) % (2 * L); way = v < L ? 1 : -1; at = l.a + (v < L ? v : 2 * L - v);
+				stand(at, iceEdge(at) - .75, function() { bird(g, s * (i === n - 1 && n > 3 ? .7 : 1 - (i % 3) * .05), l.stop > 0 && i % 2 ? way * l.look : way, l.stop > 0 ? null : l.step + i * 1.3, l.slide > 0); });
+			}
+		});
+	};
+}
+
+/* ---- Backdrops: pictures of space behind the map, made in the browser (nothing to load).
+   Each is a program for the graphics chip that gives every point (uv) its colour; it is painted
+   once, and then livePaint sets it in motion */
+var SKY_NOISE = 'float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}' +
+	'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}' +
+	'float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<7;i++){s+=a*n(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.7;a*=.5;}return s;}' +
+	'float ridge(vec2 p){float a=.5,s=0.;for(int i=0;i<6;i++){s+=a*(1.-abs(2.*n(p)-1.));p=mat2(1.6,1.2,-1.2,1.6)*p+5.1;a*=.5;}return s;}' +
+	'float rmf(vec2 p){float s=0.,a=.55,w=1.;for(int i=0;i<7;i++){float v=1.-abs(2.*n(p)-1.);v*=v*w;w=clamp(v*1.9,0.,1.);s+=v*a;p=mat2(1.6,1.2,-1.2,1.6)*p+5.1;a*=.52;}return s;}' +
+	/* stars: one in some of the cells of a grid */
+	'float stars(vec2 p,float often,float big){vec2 i=floor(p),f=fract(p);float a=h(i+7.3),s=h(i+2.1);vec2 c=vec2(h(i+4.7),h(i+9.1))*.7+.15;float d=length(f-c);return step(1.-often,a)*exp(-d*d*big/(.15+s*s))*(.35+.65*s);}';
+/* a spiral galaxy, seen from above: a white-violet heart, two great arms in blue and purple
+   with dust along them, clouds where stars are born, and its stars. See-through where it ends */
+var SKY_SPIRAL = 'vec2 p=uv*2.-1.;float r=length(p),t=atan(p.y,p.x),w=log(r+.045)*3.3,q=fbm(p*2.6+4.);' +
+	'float a=2.*(t-w)+q*2.6,m=pow(.5+.5*cos(a),2.1),m2=pow(.5+.5*cos(2.*a+1.9+q*2.),3.);' +
+	'vec2 sp=vec2(cos(w),sin(w));vec2 g=mat2(sp.x,-sp.y,sp.y,sp.x)*p;' +
+	'float cl=fbm(g*5.5+9.),fi=ridge(g*9.+3.),I=(m+.3*m2)*exp(-r*2.05)*(.25+1.5*cl*cl*2.)*(.62+.62*fi);' +
+	'float side=smoothstep(-.35,.45,sin(a*.5+q*2.)+.55*(cl-.5));' +
+	'vec3 blue=vec3(.16,.42,1.),violet=vec3(.60,.20,1.),pink=vec3(1.,.36,.93);' +
+	'vec3 c=mix(violet,blue,clamp(side*.75+smoothstep(.2,.85,r)*.45,0.,1.))*I*3.1;' +
+	'c+=mix(violet,blue,smoothstep(.1,.6,r))*exp(-r*3.1)*.34*(.6+.8*cl);' +
+	'float d=pow(.5+.5*cos(a+1.25),5.)*smoothstep(.05,.2,r)*smoothstep(1.,.5,r);c*=1.-.8*d*smoothstep(.3,.7,fi*.6+cl*.5);' +
+	'c+=pink*smoothstep(.60,.80,fbm(g*16.+21.))*m*exp(-r*2.2)*1.9;' +
+	'c+=vec3(1.,.88,1.)*(exp(-r*r*330.)*1.2+exp(-r*19.)*.6)+vec3(.70,.46,1.)*exp(-r*7.5)*.5;' +
+	'float s=stars(g*70.,.35,26.)*1.1+stars(g*130.,.4,20.)*.7;c+=mix(vec3(.75,.85,1.),vec3(1.,.8,1.),h(floor(g*70.)))*s*(m*.9+.22)*exp(-r*1.5)*1.5;' +
+	'c*=smoothstep(1.,.62,r);c=1.-exp(-c*1.25);o=vec4(c,clamp(max(c.r,max(c.g,c.b))*1.1,0.,1.));';
+/* deep space behind it: midnight blue and violet, faint clouds */
+var SKY_DEEP = 'vec2 p=(uv-.5)*vec2(size.x/size.y,1.);float a=fbm(p*1.7+2.),b=fbm(p*1.7+vec2(5.2,1.3)+1.6*a),k=fbm(p*3.+3.*b);' +
+	'vec3 c=vec3(.012,.012,.045);c+=vec3(.04,.11,.40)*smoothstep(.30,.85,b)*1.0;c+=vec3(.24,.06,.46)*smoothstep(.36,.8,a)*.8*(.4+k);c*=.6+.8*k;o=vec4(c,1.);';
+/* a blue nebula: soft clouds in blue and some violet, thin glowing strands, a bright heart
+   low in the Indian Ocean, a touch of magenta, dark gaps full of stars */
+var SKY_DREAM = 'vec2 A=vec2(size.x/size.y,1.),p=(uv-.5)*A,H=vec2(.1925,-.0867),P=(p-H)*2.35+vec2(76.526,5.943);' +
+	'vec2 q=vec2(fbm(P*1.15+1.),fbm(P*1.15+8.3))-.5,r=vec2(fbm(P*2.1+2.4*q+3.1),fbm(P*2.1+2.4*q+11.7))-.5,W=P+1.25*q+.6*r;' +
+	'vec2 u=normalize(vec2(.93,.37)),v=p-H;float s=dot(v,u),d=dot(v,vec2(-u.y,u.x))+.42*q.x+.16*r.y;' +
+	'float band=exp(-d*d*60.),heart=exp(-dot(v,v)*34.),near=exp(-dot(v,v)*7.);' +
+	'float cl=fbm(W*1.75),fi=fbm(W*5.3+2.*r+9.),st=rmf(W*2.0+1.2*r+4.),st2=rmf(W*3.7-1.5*q+17.);' +
+	'float B=smoothstep(.62,.44,fbm(P*.75+vec2(20.,3.))),C=smoothstep(.56,.74,fbm(P*.85+vec2(41.,12.))-.08*p.x);' +
+	'float full=smoothstep(.40,.72,fbm(P*.72+30.)+.24*band+.10*near),body=smoothstep(.34,.86,cl+.13*band);' +
+	'vec3 c=vec3(.007,.006,.026)+vec3(.055,.035,.20)*smoothstep(.2,.8,cl)*(.35+.65*full);' +
+	'vec3 hue=mix(vec3(.17,.12,.74),vec3(.03,.19,.80),B);hue=mix(hue,vec3(.46,.07,.50),C*(1.-near)*.75);hue=mix(hue,vec3(.13,.27,.95),clamp(band*.7,0.,1.));' +
+	'c+=hue*body*full*(.16+1.5*fi*fi*1.9)*1.0;' +
+	'c+=mix(mix(vec3(.40,.32,1.),vec3(.10,.46,1.),B),vec3(.86,.20,.78),C*.8)*(pow(st,3.2)*1.8+pow(st2,3.6)*1.5)*(.10+full)*.95;' +
+	'c+=vec3(1.,.30,.34)*C*(1.-near)*pow(smoothstep(.45,.95,st*.75+fi*.55),2.4)*full*.8;' +
+	'c+=vec3(.42,.34,1.)*band*exp(-s*s*7.)*(.10+1.2*fi*fi*1.6)*.70+vec3(.25,.85,1.)*(B*.8+.2)*(band*.8+.25*full)*pow(st2,3.)*.75;' +
+	'c+=vec3(.16,.50,1.)*heart*(.08+1.*smoothstep(.36,.90,fi+.35*st))*.62+vec3(.80,.92,1.)*exp(-dot(v,v)*230.)*.55;' +
+	'float du=smoothstep(.47,.70,fbm(W*2.5+r*1.6+30.));c*=1.-.86*du*(1.-.45*heart);' +
+	'c=1.-exp(-c*1.28);float lu=dot(c,vec3(.3,.55,.15));c=max(vec3(0.),mix(vec3(lu),c,1.34));' +
+	'o=vec4(c,clamp((pow(st,3.2)*1.8+pow(st2,3.6)*1.5)*(.10+full)*(1.-.86*du),0.,1.));';
+
+/* The globe on such a backdrop: a dark glass ball with a thin bright edge */
+function glassBall(edge) {
+	return function(g, t, w, h, P) {
+		var l;
+		if (!P.globe) return;
+		l = g.createRadialGradient(P.mid[0], P.mid[1], P.rim * .2, P.mid[0], P.mid[1], P.rim);
+		l.addColorStop(0, 'rgba(3,3,14,.62)'); l.addColorStop(.8, 'rgba(3,3,14,.5)'); l.addColorStop(1, 'rgba(6,6,26,.34)');
+		g.fillStyle = l; g.beginPath(); g.arc(P.mid[0], P.mid[1], P.rim, 0, 2 * Math.PI); g.fill();
+		l = g.createRadialGradient(P.mid[0], P.mid[1], P.rim * .93, P.mid[0], P.mid[1], P.rim * 1.09);
+		l.addColorStop(0, 'rgba(' + edge + ',0)'); l.addColorStop(.43, 'rgba(' + edge + ',.5)'); l.addColorStop(.46, 'rgba(' + edge + ',.34)'); l.addColorStop(1, 'rgba(' + edge + ',0)');
+		g.fillStyle = l; g.beginPath(); g.arc(P.mid[0], P.mid[1], P.rim * 1.1, 0, 2 * Math.PI); g.fill();
+	};
+}
+/* The backdrops are alive. Each picture is painted once; then, 30 times a second, the graphics
+   chip draws it with its gas on the move: every point shows the picture from a little upstream -
+   twice, half a round apart, the one fading in while the other fades out, so that it flows on
+   and on and never tears. A coarse grid (GRID: u = the place in the picture) works out where
+   the gas goes (S, for the one and the other), which round it is (L.x), and the light on it */
+var LIVE_FLOW = SKY_NOISE.slice(0, SKY_NOISE.indexOf('float fbm(')) +
+	'vec2 curl(vec2 q){const float e=.07;return vec2(n(q+vec2(0,e))-n(q-vec2(0,e)),n(q-vec2(e,0))-n(q+vec2(e,0)))/(2.*e);}' +
+	/* (other swirls in every round k: it is never the same twice) */
+	'vec2 swirl(vec2 p,float k){return curl(p*2.2+vec2(3.1,1.7)*k)*.50+curl(p*4.9+vec2(-2.3,4.1)*k+9.)*.20;}' +
+	'uniform float t,A;uniform vec2 grid;uniform vec4 at;out vec2 u;out vec4 S,L;';
+var LIVE_GRID = 'vec2 g=vec2(float(gl_VertexID>>1),float(gl_InstanceID+(gl_VertexID&1)))/grid;gl_Position=vec4(g*2.-1.,0,1);u=at.xy+g*at.zw;vec2 p=(u-.5)*vec2(A,1.);';
+/* (never burnt out: the brightest keep their colour; and a grain finer than the screen's colours: no steps in the dark) */
+var LIVE_END = 'float m=max(x.r,max(x.g,x.b));if(m>.78)x*=(.78+.22*(1.-exp((.78-m)*3.4)))/m;' +
+	'o=vec4(x+(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.,1.);}';
+/* The nebula: a whirl round its bright heart (H), a stream along its band. Light that wanders
+   over the clouds (L.y) and runs along the strands (L.z), clouds that flare up (L.w), the heart's
+   beat (G). Its arrangement slowly shifts as well, all but the heart */
+var LIVE_GAS = LIVE_FLOW + 'out float G;const vec2 H=vec2(.1925,-.0867);' +
+	'void main(){' + LIVE_GRID + 'vec2 v=p-H,f;float l=dot(v,v);' +
+	'f=vec2(-v.y,v.x)*exp(-l*6.5)*3.1+vec2(.24,.10);L.x=t/7.5+n(p*1.7+5.)*.9;' +
+	'S=vec4(f+swirl(p,floor(L.x)),f+swirl(p,floor(L.x+.5)+.5))*.145/vec4(A,1.,A,1.);' +
+	'u+=(vec2(n(p*1.5+vec2(t*.031,2.)),n(p*1.5+vec2(7.,t*.027)))-.5)*vec2(.085,.13)*(1.-exp(-l*14.));' +
+	'L.y=mix(.42+.60*n(p*2.9+vec2(t*.11,-t*.06))+.42*n(p*6.1-vec2(t*.17,t*.09)+7.),1.08,exp(-l*20.));' +
+	'L.z=dot(p,vec2(15.,6.))+4.5*n(p*3.7+2.)-t*1.5;L.w=0.;' +
+	'for(int i=0;i<3;i++){float k=float(i),q=t/5.+k*.37,j=floor(q),e=fract(q)*5.;vec2 z=(vec2(h(vec2(j+.31,k*3.7+1.3)),h(vec2(j+.77,k*5.3+2.9)))-.5)*vec2(A*.62,.86),d=p-z;' +
+	'L.w+=smoothstep(0.,.16,e)*exp(-e*2.1)*step(.25,h(vec2(j+.13,k*7.1+4.7)))*exp(-dot(d,d)*30.);}' +
+	'G=exp(-l*30.)*(.12+.09*sin(t*.9)+.04*sin(t*2.3+1.));}';
+var LIVE_LIGHT = 'uniform sampler2D s;in vec2 u;in vec4 S,L;in float G;out vec4 o;' +
+	'void main(){float a=fract(L.x),b=fract(L.x+.5);vec4 c=mix(texture(s,u-S.xy*(a-.5)),texture(s,u-S.zw*(b-.5)),abs(1.-2.*a));' +
+	'vec3 x=c.rgb*L.y+c.a*pow(.5+.5*sin(L.z),5.)*vec3(.30,.55,1.)*.62+(c.rgb*2.6+vec3(.008,.016,.05))*L.w+vec3(.28,.55,1.)*G;' + LIVE_END;
+/* The galaxy: a disc seen at a slant (q: the place on it, 1 = its edge) in front of deep space.
+   Its arms turn as a whole, once in two and a half minutes; its gas and its stars go round faster near the
+   middle and slower far out (DISC_RATE, 1 = as the arms), and so through the arms. D: swirls
+   in it; light runs outwards along the arms, and wanders over them (L.z); the heart beats */
+var DISC_TURN = 2 * Math.PI / 150, DISC_RATE = '(.35+.42/(r+.12))';
+var LIVE_DISC = LIVE_FLOW + 'uniform vec4 disc;out vec2 q;out vec4 D;' +
+	'void main(){' + LIVE_GRID + 'vec2 d=(g-disc.xy)*disc.zw,f=vec2(.20,.08);q=vec2(d.x*.9613+d.y*.2756,(d.y*.9613-d.x*.2756)/.66);' +
+	'L.x=t/9.+n(p*1.6+3.)*.9;float i=floor(L.x),j=floor(L.x+.5)+.5;S=vec4(f+swirl(p,i),f+swirl(p,j))*.11/vec4(A,1.,A,1.);' +
+	'D=vec4(swirl(q*1.3+4.,i),swirl(q*1.3+4.,j))*.034;' +
+	'L.y=.55+.95*n(p*2.6+vec2(t*.08,-t*.05));L.z=.48+.50*n(q*2.7+vec2(t*.13,t*.08))+.34*n(q*6.-vec2(t*.16,-t*.12)+5.);L.w=3.*n(q*3.1+1.);}';
+var LIVE_TURN = 'uniform sampler2D s,s2;uniform float t,turn;in vec2 u,q;in vec4 S,D,L;out vec4 o;' +
+	'vec4 arms(vec2 p,float r,float a){float e=turn+(' + DISC_RATE + '-1.)*' + (DISC_TURN * 9).toFixed(4) + '*(a-.5),c=cos(e),z=sin(e);return textureLod(s2,vec2(p.x*c-p.y*z,p.x*z+p.y*c)*.5+.5,0.);}' +
+	'void main(){float a=fract(L.x),b=fract(L.x+.5),w=abs(1.-2.*a),r=length(q);' +
+	'vec3 x=mix(textureLod(s,u-S.xy*(a-.5),0.).rgb,textureLod(s,u-S.zw*(b-.5),0.).rgb,w)*L.y;' +
+	'if(r<1.05){vec4 c=mix(arms(q-D.xy*(a-.5),r,a),arms(q-D.zw*(b-.5),r,b),w);' +
+	'c.rgb*=mix(L.z,1.12,exp(-r*r*40.))+pow(.5+.5*sin(log(r+.045)*8.5-t*1.15+L.w),4.)*smoothstep(.06,.22,r)*.62;x=x*(1.-c.a)+c.rgb;' +
+	'x+=vec3(1.,.90,.98)*exp(-r*r*130.)*(.24+.12*sin(t*.9)+.05*sin(t*2.1))+vec3(.70,.40,1.)*exp(-r*8.)*(.10+.07*sin(t*.9));}' + LIVE_END;
+/* The stars, each a small square: a = place (px from the top left), size, a number of its own;
+   b = colour. Each twinkles for itself, the nearer (larger) ones drift by faster; those larger
+   than 3 px have rays, which grow, shrink and sway */
+var LIVE_STAR = 'layout(location=0) in vec4 a;layout(location=1) in vec4 b;uniform vec2 size;uniform float t,k;out vec2 q;out vec4 C;out float R;' +
+	'void main(){vec2 u=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.,p=a.xy;float s=a.z,w=fract(a.w*17.3),e,B,m,r;R=0.;' +
+	'if(s>3.){R=1.;e=s*(.84+.16*sin(t*(.8+w)+a.w*40.));B=.82+.18*sin(t*(1.3+w)+a.w*60.);r=.08*sin(t*.4+a.w*30.);q=u;u=mat2(cos(r),sin(r),-sin(r),cos(r))*u;}' +
+	'else{p=mod(p+vec2(.93,-.37)*t*(.5+2.2*s*s),size+24.)-12.;m=max(s,.75/k);B=s*s/(m*m)*(1.-(.28+.68*step(.72,w))*(.5+.5*sin(t*(1.2+3.2*w)+a.w*90.)));' +
+	'e=s>1.12?5.*s:2.3*m;q=u*e/m;R=s>1.12?-1.:0.;}' +
+	'C=vec4(b.rgb,b.a*B);gl_Position=vec4((p+u*e)/size*vec2(2.,-2.)+vec2(-1.,1.),0,1);}';
+var LIVE_SHINE = 'in vec2 q;in vec4 C;in float R;out vec4 o;' +
+	'void main(){float d=dot(q,q);vec3 c;if(R>.5){vec2 b=abs(q),y=max(vec2(0),1.-b),z=b.yx/(.017*y+.004),r=exp(-z*z)*pow(y,vec2(1.6));' +
+	'c=vec3(exp(-d*650.))+mix(C.rgb,vec3(1),.6)*(r.x+r.y)*.95+C.rgb*(.5*exp(-d*95.)+.15*exp(-d*14.));}' +
+	'else c=C.rgb*(exp(-d*1.2)+(R<-.5?.3*pow(max(0.,1.-sqrt(d)*.2),2.):0.));o=vec4(c*C.a,0);}';
+/* The stars of the galaxy: a = how far from its middle, at which angle, size, own number. Each
+   goes round at its own pace, brighter while it passes through an arm (s2: the arms' picture);
+   those with rays flare up, somewhere else in the arms each time */
+var LIVE_ORBIT = SKY_NOISE.slice(0, SKY_NOISE.indexOf('float n(')) +
+	'layout(location=0) in vec4 a;layout(location=1) in vec4 b;uniform sampler2D s2;uniform vec2 size,mid;uniform float t,k,R0,turn;out vec2 q;out vec4 C;out float R;' +
+	'void main(){vec2 u=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.,p;float s=a.z,w=fract(a.w*17.3),r=a.x,e,B,m,o;' +
+	'if(s>3.){float j=t/7.+a.w*23.,i=floor(j),f=fract(j)*7.;r=.16+.5*h(vec2(i+.3,a.w*71.));o=log(r+.045)*3.3-.65+3.1416*step(.5,h(vec2(i+.7,a.w*53.)))+.3*(h(vec2(i+.1,a.w*37.))-.5)-turn;' +
+	'B=smoothstep(0.,.18,f)*exp(-f*.95);e=s*(.55+.45*B);R=1.;q=u;}' +
+	'else{o=a.y-t*' + DISC_TURN.toFixed(5) + '*' + DISC_RATE + ';float c=cos(turn),z=sin(turn);p=r*vec2(cos(o),sin(o));vec3 l=textureLod(s2,vec2(p.x*c-p.y*z,p.x*z+p.y*c)*.5+.5,0.).rgb;' +
+	'm=max(s,.75/k);B=s*s/(m*m)*(.16+1.5*max(l.r,max(l.g,l.b)))*smoothstep(1.,.75,r)*(1.-(.25+.6*step(.75,w))*(.5+.5*sin(t*(1.2+3.2*w)+a.w*90.)));e=s>1.12?5.*s:2.3*m;q=u*e/m;R=s>1.12?-1.:0.;}' +
+	'p=r*vec2(cos(o),sin(o)*.66);p=mid+R0*vec2(p.x*.9613-p.y*.2756,-(p.x*.2756+p.y*.9613));' +
+	'C=vec4(b.rgb,b.a*B);gl_Position=vec4((p+u*e)/size*vec2(2.,-2.)+vec2(-1.,1.),0,1);}';
+/* (sky: SKY_PARTS) */
+function livePaint(sky) {
+	var made = null, at = null, failed = false, later;
+	/* a program, and where its settings are */
+	function program(gl, vertex, fragment, names) { return { pr: glProgram(gl, vertex, fragment), names: names }; }
+	function ready(gl, p) { var u = {}; glReady(gl, p.pr); p.names.split(' ').forEach(function(n) { u[n] = gl.getUniformLocation(p.pr, n); }); p.u = u; }
+	/* the programs, made ready beside the page's other work: that can take the browser a second */
+	function make(gl) {
+		made = { ready: false, sky: sky.pictures.map(function(p) {
+				return program(gl, 'void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}',
+					'uniform vec2 size;out vec4 o;' + SKY_NOISE + 'void main(){vec2 uv=gl_FragCoord.xy/size;' + p[2] + '}', 'size');
+			}), gas: program(gl, sky.gas, sky.light, 't A grid at disc turn s s2'), star: program(gl, LIVE_STAR, LIVE_SHINE, 't k size'),
+			orbit: sky.orbits && program(gl, LIVE_ORBIT, LIVE_SHINE, 't k size mid R0 turn s2') };
+		made.all = made.sky.concat(made.gas, made.star, made.orbit || []);
+		later = gl.getExtension('KHR_parallel_shader_compile');
+	}
+	/* the pictures, as textures (without a graphics chip it takes long: smaller ones) */
+	function pictures(gl) {
+		var few = softwareGl(gl.canvas) ? .4 : Math.min(1, Math.max(window.innerWidth || 0, 900) / 1900), f = gl.createFramebuffer();
+		sky.pictures.forEach(function(p, i) {
+			var w = Math.round(p[0] * few), h = Math.round(p[1] * few), x = gl.createTexture();
+			ready(gl, made.sky[i]); gl.uniform2f(made.sky[i].u.size, w, h);
+			gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, x);
+			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+			[ [ gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE ], [ gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE ], [ gl.TEXTURE_MIN_FILTER, gl.LINEAR ], [ gl.TEXTURE_MAG_FILTER, gl.LINEAR ] ].forEach(function(q) { gl.texParameteri(gl.TEXTURE_2D, q[0], q[1]); });
+			gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, x, 0);
+			gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3);
+			gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteProgram(made.sky[i].pr);
+		});
+		gl.deleteFramebuffer(f);
+		[ made.gas, made.star, made.orbit ].forEach(function(p) { if (p) ready(gl, p); });
+		made.none = gl.createVertexArray(); made.ready = true;
+	}
+	/* stars, eight numbers each, ready to be drawn */
+	function keep(gl, was, v) {
+		var b = was || { a: gl.createVertexArray(), b: gl.createBuffer() };
+		gl.bindVertexArray(b.a); gl.bindBuffer(gl.ARRAY_BUFFER, b.b);
+		if (!was)
+			[ 0, 1 ].forEach(function(k) { gl.enableVertexAttribArray(k); gl.vertexAttribPointer(k, 4, gl.FLOAT, false, 32, 16 * k); gl.vertexAttribDivisor(k, 1); });
+		gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.STATIC_DRAW); b.n = v.length / 8;
+		return b;
+	}
+	/* where they are: strewn over the map, and the bright ones where the picture has them; those of the galaxy: most near its middle */
+	function strew(gl) {
+		var r = seeded(sky.stars[1]), v = [], n = sky.stars[0] * at.w * at.h / 1e6, i, x, y, z, s, c;
+		for (i = 0; i < n; i++) {
+			x = r() * (at.w + 24); y = r() * (at.h + 24); z = r(); s = .45 + .95 * Math.pow(r(), 5) + (z > .985 ? .5 : 0);
+			c = z > .93 ? [ 1, .73, .54 ] : z > .72 ? [ .62, .75, 1 ] : z > .6 ? [ 1, .78, .94 ] : [ .95, .96, 1 ];
+			v.push(x, y, s, r(), c[0], c[1], c[2], .3 + .7 * Math.pow(r(), 1.4));
+		}
+		sky.stars[2].forEach(function(b) {
+			c = b[3].split(',');
+			v.push(at.X + b[0] * at.U, at.Y + b[1] * at.U, 58 * b[2] * at.U / 1542, r(), c[0] / 255, c[1] / 255, c[2] / 255, 1);
+		});
+		made.stars = keep(gl, made.stars, v);
+		if (sky.orbits) {
+			v = []; n = sky.orbits * Math.min(1, at.U / 1400);
+			while (v.length < 8 * n) {
+				x = .03 + .95 * r();
+				if (r() > 3.1 * x * Math.exp(1 - 3.1 * x)) continue;
+				z = r(); s = .45 + .85 * Math.pow(r(), 4) + (z > .985 ? .45 : 0);
+				c = z > .9 ? [ 1, .62, .95 ] : z > .45 + x * .3 ? [ .80, .72, 1 ] : x > .3 ? [ .60, .76, 1 ] : [ 1, .92, 1 ];
+				v.push(x, r() * 2 * Math.PI, s, r(), c[0], c[1], c[2], .35 + .65 * r());
+			}
+			for (i = 0; i < 9; i++) v.push(0, 0, (34 + 26 * r()) * Math.max(.45, at.U / 1542), r(), i % 3 ? .78 : 1, .78, i % 3 ? 1 : .95, 1);
+			made.orbits = keep(gl, made.orbits, v);
+		}
+		at.strewn = true;
+	}
+	function paint(gl, t, w, h) {
+		var p, turn;
+		if (failed || !at) return;
+		if (gl.isContextLost()) { made = null; return; }
+		try {
+			if (!made) { make(gl); at.strewn = false; }
+			if (!made.ready) {
+				if (later && !made.all.every(function(p) { return gl.getProgramParameter(p.pr, later.COMPLETION_STATUS_KHR); })) return;
+				pictures(gl);
+			}
+			if (!at.strewn) strew(gl);
+		}
+		/* (none: the backdrop stays the sea's plain colour) */
+		catch (e) { failed = true; noteError('sky', e && (e.message || e)); return; }
+		t %= 36000; turn = (t * DISC_TURN) % (2 * Math.PI);
+		gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+		p = made.gas; gl.disable(gl.BLEND); gl.useProgram(p.pr); gl.bindVertexArray(made.none);
+		gl.uniform1f(p.u.t, t); gl.uniform1f(p.u.A, sky.pictures[0][0] / sky.pictures[0][1]); gl.uniform2f(p.u.grid, 96, 54); gl.uniform1i(p.u.s, 0);
+		/* (the whole of it sways a little too) */
+		gl.uniform4f(p.u.at, -at.left / at.wide + .010 * Math.sin(t * .05), 1 - (h - at.top) / at.high + .008 * Math.cos(t * .041), w / at.wide, h / at.high);
+		if (sky.orbits) { gl.uniform4f(p.u.disc, at.mid[0] / w, 1 - at.mid[1] / h, w / at.R, h / at.R); gl.uniform1f(p.u.turn, turn); gl.uniform1i(p.u.s2, 1); }
+		gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 194, 54);
+		gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+		[ [ made.star, made.stars ], [ made.orbit, made.orbits ] ].forEach(function(x) {
+			p = x[0];
+			if (!p) return;
+			gl.useProgram(p.pr); gl.bindVertexArray(x[1].a);
+			gl.uniform1f(p.u.t, t); gl.uniform1f(p.u.k, gl.drawingBufferWidth / w); gl.uniform2f(p.u.size, w, h);
+			if (p === made.orbit) { gl.uniform2f(p.u.mid, at.mid[0], at.mid[1]); gl.uniform1f(p.u.R0, at.R); gl.uniform1f(p.u.turn, turn); gl.uniform1i(p.u.s2, 1); }
+			gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, x[1].n);
+		});
+		gl.canvas.style.opacity = '';
+	}
+	paint.gl = paint.fixed = true;
+	paint.now = function() { return !at ? '' : made && made.ready || failed ? [ at.w, at.h, at.X, at.Y, at.U ].join() : String(window.performance.now()); };
+	/* laid out from the middle of the world (X, Y; U: its width, or more where the picture has to cover a tall map) */
+	paint.lay = function(w, h, X, Y, W) {
+		var ratio = sky.pictures[0][1] / sky.pictures[0][0], wide = Math.max(2.3 * W, 2.14 * Math.max(X, w - X), 2.18 * Math.max(Y, h - Y) / ratio);
+		at = { w: w, h: h, X: X, Y: Y, U: wide / 2.3, wide: wide, high: wide * ratio, left: X - wide / 2, top: Y - wide * ratio / 2, strewn: false };
+		if (sky.disc) { at.mid = [ X + sky.disc[0] * W, Y + sky.disc[1] * W ]; at.R = sky.disc[2] * W; }
+	};
+	return paint;
+}
+
+/* What lies behind the map in the styles with a backdrop (t.back): the sea is see-through there
+   (clearSea). The pictures are laid out from the middle of the world and as large as it, so
+   that their brightest places are over open sea when all of the world is in view. For each:
+   its pictures (pixels, program), what moves them, its stars (how many to a million points,
+   which arrangement; the bright ones: place in world widths from the world's middle, size,
+   colour), the colour of the globe's edge; of the galaxy its middle and radius, its stars */
+var SKY_PARTS = {
+	spiral: { pictures: [ [ 1920, 1010, SKY_DEEP ], [ 2000, 2000, SKY_SPIRAL ] ], gas: LIVE_DISC, light: LIVE_TURN, disc: [ -.0895, .0214, .765 ], orbits: 5200,
+		stars: [ 1500, 11, [ [ -.535, .26, 1, '205,190,255' ], [ .53, -.25, .9, '190,205,255' ], [ .43, .27, .75, '255,200,240' ], [ -.36, .20, .8, '190,200,255' ], [ -.55, -.21, .7, '255,205,235' ] ] ], edge: '130,140,255' },
+	nebula: { pictures: [ [ 2400, 1263, SKY_DREAM ] ], gas: LIVE_GAS, light: LIVE_LIGHT,
+		stars: [ 2300, 57, [ [ .2335, .1055, 1.4, '170,215,255' ], [ -.577, -.193, 1.15, '170,200,255' ], [ -.285, .108, .8, '255,190,240' ], [ -.078, .125, .65, '190,205,255' ],
+			[ .558, -.154, 1, '255,205,170' ], [ .6, .29, .85, '180,205,255' ], [ .136, .245, .7, '205,190,255' ], [ -.545, .30, .9, '255,180,215' ] ] ], edge: '110,170,255' }
+};
+function skyBack(kind, view) {
+	var sky = SKY_PARTS[kind], live, field, timer, watch, was = '';
+	view.layBack = null;
+	if (!sky)
+		return [];
+	live = livePaint(sky);
+	/* (as fine as the screen, 4 million points at the most) */
+	field = mapCanvas(view, function(w, h) { return Math.min(fineScale(), Math.sqrt(4e6 / (w * h))) * (view.slowGl ? .5 : 1); }, 30, live);
+	field.classList.add('lf-bk-live'); field.style.opacity = '0';
+	function lay() {
+		var b = field.parentNode, w = b ? b.clientWidth : 0, h = b ? b.clientHeight : 0, X, W;
+		if (!b) { if (watch) watch.disconnect(); return; }
+		if (!(w > 0 && h > 0)) return;
+		/* (the middle of what the side panel leaves of the map) */
+		X = (w - view.panelPad()) / 2;
+		W = 512 * Math.pow(2, view.fitZoom());
+		if (was === [ w, h, X, W ].join()) return;
+		was = [ w, h, X, W ].join();
+		live.lay(w, h, X, W <= h ? h - .553 * W : h / 2, W);   /* (a map taller than the world: the world at its bottom, constrainView) */
+	}
+	/* (laid out again when the panel is folded away or shown, for another Map size, and in a window of another size) */
+	view.layBack = lay;
+	window.requestAnimationFrame(function() {
+		lay();
+		if (window.ResizeObserver && field.parentNode) {
+			watch = new window.ResizeObserver(function() { window.clearTimeout(timer); timer = window.setTimeout(lay, 120); });
+			watch.observe(field.parentNode);
+		}
+	});
+	return [ field, mapCanvas(view, 1, 0, glassBall(sky.edge)) ];
+}
+
+/* decoration drawn over the map in the styles that have some (never catches clicks) */
 function themeFx(kind, view) {
 	var r, nodes = [], i, d;
+	function shooting(n, seed) {
+		r = seeded(seed);
+		for (i = 0; i < n; i++)
+			nodes.push(E('div', { 'class': 'lf-shoot', 'style': 'top:' + (5 + r() * 45).toFixed(0) + '%;left:' + (20 + r() * 75).toFixed(0) + '%;' +
+				'animation-duration:' + (d = (6 + r() * 6).toFixed(1)) + 's;animation-timing-function:steps(' + Math.round(d * 20) + ');' +
+				'animation-delay:' + (i * 2.7 + r() * 2).toFixed(1) + 's' }));
+	}
 	if (kind === 'galaxy') {
-		r = seeded(21);
 		nodes.push(E('div', { 'class': 'lf-fx-nebula' }));
 		nodes.push(E('div', { 'class': 'lf-fx-nebula lf-fx-nebula2' }));
 		nodes.push(E('div', { 'class': 'lf-fx-stars lf-fx-far', 'style': 'background-image:' + starTile(160, 7) }));
 		nodes.push(E('div', { 'class': 'lf-fx-stars lf-fx-near', 'style': 'background-image:' + starTile(40, 99) + ';background-size:384px 384px' }));
-		for (i = 0; i < 4; i++)
-			nodes.push(E('div', { 'class': 'lf-shoot', 'style': 'top:' + (5 + r() * 45).toFixed(0) + '%;left:' + (20 + r() * 75).toFixed(0) + '%;' +
-				'animation-duration:' + (d = (6 + r() * 6).toFixed(1)) + 's;animation-timing-function:steps(' + Math.round(d * 20) + ');' +
-				'animation-delay:' + (i * 2.7 + r() * 2).toFixed(1) + 's' }));
+		shooting(4, 21);
+	}
+	else if (kind === 'nebula' || kind === 'spiral')
+		shooting(7, 35);
+	else if (kind === 'antarctica') {
+		nodes.push(E('div', { 'class': 'lf-fx-stars lf-fx-far', 'style': 'background-image:' + starTile(60, 31) }));
+		/* (soft light: a coarse canvas, stretched) */
+		nodes.push(mapCanvas(view, .5, 24, auroraPaint(.75, 1)));
+		nodes.push(mapCanvas(view, fineScale(), 20, polarPaint()));
+		nodes.push(E('div', { 'class': 'lf-fx-an-wind' }, [ E('div', { 'class': 'lf-fx-an-snow', 'style': 'background-image:' + snowTile(46, 13, 1.1) }) ]));
 	}
 	else if (kind === 'cyberpunk') {
 		nodes.push(E('div', { 'class': 'lf-fx-cy-skyline', 'style': 'background-image:' + skylineSvg(0) }));
@@ -620,12 +1223,13 @@ var RIM_BAR = 64, RIM_OUT = 2;                           /* px: the bars that ke
 var LABEL_FADE = 300;                                    /* ms: map labels fading in and out (MapLibre's own default) */
 
 var WORLD_BOUNDS = [ [ -180, -78 ], [ 180, 84 ] ];      /* the whole world - Greenland's north and Antarctica too */
-/* Zoomed out as far as it goes, the world fills the map from side to side. A
-   map wider than the world is tall cannot show all of it then: Antarctica goes
-   first (down to FIT_LANDS' south, just below Cape Horn), then the far north
-   (down to its north), then a little of both. At least FIT_LEAST of it (in
-   Mercator units: 69 degrees north to 51 south) stays in view - on a map wider
-   still, sea is left at the sides. */
+/* Zoomed out as far as it goes (View > Map size), all of the world is in view
+   - a map wider than the world is tall has empty sea at its sides then. Or the
+   world fills the map from side to side ("Fill the width"). A wide map cannot
+   show all of it then: Antarctica goes first (down to FIT_LANDS' south, just
+   below Cape Horn), then the far north (down to its north), then a little of
+   both. At least FIT_LEAST of it (in Mercator units: 69 degrees north to 51
+   south) stays in view - on a map wider still, sea is left at the sides. */
 var FIT_LANDS = [ -58, 75 ], FIT_LEAST = 2.7;
 
 /* These administrative areas have no state point in the place tiles. Hawaii
@@ -786,13 +1390,57 @@ function edgeNames(s) {
 	}
 	(s.layers || []).forEach(function(l) {
 		var o = l.layout;
-		if (l.type !== 'symbol' || !o || !o['text-field'] || o['text-anchor'] || o['text-variable-anchor'] || o['icon-image'] ||
+		if (l.type !== 'symbol' || !o || !o['text-field'] || o['text-anchor'] || o['text-variable-anchor'] || o['text-variable-anchor-offset'] || o['icon-image'] ||
 		    (o['symbol-placement'] || 'point') !== 'point' || l.minzoom >= 4)
 			return;
 		o['text-anchor'] = [ 'step', [ 'zoom' ], side(12), 1, side(7), 4, 'center' ];
 		if (!o['text-offset'])
 			o['text-offset'] = [ 'step', [ 'zoom' ], none, 1, [ 'case', band(169, 173), [ 'literal', [ -0.7, 0 ] ], band(-173, -169), [ 'literal', [ 0.7, 0 ] ],
 				baffin, [ 'literal', [ 0, 1.6 ] ], none ], 2, [ 'case', baffin, [ 'literal', [ 0, 2.8 ] ], none ], 4, none ];
+	});
+	return s;
+}
+
+/* Where a country's name may go while the world is small on the map (up to zoom 4): on its
+   point or, when another name is in the way there, a bit beside it - half a line up or
+   down, a letter to the side. With the point alone there was no France, Germany, Japan or
+   Egypt on a map with the whole world in view (a user's 1440p screen), and there is room
+   for them. A few may go further, up to two lines: a wide name is right beside them, and
+   they stay over their country or its coast. And which names are placed first: these keep
+   their room when there is not enough for all. (Near the map's sides: as edgeNames does it.) */
+var NAMES_FIRST = [ 'US', 'CA', 'BR', 'GB', 'FR', 'DE', 'RU', 'CN', 'IN', 'AU', 'SE', 'FI', 'PL', 'UA', 'AE' ],
+    NAMES_LAST = [ 'BE', 'PT', 'PG', 'CD', 'GQ', 'SZ', 'RW' ];
+function countryPlaces(s) {
+	function lit(l) { return [ 'literal', l ]; }
+	function near(x) { return [ 'center', [ x, 0 ], 'top', [ x, 0.3 ], 'bottom', [ x, -0.3 ] ]; }
+	function band(w, e) {
+		return [ 'within', { type: 'Polygon', coordinates: [ [ [ w, -85 ], [ e, -85 ], [ e, 85 ], [ w, 85 ], [ w, -85 ] ] ] } ];
+	}
+	var code = [ 'get', 'iso_a2' ], right = lit([ 'right', [ 0, 0 ] ]), left = lit([ 'left', [ 0, 0 ] ]);
+	var all = near(0).concat([ 'center', [ 0.8, 0 ], 'center', [ -0.8, 0 ], 'top', [ 0.8, 0.3 ], 'bottom', [ 0.8, -0.3 ], 'top', [ -0.8, 0.3 ], 'bottom', [ -0.8, -0.3 ] ]);
+	/* (further under it, further above it) */
+	function down(l) { return l.reduce(function(o, y) { return o.concat([ 'top', [ 0, y ] ]); }, []); }
+	function up(l) { return l.reduce(function(o, y) { return o.concat([ 'bottom', [ 0, -y ] ]); }, []); }
+	var places = [ 'match', code,
+		'GB', lit(up([ 0.3 ]).concat(all)),                   /* (Britain's a bit up and France's a bit down: room for Germany's) */
+		'FR', lit([ 'top', [ -0.4, 0.3 ] ].concat(all)),
+		[ 'PH', 'SA' ], lit(down([ 0.3 ]).concat(all)),       /* (...for Vietnam's and Egypt's) */
+		'KR', lit(all.concat([ 'center', [ 1.4, 0 ] ])),
+		[ 'IT', 'JP' ], lit(all.concat(down([ 0.7, 1.2, 1.8 ]))),
+		'EG', lit(all.concat(up([ 0.6, 0.9, 1.2, 1.8 ]))),
+		[ 'CL', 'VN' ], lit(all.concat(up([ 0.7, 1.2 ]), down([ 0.7, 1.2 ]))),
+		lit(all) ];
+	(s.layers || []).forEach(function(l) {
+		var o = l.layout;
+		if (l.type !== 'symbol' || l['source-layer'] !== 'place' || !/country/i.test(l.id) || !o || !o['text-field'] || o['icon-image'] ||
+		    o['text-anchor'] || o['text-variable-anchor'] || o['text-offset'] || (o['symbol-placement'] || 'point') !== 'point')
+			return;
+		o['text-variable-anchor-offset'] = [ 'step', [ 'zoom' ],
+			[ 'case', band(168, 180), right, band(-180, -168), left, places ],
+			1, [ 'case', band(173, 180), right, band(-180, -173), left, band(169, 173), lit(near(-0.7)), band(-173, -169), lit(near(0.7)), places ],
+			4, lit([ 'center', [ 0, 0 ] ]) ];
+		if (o['symbol-sort-key'] === undefined)
+			o['symbol-sort-key'] = [ 'match', code, NAMES_FIRST, 0, NAMES_LAST, 2, 1 ];
 	});
 	return s;
 }
@@ -1311,6 +1959,18 @@ function roadSign(l) { return /shield/i.test(String(l.id)); }
 /* Recolour a vector style for a theme: every layer gets a flat colour picked
  * from its role (water, roads, borders, labels ...). Widths, zoom ranges and
  * filters are kept. Camera keys are dropped so a style switch never moves the map. */
+/* Antarctica (all land south of 60 degrees) and Greenland in a colour of their own: laid over
+   the land and under the sea, which cuts them out along their coasts at every zoom */
+var ICE_LANDS = { type: 'FeatureCollection', features: [ [ [ -180, -60 ], [ -180, -90 ], [ 180, -90 ], [ 180, -60 ], [ -180, -60 ] ],
+	[ [ -73.9, 78 ], [ -73.5, 75.7 ], [ -68, 75.6 ], [ -63, 75 ], [ -59.5, 72 ], [ -57, 68 ], [ -54, 63 ], [ -50, 59.8 ], [ -43.6, 59.2 ], [ -38, 60.5 ], [ -31, 66.4 ], [ -20.5, 69.2 ],
+	  [ -16, 71.3 ], [ -9, 76 ], [ -9, 82.5 ], [ -20, 84.4 ], [ -40, 84.4 ], [ -52, 83.1 ], [ -57.6, 82.35 ], [ -61.6, 81.75 ], [ -64.3, 81.1 ], [ -66.7, 80.6 ], [ -67.6, 80.1 ],
+	  [ -69.2, 79.4 ], [ -71.5, 78.85 ], [ -73.4, 78.45 ], [ -73.9, 78 ] ] ].map(function(r) { return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ r ] } }; }) };
+function addIce(s, color) {
+	var at = s.layers.findIndex(function(l) { return l.type !== 'background'; });
+	s.sources['lf-ice'] = { type: 'geojson', data: ICE_LANDS };
+	s.layers.splice(at < 0 ? s.layers.length : at, 0, { id: 'lf-ice', type: 'fill', source: 'lf-ice', paint: { 'fill-color': color, 'fill-antialias': false } });
+}
+
 function themedStyle(base, theme) {
 	var s = JSON.parse(JSON.stringify(base)), m = theme.map;
 
@@ -1350,6 +2010,7 @@ function themedStyle(base, theme) {
 		switch (l.type) {
 		case 'background':
 			p['background-color'] = m.land;
+			if (m.glass) p['background-opacity'] = m.glass;
 			delete p['background-pattern'];
 			break;
 		case 'fill':
@@ -1369,7 +2030,7 @@ function themedStyle(base, theme) {
 				delete p['text-halo-blur'];
 				break;
 			}
-			if (edgeWidth(l, r === 'water'))
+			if (edgeWidth(l, r === 'water') && !theme.back)
 				solidName(p, r === 'water' ? m.waterLabel : m.label, edgeWidth(l, r === 'water'));
 			else {
 				p['text-color'] = r === 'water' ? m.waterLabel : m.label;
@@ -1379,6 +2040,11 @@ function themedStyle(base, theme) {
 				if (m.glow && r !== 'water') {
 					p['text-halo-width'] = 2;
 					p['text-halo-blur'] = 0.8;
+				}
+				/* (over a backdrop, which can be bright, all names have a dark rim) */
+				else if (theme.back) {
+					p['text-halo-width'] = 2;
+					p['text-halo-blur'] = 0.5;
 				}
 				else if (p['text-halo-width'] < 1.5 || 'text-halo-blur' in p) {
 					p['text-halo-width'] = 1.5;
@@ -1405,31 +2071,142 @@ function themedStyle(base, theme) {
 		}
 	});
 	if (m.coast)
-		addCoast(s, m.coast, m.water);
+		addCoast(s, m.coast, m.water, theme.back);
+	if (m.ice)
+		addIce(s, m.ice);
 	return s;
 }
 
 /* The names a readable size: the basemap's start at 9 pixels when the whole world
    is in view. Every size a name goes through while zooming is at least `min`,
-   and `grow` times the basemap's own (phones: a little larger throughout). */
+   and `grow` times the basemap's own (phones: a little larger throughout). Seas
+   and continents, spaced out, look a size larger as it is: one less. A road's
+   number has to fit on its sign, a street's name on the street, and a state's
+   short form in the state. */
+function readableSize(l, min, grow) {
+	var o = l.type === 'symbol' && l.layout && l.layout['text-field'] ? l.layout : {}, v = o['text-size'], i, most;
+	most = o['icon-image'] ? 12 : /^line/.test(o['symbol-placement'] || '') || /^lf-state-(labels|extra)$/.test(l.id) ? 13 : min;
+	if (min > most) {
+		min = most;
+		grow = 1;
+	}
+	else if (min > 13 && +o['text-letter-spacing'] >= 0.1)
+		min--;
+	function size(n) { return typeof n === 'number' ? Math.max(min, Math.round(n * grow * 10) / 10) : n; }
+	if (typeof v === 'number')
+		return size(v);
+	if (!Array.isArray(v) || (v[0] !== 'interpolate' && v[0] !== 'step'))
+		return null;
+	v = v.slice();
+	for (i = v[0] === 'step' ? 2 : 4; i < v.length; i += 2)
+		v[i] = size(v[i]);
+	return v;
+}
 function readableLabels(s, min, grow) {
-	function size(v) { return typeof v === 'number' ? Math.max(min, Math.round(v * grow * 10) / 10) : v; }
 	(s.layers || []).forEach(function(l) {
-		var v = l.type === 'symbol' && l.layout && l.layout['text-field'] ? l.layout['text-size'] : null, i;
-		if (typeof v === 'number')
-			l.layout['text-size'] = size(v);
-		else if (Array.isArray(v) && (v[0] === 'interpolate' || v[0] === 'step')) {
-			v = v.slice();
-			for (i = v[0] === 'step' ? 2 : 4; i < v.length; i += 2)
-				v[i] = size(v[i]);
+		var v = readableSize(l, min, grow);
+		if (v !== null)
 			l.layout['text-size'] = v;
-		}
 	});
 	return s;
 }
 
-/* a map this wide (pixels) is on a big screen: its names a size larger */
-var BIG_MAP = 1500;
+/* The least size of a name (pixels) for a world this wide on the map, zoomed out: 11 in
+   a small window, 15 where the world is 1300 pixels wide - a 1440p screen - and up to 18
+   in full screen there. With 12 on every big map its names were small next to it. */
+function nameSize(world) { return Math.max(11, Math.min(18, Math.round(8 + world / 190))); }
+/* ...and with it how much larger than the basemap's own the others get: countries
+   and cities stay larger than towns */
+function nameGrow(min) { return min > 12 ? 1 + (min - 12) * 0.04 : 1; }
+
+/* How finely the map is drawn. On a PC's monitor with one pixel to a point: twice as fine,
+   and shown at its size - coasts, borders and dots without steps. Exactly twice, each of
+   the screen's pixels made of four (1.8 times, to spare the graphics chip, blurred it all:
+   a user's Borderless map), or, past FINE pixels in all, not. The screen's own where it is
+   finer already, and where the browser draws without a graphics chip: that would only be
+   slow. (null: MapLibre's own way) */
+var FINE = 16e6;
+function drawRatio(w, h, own, slow) {
+	return !slow && w > 0 && h > 0 && own === 1 && w * h * 4 <= FINE ? 2 : null;
+}
+function softwareGl(canvas) {
+	var gl, name, ext;
+	try {
+		gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+		name = String(gl.getParameter(gl.RENDERER));
+		if (/^(webkit|mozilla)/i.test(name) && (ext = gl.getExtension('WEBGL_debug_renderer_info')))
+			name = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL));
+		return /swiftshader|llvmpipe|softpipe|software|basic render/i.test(name);
+	}
+	catch (e) { return true; }
+}
+
+/* What drawing the map takes here, in ms: the best of three frames (a pixel read back: the
+   browser has to wait for it until the graphics chip is done). Past SLOW_FRAME the finer
+   map would jerk when moved: the screen's own resolution then. */
+var SLOW_FRAME = 25;
+function frameTime(map) {
+	var gl = map.getCanvas().getContext('webgl2'), best = 0, i, t;
+	for (i = 0; gl && i < 3; i++) {
+		t = window.performance.now();
+		map.redraw();
+		gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new window.Uint8Array(4));
+		t = window.performance.now() - t;
+		best = i ? Math.min(best, t) : t;
+	}
+	return best;
+}
+
+/* Names as sharp as the page's own text. MapLibre lets a letter's edge fade over nearly two
+   pixels: with a monitor's large pixels every name looked a bit out of focus (a user's
+   1440p screen). EDGE: half as wide, enough to hide the steps. And where the map is drawn
+   twice as fine (cell 2), a letter is still worked out once for each pixel of the screen:
+   shrunk to half its size it would get soft again. Both are small changes in the programs
+   MapLibre gives the graphics chip - where their text is another one, or the chip won't
+   take them, the names stay as MapLibre draws them. */
+var EDGE = 0.05;
+function crispText(text, cell) {
+	var edge = '0.105/u_device_pixel_ratio', at = 'vec2 tex=v_data0.xy;', c;
+	if (text.indexOf('EDGE_GAMMA') < 0 || text.indexOf(edge) < 0)
+		return text;
+	c = cell > 1 && text.indexOf(at) >= 0 && text.indexOf('uniform bool u_is_text;') >= 0 ? cell : 1;
+	text = text.replace(edge, (EDGE * c).toFixed(3) + '/u_device_pixel_ratio');
+	return c === 1 ? text : text.replace(at, at + 'if (u_is_text) {vec2 lf_to=(floor(gl_FragCoord.xy/' + c.toFixed(1) + ')+0.5)*' + c.toFixed(1) +
+		'-gl_FragCoord.xy;tex+=dFdx(tex)*lf_to.x+dFdy(tex)*lf_to.y;}');
+}
+/* The sea see-through, for the styles with a backdrop: MapLibre's program for filled shapes
+   leaves out those in exactly the sea's colour. (It draws the sea first, over nothing, and the
+   land only where the sea is not. Another text there: a sea in its plain dark colour.) */
+function clearSea(text, hex) {
+	var at = 'fragColor=color*opacity;';
+	if (!hex || text.indexOf(at) < 0)
+		return text;
+	return text.replace(at, at + 'if (opacity==1.0 && distance(color,vec4(' + [ 1, 3, 5 ].map(function(i) { return (parseInt(hex.substr(i, 2), 16) / 255).toFixed(5); }).join() +
+		',1.0))<0.003) fragColor=vec4(0.0);');
+}
+function crispNames(map, cell, sea) {
+	var cache = map.painter && map.painter.programCache, gl, own, plain;
+	try { gl = map.getCanvas().getContext('webgl2'); } catch (e) {}
+	if (!gl || !cache || typeof cache.destroy !== 'function')
+		return;
+	own = gl.lfOwn || (gl.lfOwn = { source: gl.shaderSource, compile: gl.compileShader });
+	plain = new window.WeakMap();
+	gl.shaderSource = function(shader, text) {
+		var t = clearSea(crispText(String(text), cell), sea);
+		if (t !== text)
+			plain.set(shader, text);
+		return own.source.call(gl, shader, t);
+	};
+	gl.compileShader = function(shader) {
+		own.compile.call(gl, shader);
+		if (plain.has(shader) && !gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+			own.source.call(gl, shader, plain.get(shader));
+			own.compile.call(gl, shader);
+		}
+	};
+	cache.destroy();   /* (the programs made so far: made again when they are next used) */
+	map.triggerRepaint();
+}
 
 /* a phone's width: the stylesheet's own limit for its phone layout */
 function phoneWide() {
@@ -1441,10 +2218,11 @@ function phoneWide() {
    the date line (180 degrees) from Fiji down to Antarctica, and that cut is an
    edge of the water too: it glowed as a line down the middle of the Pacific.
    Painted over in the sea's own colour there - open sea all the way, Fiji's
-   islands (on the line) left out. */
+   islands (on the line) left out. With a see-through sea (back) thin strips of it do that,
+   over the coastlines' layers: MapLibre draws such shapes first, and nothing under them. */
 var DATE_LINE_SEA = [ [ 62, -15.5 ], [ -17.5, -85 ] ];
 
-function addCoast(s, color, water) {
+function addCoast(s, color, water, back) {
 	var src = null, at = -1;
 	Object.keys(s.sources || {}).forEach(function(k) {
 		if (!src && s.sources[k].type === 'vector')
@@ -1467,6 +2245,18 @@ function addCoast(s, color, water) {
 	});
 	if (!water)
 		return;
+	if (back) {
+		[ [ 0, 3, 1.3 ], [ 3, 5, .34 ], [ 5, 8, .08 ], [ 8, 24, .012 ] ].forEach(function(z, i) {
+			var c = [];
+			[ -180, 180 ].forEach(function(lon) { DATE_LINE_SEA.forEach(function(r) {
+				var a = Math.max(-180, lon - z[2]), b = Math.min(180, lon + z[2]);
+				c.push([ [ [ a, r[0] ], [ b, r[0] ], [ b, r[1] ], [ a, r[1] ], [ a, r[0] ] ] ]);
+			}); });
+			s.sources['lf-dateline' + i] = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'MultiPolygon', coordinates: c } } };
+			s.layers.splice(at + 3 + i, 0, { id: 'lf-dateline' + i, type: 'fill', source: 'lf-dateline' + i, minzoom: z[0], maxzoom: z[1], paint: { 'fill-color': water, 'fill-antialias': false } });
+		});
+		return;
+	}
 	s.sources['lf-dateline'] = { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: {
 		type: 'MultiLineString', coordinates: [ 180, -180 ].reduce(function(a, lon) {
 			return a.concat(DATE_LINE_SEA.map(function(r) { return [ [ lon, r[0] ], [ lon, r[1] ] ]; }));
@@ -1912,7 +2702,16 @@ var STYLE_CSS = [
 		'.lf-fx-ar-hi{position:static;transform:none}' +
 		'.lf-fx-ar-coin{font-size:12.5px;letter-spacing:.18em;bottom:22px}' +
 	'}',
-	'@media (prefers-reduced-motion:reduce){.lf-fx *{animation:none!important}}',
+	/* (canvases over the map: mapCanvas) */
+	'.lf-fx-canvas{position:absolute;left:0;top:0;width:100%;height:100%}',
+	/* Antarctica: snow blown along */
+	'.lf-fx-an-wind{position:absolute;left:-20%;right:-20%;top:-20%;bottom:-20%;transform:rotate(-14deg)}',
+	'.lf-fx-an-snow{position:absolute;left:0;right:-512px;top:0;bottom:0;background-size:512px 512px;opacity:.5;will-change:transform;animation:lf-an-snow 17s steps(340) infinite}',
+	'@keyframes lf-an-snow{from{transform:translateX(0)}to{transform:translateX(-512px)}}',
+	/* Backdrops behind the map (livePaint) */
+	'.lf-back{position:absolute;inset:0;overflow:hidden;pointer-events:none}',
+	'.lf-bk-live{transition:opacity .6s}',
+	'@media (prefers-reduced-motion:reduce){.lf-fx *,.lf-back *{animation:none!important}}',
 	'.lf-mapwrap .maplibregl-popup,.lf-mapwrap .maplibregl-marker{z-index:3}',
 	'.lf-welcome{max-width:640px;max-height:calc(100% - 24px);overflow:auto}',
 	'.lf-welcome h3{margin:0 0 6px}',
@@ -1955,6 +2754,7 @@ var STYLE_CSS = [
 	'.lf-mitem{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:5px;cursor:pointer;white-space:nowrap;margin:0}',
 	'.lf-mitem:hover{background:var(--lf-hover)}',
 	'.lf-mitem input{margin:0}',
+	'.lf-msize{border-bottom:1px solid var(--lf-border);margin-bottom:4px;padding-bottom:4px}.lf-mhead{padding:4px 8px 2px;font-size:12px;color:var(--lf-muted)}',
 	'.lf-app .lf-mbtn{display:flex;align-items:center;gap:8px;white-space:nowrap;cursor:pointer;width:100%;background:none;border:0;border-top:1px solid var(--lf-border);border-radius:0 0 5px 5px;margin-top:4px;padding:8px;color:var(--lf-text);font:inherit;text-align:left}',
 	'.lf-app .lf-mbtn:hover{background:var(--lf-hover)}',
 	'.lf-mbtn .lf-house-ico{margin:0;width:13px}',
@@ -2003,11 +2803,20 @@ var STYLE_CSS = [
 		'.lf-body{position:relative;grid-template-columns:minmax(0,1fr)}' +
 		'.lf-app .lf-panel{position:absolute;top:10px;right:10px;bottom:10px;z-index:6;width:clamp(440px,34%,470px);height:auto;min-height:0;box-shadow:0 10px 30px rgba(0,0,0,.4)}' +
 		'.lf-app.lf-borderless .lf-panel{border-radius:8px;border-width:1px}' +
+		/* Over the map, the browser gave the panel's text its plain grey edges, softer than
+		   the toolbar's: on Windows it sharpens text with the pixels' three colours, but
+		   only on a layer it knows to have one background throughout. The panel, with its
+		   shadow and round corners, is none; its two halves are. The same for the View
+		   menu, a server's window and the hint while drawing: their shadows apart */
+		'.lf-app .lf-pinfo,.lf-app .lf-pservers{background:var(--lf-panel);transform:translateZ(0)}' +
+		'.lf-app .maplibregl-popup{will-change:auto}' +
+		'.lf-app .lf-menu,.lf-app .lf-prompt,.lf-app .maplibregl-popup-content{box-shadow:none;transform:translateZ(0)}' +
+		'.lf-app .lf-menu::after,.lf-app .lf-prompt::after,.lf-app .maplibregl-popup-content::after{content:"";position:absolute;inset:-1px;z-index:-1;border-radius:inherit;box-shadow:0 8px 26px rgba(0,0,0,.33);pointer-events:none}' +
 		'.lf-app .lf-ptab{display:flex;align-items:center;gap:6px;position:absolute;top:10px;right:10px;z-index:6;margin:0;padding:6px 10px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.3);background:var(--lf-panel)}' +
 		'.lf-app:not(.lf-nopanel) .lf-ptab{right:calc(var(--lf-padr,0px) - 10px);border-radius:8px 0 0 8px;border-right:0;padding:6px 8px}' +
 		'.lf-app.lf-pulling .lf-panel,.lf-app.lf-pulling .lf-ptab{pointer-events:none}' +
 		'.lf-app .lf-mapwrap .maplibregl-ctrl-bottom-right{right:var(--lf-padr,0px)}' +
-		'.lf-app .lf-mapwrap .lf-prompt{left:calc((100% - var(--lf-padr,0px)) / 2);max-width:calc(100% - 24px - var(--lf-padr,0px))}' +
+		'.lf-app .lf-mapwrap .lf-prompt{left:calc((100% - var(--lf-padr,0px)) / 2);max-width:calc(100% - 24px - var(--lf-padr,0px));transform:translateX(-50%) translateZ(0)}' +
 		'.lf-app .lf-mapwrap .lf-message,.lf-app .lf-mapwrap .lf-overlay{padding-right:calc(16px + var(--lf-padr,0px))}' +
 	'}',
 	'.lf-seg{display:inline-flex;border:1px solid var(--lf-border);border-radius:6px;overflow:hidden}',
@@ -2562,15 +3371,17 @@ function presetTable() {
 		  } },
 		{ id: 'lol', group: 'pc', label: N_('League of Legends'), proto: 'udp', remote: [ '5000-5500' ], source: 'Riot Games', official: true },
 		/* PlayStation, December 2026: matches on 7775 and 7788, its pings to the data centres on
-		   9990 and 9991. tcp: server ports to filter over TCP as well - when its server is
+		   9990 and 9991. PC, the same month (Wireshark, one evening): matches on 7777, 7786 and 7790,
+		   the servers' checks on 7775, a small connection for as long as the match on 5511, the
+		   pings on 9990 and 9991. tcp: server ports to filter over TCP as well - when its server is
 		   blocked over UDP, it goes on with it over TCP (7791; the pings 8880, 8881). relays: and
 		   then through a relay, on another high port each time - an accelerator that answers from
 		   the nearest of its entries all over the world, wherever the match is (Alibaba Cloud's,
 		   Amazon's: always blocked), or an ordinary server (its location counts) */
 		{ id: 'marvelrivals', group: 'pc', label: N_('Marvel Rivals'), proto: 'udp', remote: [ '1024-65535' ], source: _('players\' routers'), wide: true,
 		  tcp: [ '7700-7799', '8800-8899' ], relays: true,
-		  platforms: { ps: [ '7700-7799', '9900-9999' ] },
-		  note: _('PlayStation: the ports players\' routers saw in matches. Every other device (not measured yet): every UDP port - narrow it with Ports… after a few matches.'),
+		  platforms: { pc: [ '5500-5599', '7700-7799', '9900-9999' ], ps: [ '7700-7799', '9900-9999' ] },
+		  note: _('PC and PlayStation: the ports players\' routers saw in matches. Xbox and Nintendo Switch (not measured yet): every UDP port - narrow it with Ports… after a few matches.'),
 		  more: _('When its server is blocked it goes on over TCP, then through relays, on another high port each time. So its ports are filtered over TCP too, and relays are blocked: every server on a UDP port from 10000 on is checked as well - also those of voice chats on this device.') },
 		/* Java Edition servers listen on TCP 25565, Bedrock Edition ones (consoles, phones,
 		   Windows) on UDP 19132 (IPv6: 19133) - Mojang's defaults; a server can use another port */
@@ -3303,6 +4114,15 @@ function whenReleased(node, name, draw) {
 	waitingDraws.push({ name: name, draw: draw });
 }
 
+/* settings as a text, to tell whether two copies say the same (in whatever order they are listed) */
+function settingsText(sections) {
+	return sections.map(function(s) {
+		return JSON.stringify(Object.keys(s).filter(function(k) {
+			return k.charAt(0) !== '.' || k === '.name' || k === '.type';
+		}).sort().map(function(k) { return [ k, s[k] ]; }));
+	}).sort().join('\n');
+}
+
 /* how many ports the ranges cover (overlaps counted once) */
 function rangesSize(ranges) {
 	var n = 0, end = 0;
@@ -3847,7 +4667,7 @@ var RELEASES_URL = 'https://github.com/Femto-Gurifisu/Lobbyfence/releases/latest
  * servers in these data-centre networks are sent - never a player's own address,
  * which peer-to-peer games show too - and only for the games below. A copy of
  * files/usr/share/lobbyfence/server-networks.txt (tests/safety_static.py checks that they match). */
-var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 66.245.200.0/21 66.245.208.0/23 66.245.212.0/22 70.34.240.0/20 103.43.72.0/22 108.160.128.0/20 139.180.192.0/19 141.164.32.0/19 185.92.220.0/22 192.248.160.0/19 208.76.220.0/22 209.250.224.0/19 216.128.168.0/21 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 8.228.192.0/19 8.234.32.0/19 34.3.96.0/20 34.4.28.0/22 34.4.32.0/20 34.4.104.0/21 34.4.208.0/20 35.252.32.0/19 136.79.128.0/17 136.85.0.0/17 136.110.0.0/18 8.230.96.0/19 34.46.0.0/16 136.118.0.0/16 8.229.0.0/16 136.119.0.0/16 34.63.0.0/16 8.228.64.0/18 35.252.64.0/18 34.40.128.0/17 8.208.0.0/12 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/14 63.180.0.0/14 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 4.144.0.0/12 4.160.0.0/12 4.192.0.0/10 9.169.0.0/16 9.223.0.0/16 13.64.0.0/11 20.0.0.0/11 20.33.0.0/16 20.40.0.0/13 20.48.0.0/12 20.64.0.0/10 20.157.0.0/16 20.160.0.0/12 20.184.0.0/13 20.192.0.0/10 23.96.0.0/13 40.64.0.0/13 40.74.0.0/15 40.76.0.0/14 40.80.0.0/12 40.112.0.0/13 40.120.0.0/14 48.216.0.0/14 51.8.0.0/16 51.10.0.0/15 51.12.0.0/15 51.103.0.0/16 51.104.0.0/15 51.107.0.0/16 51.132.0.0/16 51.140.0.0/14 51.144.0.0/15 52.136.0.0/13 52.148.0.0/14 52.152.0.0/13 52.160.0.0/11 52.224.0.0/11 57.150.0.0/15 57.160.0.0/12 64.236.0.0/16 65.52.0.0/14 68.220.0.0/15 72.144.0.0/14 74.144.0.0/12 74.176.0.0/14 74.240.0.0/14 74.248.0.0/15 102.37.0.0/17 102.133.128.0/17 104.40.0.0/13 104.208.0.0/13 128.24.0.0/16 130.33.0.0/16 130.131.0.0/16 130.213.0.0/16 135.116.0.0/16 135.119.0.0/16 135.224.0.0/15 135.232.0.0/14 135.236.0.0/15 137.116.0.0/16 158.158.0.0/16 168.62.0.0/15 172.128.0.0/10 172.192.0.0/12 172.208.0.0/13 191.232.0.0/13 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 87.236.32.0/24 95.175.141.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24';
+var SERVER_NETWORKS = '45.32.0.0/16 45.63.0.0/17 45.76.0.0/15 64.176.0.0/15 64.237.32.0/19 65.20.96.0/19 66.42.32.0/19 66.42.64.0/18 66.135.0.0/19 78.141.192.0/18 80.240.16.0/20 95.179.128.0/17 104.156.224.0/19 104.207.128.0/19 104.238.128.0/18 107.191.32.0/19 108.61.0.0/16 136.244.64.0/18 137.220.32.0/19 139.84.128.0/17 139.180.128.0/18 140.82.0.0/18 144.202.0.0/17 149.28.8.0/21 149.28.16.0/20 149.28.32.0/19 149.28.64.0/18 149.28.128.0/17 149.248.0.0/18 155.138.128.0/17 158.247.192.0/18 167.179.64.0/18 173.199.64.0/18 192.248.144.0/20 198.13.32.0/19 199.247.0.0/19 202.182.96.0/19 207.148.0.0/19 207.148.64.0/18 207.246.64.0/18 208.167.224.0/19 208.85.16.0/21 209.222.0.0/19 216.128.128.0/19 216.238.64.0/18 217.69.0.0/20 96.30.192.0/20 43.224.32.0/22 66.245.200.0/21 66.245.208.0/23 66.245.212.0/22 70.34.240.0/20 103.43.72.0/22 108.160.128.0/20 139.180.192.0/19 141.164.32.0/19 185.92.220.0/22 192.248.160.0/19 208.76.220.0/22 209.250.224.0/19 216.128.168.0/21 34.0.0.0/15 34.18.0.0/16 34.48.0.0/16 34.51.0.0/16 34.64.0.0/10 34.128.0.0/10 35.184.0.0/13 35.192.0.0/11 35.224.0.0/12 35.240.0.0/13 136.70.128.0/17 8.234.24.0/21 8.234.128.0/17 8.235.0.0/17 34.6.0.0/15 34.9.0.0/16 34.11.0.0/17 34.12.0.0/16 34.13.128.0/17 34.14.0.0/17 34.14.128.0/18 34.20.128.0/17 34.21.0.0/17 34.21.128.0/17 34.26.0.0/16 34.32.128.0/17 34.34.0.0/17 34.38.0.0/16 34.39.128.0/17 34.53.128.0/17 34.55.0.0/16 34.56.0.0/14 34.62.0.0/16 104.154.32.0/19 104.196.0.0/18 104.196.96.0/19 104.196.128.0/18 104.199.128.0/18 130.211.64.0/19 136.64.0.0/15 136.66.0.0/15 136.70.64.0/18 136.71.0.0/16 136.90.0.0/16 136.107.0.0/16 136.108.0.0/16 136.111.0.0/16 136.112.0.0/14 136.116.0.0/16 192.158.28.0/22 207.175.0.0/16 8.236.192.0/18 136.23.64.0/18 136.83.0.0/18 34.28.0.0/14 136.87.0.0/16 8.228.192.0/19 8.234.32.0/19 34.3.96.0/20 34.4.28.0/22 34.4.32.0/20 34.4.104.0/21 34.4.208.0/20 35.252.32.0/19 136.79.128.0/17 136.85.0.0/17 136.110.0.0/18 8.230.96.0/19 34.46.0.0/16 136.118.0.0/16 8.229.0.0/16 136.119.0.0/16 34.63.0.0/16 8.228.64.0/18 35.252.64.0/18 34.40.128.0/17 34.11.128.0/17 34.41.0.0/16 8.208.0.0/12 3.0.0.0/8 13.32.0.0/11 13.112.0.0/14 13.124.0.0/14 13.184.0.0/14 13.200.0.0/13 13.208.0.0/12 13.224.0.0/12 13.244.0.0/14 13.248.0.0/18 13.248.64.0/21 13.248.72.0/23 13.248.75.0/24 13.248.76.0/22 13.248.80.0/23 13.248.82.0/24 13.248.96.0/19 13.248.128.0/17 13.249.0.0/16 13.250.0.0/15 15.128.0.0/16 15.129.0.0/18 15.129.64.0/20 15.129.80.0/22 15.129.84.0/23 15.129.86.0/24 15.129.96.0/22 15.134.0.0/15 15.143.0.0/16 15.145.0.0/22 15.145.4.0/23 15.145.8.0/21 15.145.16.0/21 15.145.24.0/23 15.148.0.0/16 15.152.0.0/16 15.156.0.0/14 15.160.0.0/15 15.164.0.0/15 15.168.0.0/16 15.175.0.0/16 15.177.0.0/18 15.177.64.0/19 15.177.96.0/22 15.177.100.0/24 15.177.102.0/23 15.177.104.0/22 15.177.108.0/24 15.178.0.0/16 15.181.0.0/17 15.181.128.0/18 15.181.192.0/19 15.181.224.0/20 15.181.240.0/21 15.181.248.0/22 15.181.252.0/23 15.181.254.0/24 15.184.0.0/15 15.188.0.0/16 15.190.0.0/21 15.190.8.0/22 15.190.16.0/20 15.190.32.0/19 15.190.80.0/20 15.190.96.0/19 15.190.128.0/18 15.190.224.0/22 15.190.232.0/21 15.190.240.0/20 15.220.0.0/14 15.228.0.0/15 15.236.0.0/15 16.24.0.0/16 16.162.0.0/15 16.170.0.0/15 18.88.0.0/16 18.128.0.0/9 32.190.0.0/16 34.240.0.0/13 35.42.0.0/16 35.72.0.0/13 35.80.0.0/12 35.152.0.0/13 35.160.0.0/13 43.192.0.0/16 43.193.0.0/18 43.193.64.0/22 43.193.80.0/20 43.194.0.0/20 43.194.16.0/24 43.195.0.0/20 43.195.16.0/22 43.195.20.0/23 43.195.32.0/20 43.195.128.0/17 43.196.0.0/16 43.198.0.0/15 43.200.0.0/13 43.208.0.0/13 43.216.0.0/15 43.218.0.0/16 43.220.0.0/15 43.226.27.0/24 43.249.44.0/22 43.250.192.0/23 44.192.0.0/10 51.20.0.0/16 51.84.0.0/16 52.0.0.0/10 52.88.0.0/13 52.192.0.0/11 54.5.0.0/16 54.6.0.0/15 54.8.0.0/16 54.20.0.0/15 54.25.0.0/21 54.25.14.0/23 54.25.20.0/24 54.25.32.0/19 54.25.82.0/24 54.25.192.0/18 54.26.166.0/24 54.32.0.0/15 54.46.0.0/17 54.54.0.0/15 54.64.0.0/11 54.102.0.0/16 54.112.0.0/18 54.115.0.0/16 54.116.0.0/15 54.136.0.0/15 54.144.0.0/12 54.160.0.0/11 54.192.0.0/12 54.208.0.0/13 54.216.0.0/14 54.220.0.0/15 54.222.0.0/19 54.222.32.0/21 54.222.48.0/21 54.222.57.0/24 54.222.58.0/28 54.222.58.32/27 54.222.64.0/21 54.222.76.0/22 54.222.80.0/20 54.222.96.0/21 54.222.112.0/20 54.222.128.0/17 54.223.0.0/16 54.224.0.0/13 54.232.0.0/14 54.236.0.0/15 54.238.0.0/16 54.239.0.0/19 54.239.32.0/21 54.239.40.128/31 54.239.40.132/31 54.239.40.134/32 54.239.40.152/29 54.239.48.0/20 54.239.64.0/21 54.239.96.0/24 54.239.98.0/23 54.239.100.0/23 54.239.102.0/24 54.239.103.0/25 54.239.103.128/26 54.239.104.0/21 54.239.112.0/23 54.239.114.0/25 54.239.114.128/26 54.239.115.0/25 54.239.116.0/22 54.239.120.0/21 54.239.128.0/18 54.239.192.0/19 54.240.128.0/18 54.240.192.0/21 54.240.200.0/24 54.240.202.0/23 54.240.204.0/22 54.240.208.0/20 54.240.225.0/24 54.240.226.0/23 54.240.228.0/22 54.240.232.0/22 54.240.236.1/32 54.240.236.2/32 54.240.236.5/32 54.240.236.6/32 54.240.236.9/32 54.240.236.10/32 54.240.236.13/32 54.240.236.14/32 54.240.236.17/32 54.240.236.18/32 54.240.236.21/32 54.240.236.22/32 54.240.236.25/32 54.240.236.26/32 54.240.236.29/32 54.240.236.30/32 54.240.236.33/32 54.240.236.34/32 54.240.236.37/32 54.240.236.38/32 54.240.236.41/32 54.240.236.42/32 54.240.236.45/32 54.240.236.46/32 54.240.236.49/32 54.240.236.50/32 54.240.236.53/32 54.240.236.54/32 54.240.236.57/32 54.240.236.58/32 54.240.236.61/32 54.240.236.62/32 54.240.236.65/32 54.240.236.66/32 54.240.236.69/32 54.240.236.70/32 54.240.236.73/32 54.240.236.74/32 54.240.236.77/32 54.240.236.78/32 54.240.236.81/32 54.240.236.82/32 54.240.236.85/32 54.240.236.86/32 54.240.236.89/32 54.240.236.90/32 54.240.236.93/32 54.240.236.94/32 54.240.241.0/24 54.240.242.0/23 54.240.244.0/22 54.240.248.0/21 54.241.0.0/16 54.242.0.0/15 54.244.0.0/14 54.248.0.0/13 63.176.0.0/14 63.180.0.0/14 63.183.0.0/16 78.12.0.0/15 78.14.0.0/15 95.40.0.0/15 107.20.0.0/14 184.32.0.0/14 184.192.0.0/13 216.244.0.0/18 4.144.0.0/12 4.160.0.0/12 4.192.0.0/10 9.169.0.0/16 9.223.0.0/16 13.64.0.0/11 20.0.0.0/11 20.33.0.0/16 20.40.0.0/13 20.48.0.0/12 20.64.0.0/10 20.157.0.0/16 20.160.0.0/12 20.184.0.0/13 20.192.0.0/10 23.96.0.0/13 40.64.0.0/13 40.74.0.0/15 40.76.0.0/14 40.80.0.0/12 40.112.0.0/13 40.120.0.0/14 48.216.0.0/14 51.8.0.0/16 51.10.0.0/15 51.12.0.0/15 51.103.0.0/16 51.104.0.0/15 51.107.0.0/16 51.132.0.0/16 51.140.0.0/14 51.144.0.0/15 52.136.0.0/13 52.148.0.0/14 52.152.0.0/13 52.160.0.0/11 52.224.0.0/11 57.150.0.0/15 57.160.0.0/12 64.236.0.0/16 65.52.0.0/14 68.220.0.0/15 72.144.0.0/14 74.144.0.0/12 74.176.0.0/14 74.240.0.0/14 74.248.0.0/15 102.37.0.0/17 102.133.128.0/17 104.40.0.0/13 104.208.0.0/13 128.24.0.0/16 130.33.0.0/16 130.131.0.0/16 130.213.0.0/16 135.116.0.0/16 135.119.0.0/16 135.224.0.0/15 135.232.0.0/14 135.236.0.0/15 137.116.0.0/16 158.158.0.0/16 168.62.0.0/15 172.128.0.0/10 172.192.0.0/12 172.208.0.0/13 191.232.0.0/13 155.133.224.0/19 162.254.192.0/21 146.66.152.0/21 185.25.180.0/22 103.10.124.0/23 103.28.54.0/23 205.196.6.0/24 45.121.184.0/22 128.116.0.0/17 87.236.32.0/24 95.175.141.0/24 189.1.164.0/24 95.141.40.0/24 185.34.107.0/24 212.102.63.0/24 89.222.108.0/24 89.222.117.0/24 152.233.52.0/24 216.198.196.0/24 216.198.246.0/24';
 /* not sent: Minecraft (players' and communities' own servers). Peer-to-peer games
    (the fighting games, Rockstar Games) are: in a match the other players' consoles
    are home addresses - outside the data-centre networks above, so never sent -
@@ -4202,6 +5022,7 @@ return view.extend({
 		this.distanceUnit = store('distanceUnit') === 'mi' ? 'mi' : 'km';
 		var vo = store('viewopts') || {};
 		this.endless = vo.endless === true;           /* the world repeats left and right (off by default) */
+		this.fill = vo.size === 'fill';               /* zoomed out: the world from side to side (default: all of it) */
 		this.borders = vo.borders !== false;          /* country borders drawn */
 		this.labels = vo.labels !== false;            /* place names on the map (off: a plain map) */
 		this.states = vo.states === true;             /* state borders and their short names */
@@ -4367,7 +5188,7 @@ return view.extend({
 			]),
 			this.notice,
 			E('div', { 'class': 'lf-body' }, [
-				this.mapWrap = E('div', { 'class': 'lf-mapwrap' }, [ this.mapNode, this.fxNode = E('div', { 'class': 'lf-fx' }), this.message, this.overlay ]),
+				this.mapWrap = E('div', { 'class': 'lf-mapwrap' }, [ this.backNode = E('div', { 'class': 'lf-back' }), this.mapNode, this.fxNode = E('div', { 'class': 'lf-fx' }), this.message, this.overlay ]),
 				this.panelNode = E('div', { 'class': 'lf-panel' }, [
 					E('div', { 'class': 'lf-pcols' }, [
 						E('div', { 'class': 'lf-pinfo' }, [
@@ -4461,18 +5282,65 @@ return view.extend({
 
 	styleFor: function() {
 		var t = this.theme(), style;
+		this.nameLayers = [];
 		if (t.satellite || this.baseStyle) {
 			style = t.satellite ? satelliteStyle(this.baseStyle) : themedStyle(this.baseStyle, t);
-			style = edgeNames(addStateLayers(addExtraLabels(localizeLabels(drawableNames(style))), t, this.states, this.labels));
-			/* (a big map has the room for a size up: 12 pixels at the least) */
-			style = phoneWide() ? readableLabels(style, 12, 1.08)
-				: readableLabels(style, this.mapWrap && this.mapWrap.clientWidth >= BIG_MAP ? 12 : 11, 1);
+			style = edgeNames(countryPlaces(addStateLayers(addExtraLabels(localizeLabels(drawableNames(style))), t, this.states, this.labels)));
+			/* (as the basemap has them: sizeNames starts from these) */
+			this.nameLayers = style.layers.filter(function(l) { return readableSize(l, 0, 1) !== null; })
+				.map(function(l) { return { id: l.id, type: l.type, layout: Object.assign({}, l.layout) }; });
+			this.nameNow = this.nameRule();
+			style = readableLabels(style, this.nameNow[0], this.nameNow[1]);
 		}
 		else style = rasterStyle(t);
 		/* Loading a flat style even briefly can clamp a polar view back to
 		 * the equator before style.load gets to restore the globe. */
 		if (this.globe) style.projection = { type: 'globe' };
 		return style;
+	},
+
+	/* drawn finer than the screen where that shows (drawRatio): again when the map's size
+	   changes, and with it the browser's zoom or the monitor the window is on */
+	sharpen: function() {
+		var map = this.map, node = this.mapNode, was = this.fineRatio, t = this.theme(), sea = t.back ? t.map.water : '', r;
+		if (!map || typeof map.setPixelRatio !== 'function')
+			return;
+		if (this.slowGl === undefined)
+			this.slowGl = softwareGl(map.getCanvas());
+		r = drawRatio(node.clientWidth, node.clientHeight, window.devicePixelRatio || 1, this.slowGl);
+		if (r === was && sea === this.seaNow)
+			return;
+		this.fineRatio = r;   /* (first: a new resolution is a new size to MapLibre, and comes back here) */
+		this.seaNow = sea;
+		crispNames(map, r ? 2 : 1, sea);
+		if (r !== was && (r || was))
+			map.setPixelRatio(r);
+	},
+
+	/* the names' size on a map of this size: [ the least, times the basemap's own ] */
+	nameRule: function() {
+		var min;
+		if (phoneWide())
+			return [ 12, 1.08 ];
+		min = nameSize(512 * Math.pow(2, this.fitZoom()));
+		return [ min, nameGrow(min) ];
+	},
+
+	/* ...again when the map's size has changed: full screen, another window, View > Map
+	   size. (Once it has settled: every change has the names laid out anew) */
+	sizeNames: function() {
+		var self = this;
+		window.clearTimeout(this.nameTimer);
+		this.nameTimer = window.setTimeout(function() {
+			var map = self.map, rule = self.nameRule(), v = self.viewSize();
+			if (!map || !self.styleReady || !(v.W > 0 && v.H > 0) || String(rule) === String(self.nameNow))
+				return;
+			self.nameNow = rule;
+			self.nameLayers.forEach(function(l) {
+				if (map.getLayer(l.id))
+					map.setLayoutProperty(l.id, 'text-size', readableSize(l, rule[0], rule[1]));
+			});
+		}, 250);
 	},
 
 	applyTheme: function(name, initial) {
@@ -4493,8 +5361,12 @@ return view.extend({
 			this.fxNode.setAttribute('data-fx', t.fx || '');
 			this.fxNode.innerHTML = '';
 			themeFx(t.fx, this).forEach(function(n) { self.fxNode.appendChild(n); });
-
-
+		}
+		if (this.backNode && this.backNode.getAttribute('data-back') !== (t.back || '')) {
+			this.backNode.setAttribute('data-back', t.back || '');
+			this.backNode.innerHTML = '';
+			skyBack(t.back, this).forEach(function(n) { self.backNode.appendChild(n); });
+			this.sharpen();   /* (the sea see-through, or no longer) */
 		}
 
 		this.renderServers();
@@ -4620,15 +5492,22 @@ return view.extend({
 		this.fitPanel();
 	},
 
+	/* how much of the map the panel over it covers (pixels; 0: beside or under it, folded away) */
+	panelPad: function() {
+		var p = this.panelNode;
+		return p && !this.panelHidden && p.offsetWidth > 0 && window.getComputedStyle(p).position === 'absolute' ? p.offsetWidth + 10 : 0;
+	},
+
 	fitPanel: function() {
-		var p = this.panelNode, map = this.map, pad = 0, floor = this.atFloor, now;
+		var p = this.panelNode, map = this.map, pad, floor = this.atFloor, now;
 		if (!this.app || !p)
 			return;
-		if (!this.panelHidden && p.offsetWidth > 0 && window.getComputedStyle(p).position === 'absolute')
-			pad = p.offsetWidth + 10;
+		pad = this.panelPad();
 		/* (what sits on the map beside the panel keeps 10 pixels off it; the map
 		   itself goes up to it: the world ends at the panel, not in a gap before) */
 		this.app.style.setProperty('--lf-padr', (pad ? pad + 10 : 0) + 'px');
+		if (this.layBack)
+			this.layBack();
 		if (!map || typeof map.setPadding !== 'function')
 			return;
 		now = map.getPadding() || {};
@@ -4694,19 +5573,26 @@ return view.extend({
 	/* The map takes the height the rest of the page leaves, so the page ends where
 	   the window does: with a fixed share of the window (the CSS's 72%) a tall
 	   window had a gap under Save & Apply, and in a usual one the page had to be
-	   scrolled to see its end. At least 440 pixels. Not on a narrow screen (the
-	   panel is under the map there and the page scrolls), nor in Borderless or
-	   Full screen (they fill the window themselves). */
+	   scrolled to see its end. At least 440 pixels. Not on a narrow screen: the
+	   panel is under the map there and the page scrolls - the map only gets no
+	   taller than it is wide (the world isn't either: in FreshTomato's narrow
+	   column, on a tall window, almost half of the map was empty). Nor in
+	   Borderless or Full screen (they fill the window themselves). */
 	fitTall: function() {
-		var app = this.app, st = app && app.style, de = document.documentElement, probe = 5000, box = null;
+		var app = this.app, st = app && app.style, de = document.documentElement, probe = 5000, box = null, wide;
 		if (!app || !document.body.contains(app) || app.classList.contains('lf-full'))
 			return;
 		/* (a window of the page's is open: the page behind it is not as usual - after it) */
 		this.tallWaits = document.body.classList.contains('modal-overlay-active');
 		if (this.tallWaits)
 			return;
-		if (window.innerWidth <= 960 || !this.mapWrap.offsetHeight)
-			return st.removeProperty('--lf-maph');
+		if (window.innerWidth <= 960 || !this.mapWrap.offsetHeight) {
+			st.removeProperty('--lf-maph');
+			wide = this.mapWrap.offsetWidth;
+			if (window.innerWidth > 700 && wide >= 440 && this.mapWrap.offsetHeight > wide)
+				st.setProperty('--lf-maph', wide + 'px');
+			return;
+		}
 		/* with a map much taller than any window, what the page scrolls in - the
 		   window, or a box of the theme's next to its menu - is as high inside as
 		   the map and everything else together */
@@ -4829,6 +5715,8 @@ return view.extend({
 				/* Let coarser tiles finish while zooming in so they can cover slow detail. */
 				cancelPendingTileRequestsWhileZooming: false,
 				attributionControl: { compact: true },
+				/* (MapLibre's 4096 made a map wider than that blurred: a 5K screen's) */
+				maxCanvasSize: [ 8192, 8192 ],
 				fadeDuration: this.globe ? 0 : LABEL_FADE,
 				dragRotate: false,
 				pitchWithRotate: false,
@@ -4842,6 +5730,14 @@ return view.extend({
 			return this.showMapError(err);
 		}
 
+		this.fineRatio = undefined;
+		this.sharpen();
+		this.map.once('idle', function() {
+			if (self.map && self.fineRatio && frameTime(self.map) > SLOW_FRAME) {
+				self.slowGl = true;
+				self.sharpen();
+			}
+		});
 		this.map.touchZoomRotate.disableRotation();
 		/* no tilting: two fingers sliding up together would tip the map over */
 		if (this.map.touchPitch) this.map.touchPitch.disable();
@@ -4952,6 +5848,7 @@ return view.extend({
 		   the limits depend on it - apply them at once, not on the next move */
 		this.map.on('resize', function() {
 			var floor = self.atFloor;
+			self.sharpen();
 			self.applyLimits();
 			if (self.fitWorld)
 				self.fitWorldView(false);
@@ -5155,20 +6052,22 @@ return view.extend({
 
 	/* ----------------------------------------------------- camera */
 
-	/* Camera limits (the flat map): zoomed out as far as it goes, the world
-	   fills the map from side to side, which is Fit's view too - on every map
-	   style and every firmware's page. A wide map has no room for all of it from
-	   top to bottom then: Antarctica and the far north are a drag away
-	   (FIT_LANDS). Only a map far wider than tall leaves sea at the sides
-	   (FIT_LEAST). A world bigger than the map never shows empty space at its
-	   edges. All of it in the part of the map in view: the panel over the map
-	   covers the rest (viewSize). The globe: MapLibre's own limits. */
+	/* Camera limits (the flat map): zoomed out as far as it goes, all of the
+	   world is in view, which is Fit's view too - on every map style and every
+	   firmware's page. A map wider than the world is tall has sea at its sides.
+	   With "Fill the width" (View > Map size) the world fills the map from side
+	   to side instead: a wide map has no room for all of it from top to bottom
+	   then, Antarctica and the far north are a drag away (FIT_LANDS) - only one
+	   far wider than tall leaves sea at the sides (FIT_LEAST). A world bigger
+	   than the map never shows empty space at its edges. All of it in the part
+	   of the map in view: the panel over the map covers the rest (viewSize).
+	   The globe: MapLibre's own limits. */
 
 	/* the part of the map in view: all of it, less what the panel covers (the
-	   map's padding) */
+	   map's padding - before there is a map, what will be) */
 	viewSize: function() {
 		var node = this.mapNode, W = node ? node.clientWidth : 0, H = node ? node.clientHeight : 0;
-		var pad = (this.map && typeof this.map.getPadding === 'function') ? this.map.getPadding() : null;
+		var pad = !this.map ? { right: this.panelPad() } : typeof this.map.getPadding === 'function' ? this.map.getPadding() : null;
 		if (pad) {
 			W -= (pad.left || 0) + (pad.right || 0);
 			H -= (pad.top || 0) + (pad.bottom || 0);
@@ -5176,16 +6075,19 @@ return view.extend({
 		return { W: Math.max(0, W), H: Math.max(0, H) };
 	},
 
-	/* the zoom where the world just fills the part in view from side to side
-	   (-2 at the least) */
-	fitZoom: function() {
+	/* the zoom where all of the world just fits the part in view - or, with "Fill
+	   the width" (`fill`, the current setting without it), just fills it from side
+	   to side (-2 at the least) */
+	fitZoom: function(fill) {
 		var v = this.viewSize(), W = v.W, H = v.H;
+		var least = (fill === undefined ? this.fill : fill) ? FIT_LEAST : mercY(WORLD_BOUNDS[1][1]) - mercY(WORLD_BOUNDS[0][1]);
 		/* (the world is 512 * 2^zoom pixels wide, 2 pi in Mercator units. A hair
 		   more than the width: rounding never leaves a line at the edges) */
-		return (W > 0 && H > 0) ? Math.max(-2, Math.log(Math.min(W * 1.0015, H * 2 * Math.PI / FIT_LEAST) / 512) / Math.LN2) : -2;
+		return (W > 0 && H > 0) ? Math.max(-2, Math.log(Math.min(W * 1.0015, H * 2 * Math.PI / least) / 512) / Math.LN2) : -2;
 	},
 
-	/* sea at the sides of the world, zoomed out: a map far wider than tall */
+	/* sea at the sides of the world, zoomed out: a map wider than the world is
+	   tall (with "Fill the width": far wider) */
 	seaAtSides: function() {
 		return 512 * Math.pow(2, this.fitZoom()) < this.viewSize().W - 1;
 	},
@@ -5221,14 +6123,15 @@ return view.extend({
 		map.setTransformConstrain(this.passFn);
 		map.setTransformConstrain(on ? this.constrainFn : null);
 		this.applyFades();   /* (whether sea shows at the sides depends on the size) */
+		this.sizeNames();
 	},
 
-	/* the flat map's limits: no further out than the world filling it; a world
-	   smaller than the part in view stays centred in it (the sea around it), a
-	   bigger one never shows empty space at its edges */
+	/* the flat map's limits: no further out than Fit; a world smaller than the
+	   part in view stays centred in it (the sea around it), a bigger one never
+	   shows empty space at its edges */
 	constrainView: function(lngLat, zoom) {
 		var map = this.map, ml = this.ml, v = this.viewSize(), W = v.W, H = v.H;
-		var lng = lngLat.lng, lat = Math.max(-85.0511, Math.min(85.0511, lngLat.lat)), ws, x, y, n;
+		var lng = lngLat.lng, lat = Math.max(-85.0511, Math.min(85.0511, lngLat.lat)), ws, x, y, n, top, low, far;
 		zoom = Math.max(map ? map.getMinZoom() : -2, Math.min(map ? map.getMaxZoom() : 22, +zoom));
 		if (!(W > 0 && H > 0))
 			return { center: new ml.LngLat(lng, lat), zoom: zoom };
@@ -5239,7 +6142,20 @@ return view.extend({
 		   on OpenWrt's page: the world at the bottom, the room left over above
 		   it - against the Arctic sea, in the sea's colour - not a strip of sea
 		   under Antarctica's land) */
-		y = ws <= H ? ws - H / 2 : Math.max(H / 2, Math.min(ws - H / 2, y));
+		top = H / 2;
+		low = ws - H / 2;
+		if (!this.fill && ws > H) {
+			/* (all of the world in view: Fit's rows when zoomed out as far as it goes,
+			   from wherever that was - half a zoom step further in, up to the poles) */
+			far = Math.max(0, 1 - (zoom - this.floorZoom()) / 0.5);
+			x = far * (1 - mercY(WORLD_BOUNDS[1][1]) / Math.PI) / 2 * ws;
+			n = far * (1 + mercY(WORLD_BOUNDS[0][1]) / Math.PI) / 2 * ws;
+			if (top + x <= low - n + 1) {
+				top += x;
+				low = Math.max(top, low - n);
+			}
+		}
+		y = ws <= H ? low : Math.max(top, Math.min(low, y));
 		n = Math.PI * (1 - 2 * y / ws);
 		lat = toDeg(Math.atan(0.5 * (Math.exp(n) - Math.exp(-n))));
 		if (!this.endless) {
@@ -5258,8 +6174,8 @@ return view.extend({
 		return !this.globe && (x <= 10 || x >= this.mapNode.clientWidth - 10) && r >= 0.9 * Math.PI * EARTH_KM * Math.cos(toRad(c.lat));
 	},
 
-	/* Fit's camera: the world from side to side of the part of the map in view,
-	   and as much of it from top to bottom as there is room for (fitRows) */
+	/* Fit's camera: all of the world in the part of the map in view - or from side
+	   to side of it, and as much from top to bottom as there is room for (fitRows) */
 	fitCamera: function() {
 		var v = this.viewSize(), zoom = this.fitZoom(), rows;
 		if (!(v.W > 0 && v.H > 0))
@@ -5348,6 +6264,17 @@ return view.extend({
 			return;
 		}
 		this.viewMenu.innerHTML = '';
+		/* how the map is sized. (Not on the globe, which always shows as a whole, and not
+		   where both are the same: on a phone held upright all of the world fills the width) */
+		if (!this.globe && this.map && typeof this.map.setTransformConstrain === 'function' && Math.abs(this.fitZoom(true) - this.fitZoom(false)) > 0.02)
+			this.viewMenu.appendChild(E('div', { 'class': 'lf-msize', 'role': 'radiogroup', 'aria-label': _('Map size') }, [ E('div', { 'class': 'lf-mhead' }, _('Map size')) ].concat([
+				[ false, _('Whole world'), _('All of the world is in view, Antarctica too. A wide map has empty sea at its sides.') ],
+				[ true, _('Fill the width'), _('The world fills the map from side to side. A wide map cuts off Antarctica and the far north - drag it up or down to see them.') ]
+			].map(function(o) {
+				var radio = E('input', { 'type': 'radio', 'name': 'lf-mapsize', 'change': function() { if (this.checked) self.setMapSize(o[0]); } });
+				radio.checked = self.fill === o[0];
+				return E('label', { 'class': 'lf-mitem', 'title': o[2] }, [ radio, E('span', {}, o[1]) ]);
+			}))));
 		this.viewMenu.appendChild(item(_('Borderless'), _('The map fills the browser window without a frame - Esc to leave'),
 			this.borderless, function(on) { self.setBorderless(on); }));
 		this.viewMenu.appendChild(item(_('Endless map'), _('Keep scrolling left or right forever - the world repeats instead of ending at the edge'),
@@ -5372,7 +6299,21 @@ return view.extend({
 	},
 
 	saveViewOpts: function() {
-		store('viewopts', { endless: this.endless, borders: this.borders, borderless: this.borderless, labels: this.labels, states: this.states });
+		store('viewopts', { endless: this.endless, borders: this.borders, borderless: this.borderless, labels: this.labels, states: this.states,
+			size: this.fill ? 'fill' : 'whole' });
+	},
+
+	/* all of the world in view, or the world from side to side (shown at once) */
+	setMapSize: function(fill) {
+		this.fill = !!fill;
+		this.saveViewOpts();
+		this.applyLimits();
+		if (this.layBack)
+			this.layBack();
+		if (!this.globe) {
+			this.viewBack = true;
+			this.fitWorldView(false);
+		}
 	},
 
 	setBorderless: function(on, initial) {
@@ -5460,7 +6401,7 @@ return view.extend({
 	},
 
 	setGlobe: function(on) {
-		var self = this;
+		var self = this, whole = this.fitWorld || this.atFloor;
 		this.globe = !!on;
 		store('globe', this.globe);
 		this.applyProjection();
@@ -5473,8 +6414,10 @@ return view.extend({
 		if (this.map && typeof this.map.once === 'function')
 			this.map.once('idle', function() {
 				self.applyLimits();
-				if (self.fitWorld && !self.globe)
-					self.fitWorldView(false);
+				/* (all of the world in view stays so: at the flat map's zoom the globe was
+				   a small ball in the middle of a big empty map, until Fit was pressed) */
+				if (self.globe ? whole : self.fitWorld)
+					self.fitWorldView(self.globe);
 			});
 	},
 
@@ -5500,15 +6443,21 @@ return view.extend({
 	/* the satellite photo's edges fading into the sea past them: the flat map
 	   only - the globe stretches the photo's top row over the pole, and a ring
 	   of the fade's colour would show at 85 degrees north there. At its sides
-	   only while sea shows there (not on an endless map, which goes on) */
+	   only while sea shows there (not on an endless map, which goes on, and not
+	   zoomed in, where the photo goes on to the map's edge: Fiji is there) */
 	applyFades: function() {
-		var map = this.map;
+		var map = this.map, sides, full;
 		if (!map || !this.styleReady)
 			return;
 		if (map.getLayer('lf-polar-fade'))
 			map.setLayoutProperty('lf-polar-fade', 'visibility', this.globe ? 'none' : 'visible');
-		if (map.getLayer('lf-side-fade'))
-			map.setLayoutProperty('lf-side-fade', 'visibility', !this.globe && !this.endless && this.seaAtSides() ? 'visible' : 'none');
+		if (map.getLayer('lf-side-fade')) {
+			sides = !this.globe && !this.endless && this.seaAtSides();
+			full = Math.log(this.viewSize().W / 512) / Math.LN2;   /* (the zoom where the world fills the map from side to side) */
+			if (sides && typeof map.setLayerZoomRange === 'function')
+				map.setLayerZoomRange('lf-side-fade', 0, Math.max(0.01, Math.min(SATELLITE_HD_FROM, full)));
+			map.setLayoutProperty('lf-side-fade', 'visibility', sides ? 'visible' : 'none');
+		}
 	},
 
 	/* ------------------------------------------------- drawing */
@@ -5793,6 +6742,7 @@ return view.extend({
 			self.status = r[0];
 			if (self.checkUpdated())
 				return;
+			self.checkSettings();
 			self.running = Object.keys(inst).some(function(k) { return inst[k].running; });
 			self.statusKnown = true;
 			z = self.zoneStatus();
@@ -5985,7 +6935,7 @@ return view.extend({
 
 	openUpdate: function() {
 		var self = this, closed = false, started = false;
-		var platform = TOMATO ? 'freshtomato' : MERLIN ? 'asuswrt-merlin' : DDWRT ? 'ddwrt' : UNIFI ? 'unifi' : 'openwrt';
+		var platform = TOMATO ? 'freshtomato' : MERLIN ? 'asuswrt-merlin' : DDWRT ? 'ddwrt' : UNIFI ? 'unifi' : MIKROTIK ? 'mikrotik' : 'openwrt';
 		var message = E('p', { 'class': 'lf-update-status', 'role': 'status' }, _('Asking the router…'));
 		var offer = E('div', { 'class': 'lf-update-offer' });
 		var close = E('button', { 'type': 'button', 'class': 'cbi-button lf-update-close', 'data-modal-cancel': '1', 'click': function() {
@@ -6915,6 +7865,10 @@ return view.extend({
 		else if (st && st.offload && (MERLIN || st.hnat))
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
 				_('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware: once a match runs, its packets skip LobbyFence, so the packet counts, "active now" and the lag simulator miss them. Servers are still learned and blocked. The Debug… report says why.')), 'lf-sm'));
+		/* (Tomato64: FreshTomato has no such setting) */
+		else if (st && st.offload && TOMATO)
+			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' },
+				_('Flow offloading is on: a connection that is already running is not cut when its server gets blocked. Turn it off under Advanced → Firewall → Routing/NAT Offloading.')), 'lf-sm'));
 		else if (st && st.offload)
 			sec.appendChild(line(t.blocked, E('span', { 'class': 'lf-warn' }, st.conntrack
 				? _('Flow offloading is on - blocked connections are cut, but turning it off (Network → Firewall) is more reliable.')
@@ -7054,8 +8008,8 @@ return view.extend({
 				_('It can\'t lower your ping or make anything faster - it only adds lag.'),
 				_('It can\'t change other players\' ping or the game server.'),
 				_('It doesn\'t pick different servers or lobbies - that is the region\'s job.'),
-				TOMATO ? _('It doesn\'t work while QoS or the bandwidth limiter is on.')
-					: DDWRT ? _('It doesn\'t work while QoS is on, and the SFE fast path makes it miss packets.')
+				TOMATO ? _('It doesn\'t work while the bandwidth limiter is on. With QoS on, all of the lag goes on the download.')
+					: DDWRT ? _('The SFE fast path makes it miss packets.')
 					: MERLIN ? _('It can\'t be used by more than 12 zones at the same time.')
 					: UNIFI ? _('The gateway\'s hardware acceleration can make it miss packets once a match is running.')
 					: _('It doesn\'t work while flow offloading is on, and needs a few router packages (see below).')
@@ -7119,7 +8073,7 @@ return view.extend({
 			}[st.lag_why] || (DDWRT ? _('netem doesn\'t work on this DD-WRT build, so LobbyFence\'s own helper (lf-lagd) adds the lag instead. The Debug… report says why.')
 				: _('netem couldn\'t be used on this router (%s), so LobbyFence\'s own helper (lf-lagd) adds the lag instead. The Debug… report says why.').format(st.lag_why))) : '';
 			sec.appendChild(lineMsg('#f59e0b', [ E('strong', {}, nfmt(_('Active (%s): +%d ms ping, ±%d ms jitter, %s loss'),
-				{ both: _('both ways'), down: _('download only'), up: _('upload only') }[lag.dir || 'both'] || lag.dir,
+				{ both: _('both ways'), down: _('download only'), up: _('upload only') }[lag.side || lag.dir || 'both'] || lag.dir,
 				lag.delay, lag.jitter, fmtPct(lag.loss))),
 				KIND ? E('span', { 'class': 'lf-muted', 'title': st.lag_kind === 'netem'
 					? _('The kernel\'s own network emulator (netem) adds the lag.')
@@ -7127,6 +8081,11 @@ return view.extend({
 					' · ' + (st.lag_kind === 'netem' ? 'netem' : 'lf-lagd')) : '' ]));
 			if (lagdWhy)
 				sec.appendChild(E('div', { 'class': 'lf-muted lf-lag-why', 'style': 'font-size:11.5px;margin:2px 0 4px' }, [ lagdWhy ]));
+			/* "both ways" is on one side alone: the other one's place for a queue is taken */
+			if (lag.side)
+				sec.appendChild(E('div', { 'class': 'lf-muted lf-lag-side', 'style': 'font-size:11.5px;margin:2px 0 4px' }, [ lag.side === 'down'
+					? _('QoS is using the upload, so all of the lag is on the download. Your ping goes up by the same amount.')
+					: _('QoS or the bandwidth limiter is using the download, so all of the lag is on the upload. Your ping goes up by the same amount.') ]));
 			/* a coarse queue timer (DD-WRT's R7000 kernel: 10 ms steps) - the extra ping matches only on average */
 			if (st && st.lag_kind !== 'nfqueue' && +st.lag_step > 1 && lag.delay > 0)
 				sec.appendChild(E('div', { 'class': 'lf-muted lf-lag-step', 'style': 'font-size:11.5px;margin:2px 0 4px' },
@@ -7141,6 +8100,10 @@ return view.extend({
 				tccrash: _('netem crashed on this DD-WRT build, so LobbyFence doesn\'t try it there again. Nothing was changed.'),
 				netemrefused: _('The kernel refused this DD-WRT build\'s own netem module. Nothing was changed.')
 			} : {};
+			/* where the router's own pages switch off what has the lag's place (those menus are in English). Tomato: QoS has
+			   the upload, the bandwidth limiter the download - and the upload too, without QoS. lag.side: the free one */
+			var qosAt = TOMATO ? (lag.side === 'down' ? 'QoS → Basic Settings' : 'Misc → Bandwidth Limiter')
+				: DDWRT ? 'NAT / QoS → QoS' : MERLIN ? 'Adaptive QoS → QoS' : 'QoS';
 			var whyT = ddT[lag.error] || { nonetem: _('LobbyFence has no netem module for this firmware\'s kernel (%s).').format(st && st.kernel || '?'),
 				tcnonetem: _('The router\'s tc program can\'t set up netem, which the lag simulator needs.'),
 				tcfail: _('The router\'s tc program failed to set up netem, which the lag simulator needs. Nothing was changed.'),
@@ -7149,7 +8112,9 @@ return view.extend({
 				netemcrash: _('The router restarted while the lag simulator was using netem (perhaps the netem module crashed it), so netem is not used again. If the restart had another cause (a power cut, say), delete %s over SSH and press Save & Apply.').format(MERLIN ? '/jffs/addons/lobbyfence/.netem-loading' : '/jffs/lobbyfence/.netem-loading'),
 				selftest: _('The netem module failed its self-test on this router, so it is not used.'),
 				noclassify: _('This firmware\'s firewall can\'t pick the lag queue (CLASSIFY is missing).'),
-				busy: _('QoS or the bandwidth limiter is using the connection. Turn them off (Advanced › QoS / Bandwidth Limiter), then press Save & Apply.'),
+				busy: (!lag.side
+					? _('The bandwidth limiter or QoS is using both sides of the connection, so there is no room for the lag. Turn it off (%s), then press Save & Apply.')
+					: _('QoS or the bandwidth limiter is using this side of the connection. Choose "Both ways" above - all of the lag then goes on the other side - or turn it off (%s), then press Save & Apply.')).format(qosAt),
 				notc: _('The router\'s traffic control (tc) refused the setup.'), nofilter: _('The router\'s traffic control refused the setup.'),
 				nowan: _('No internet connection found for the upload side.'),
 				toomany: _('At most 12 zones can use the lag simulator at the same time - switch it off in another zone.'),
@@ -7173,6 +8138,7 @@ return view.extend({
 				: DDWRT
 				? _('The SFE fast path is on, so most game packets skip the lag. Set Setup → Basic Setup → Shortcut Forwarding Engine to CTF (or Disable).')
 				: MERLIN || st.hnat ? _('The router\'s hardware acceleration is on, and LobbyFence can\'t keep the game\'s connections out of it on this firmware, so most game packets skip the lag. The Debug… report says why.')
+				: TOMATO ? _('Flow offloading is on, so most game packets skip the lag. Turn it off under Advanced → Firewall → Routing/NAT Offloading.')
 				: _('Flow offloading is on, so most game packets skip the lag. Turn it off under Network → Firewall → Routing/NAT Offloading.'))));
 	},
 
@@ -7271,13 +8237,45 @@ return view.extend({
 			return false;
 		}
 		this.updatedTo = now;
-		if (this.saving || Object.keys(this.dirty || {}).length || this.drawMode || this.editingPanel() ||
-		    document.body.classList.contains('modal-overlay-active')) {
+		if (this.inHand()) {
 			this.updateNotice();
 			return false;
 		}
 		this.reloadPage();
 		return true;
+	},
+
+	/* something here that loading the page again would throw away */
+	inHand: function() {
+		return !!(this.saving || Object.keys(this.dirty || {}).length || this.drawMode || this.editingPanel() ||
+			document.body.classList.contains('modal-overlay-active'));
+	},
+
+	/* The settings were changed somewhere else - a second window, the phone, the router's command
+	   line: this page would go on showing the old ones (a zone that filters as "Monitor"). The
+	   router counts the changes (status: "conf"); when the number is another one, its settings are
+	   compared with the ones shown here - after this page's own Save & Apply they are the same -
+	   and only different ones load the page again. */
+	checkSettings: function() {
+		var self = this, no = this.status && this.status.conf;
+		if (no == null || typeof uci.callLoad !== 'function')
+			return;
+		if (this.confSeen == null)
+			this.confSeen = no;
+		function wait() { return self.inHand() || self.full || document.fullscreenElement || document.webkitFullscreenElement; }
+		if (no === this.confSeen || this.confAsked || wait())
+			return;
+		this.confAsked = true;
+		L.resolveDefault(uci.callLoad('lobbyfence'), null).then(function(r) {
+			var now = r ? Object.keys(r).map(function(k) { return r[k]; }) : [];
+			self.confAsked = false;
+			if (!now.length || wait())      /* (no answer, or something was begun meanwhile: with the next refresh) */
+				return;
+			if (settingsText(now) === settingsText(uci.sections('lobbyfence')))
+				self.confSeen = no;
+			else
+				whenReleased(self.app, 'settings', function() { if (!wait()) self.reloadPage(); });
+		});
 	},
 
 	/* the page again from the router (other settings than the ones loaded) */
@@ -7360,7 +8358,9 @@ return view.extend({
 			(('ontouchstart' in window) ? ', touch' : '') + ((window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ? ', opened from the home screen' : ''));
 		lines.push('language: ' + (nav.language || '?') + ', online: ' + (nav.onLine !== false ? 'yes' : 'no'));
 		lines.push('map: ' + (this.map ? (this.styleReady ? 'shown' : 'started, style not loaded') : 'not shown') +
-			', theme ' + this.themeName + (this.globe ? ', globe' : '') + (this.full ? ', full screen' : '') + ', zone shown: ' + (this.zone || 'none'));
+			', theme ' + this.themeName + (this.globe ? ', globe' : '') + (this.full ? ', full screen' : '') + ', zone shown: ' + (this.zone || 'none') +
+			(this.mapNode && this.mapNode.clientWidth ? ', ' + this.mapNode.clientWidth + 'x' + this.mapNode.clientHeight + ' pixels' + (this.fineRatio ? ' drawn at ' + this.fineRatio + 'x' : '') +
+				(this.nameNow ? ', names from ' + this.nameNow[0] : '') : ''));
 		lines.push('unsaved changes on the page: ' + (Object.keys(this.dirty || {}).length || uci.staged ? 'yes' : 'no'));
 		lines.push('');
 		lines.push('problems seen in this browser (newest last):');

@@ -2,13 +2,16 @@
 stand-in): they only ever move (transform) or fade (opacity) - nothing drawn
 again frame after frame, no blending modes or filters on what moves; they all
 change on one clock of 20 a second (steps()), and keep moving while nobody is
-at the page.
+at the page. What is tied to places on the map (the aurora, penguins) is drawn
+on canvases of its own, no more often than it needs.
     usage: python3 browser_theme_fx_test.py
 """
+import io
 import json
 import pathlib
 import re
 
+from PIL import Image, ImageChops
 from playwright.sync_api import sync_playwright
 
 import browser_map_test as bmt
@@ -17,7 +20,7 @@ import browser_unifi_layout_test as ul
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MAPJS = ROOT / "luci-app-lobbyfence/htdocs/luci-static/resources/view/lobbyfence/map.js"
 results = []
-THEMES = ["winter", "galaxy", "cyberpunk", "storm", "arcade", "terminal", "pirate"]
+THEMES = ["winter", "galaxy", "cyberpunk", "storm", "arcade", "terminal", "pirate", "spiral", "nebula", "antarctica"]
 
 
 def check(name, cond, detail=""):
@@ -33,21 +36,28 @@ def frames(browser, page, ms):
     return sum(1 for e in ev if e.get("name") == "DirectRenderer::DrawFrame")
 
 
+def routes(ctx):
+    """the page's parts; the map library is a stand-in"""
+    ctx.route("http://router.test/**", ul.site)
+    ctx.route("https://unpkg.com/maplibre-gl@*/dist/maplibre-gl.css", lambda r: r.fulfill(content_type="text/css", body="",
+              headers={"Access-Control-Allow-Origin": "*"}))
+    ctx.route("https://unpkg.com/maplibre-gl@*/dist/maplibre-gl-worker.mjs", lambda r: r.fulfill(content_type="text/javascript", body="",
+              headers={"Access-Control-Allow-Origin": "*"}))
+    ctx.route("https://unpkg.com/maplibre-gl@*/dist/maplibre-gl.mjs", lambda r: r.fulfill(content_type="text/javascript",
+              body=bmt.FAKE_MAPLIBRE, headers={"Access-Control-Allow-Origin": "*"}))
+    ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
+              body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
+    ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.4"}',
+              headers={"Access-Control-Allow-Origin": "*"}))
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         ctx = browser.new_context(viewport={"width": 1400, "height": 900})
         ctx.add_init_script("window.LF_TEST_MAPLIBRE_SHA256 = { 'maplibre-gl.mjs': '*', 'maplibre-gl-worker.mjs': '*', 'maplibre-gl.css': '*' };"
                             "")
-        ctx.route("http://router.test/**", ul.site)
-        ctx.route("https://unpkg.com/maplibre-gl@*/dist/maplibre-gl.mjs", lambda r: r.fulfill(content_type="text/javascript",
-                  body=bmt.FAKE_MAPLIBRE, headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://unpkg.com/maplibre-gl@*/dist/*", lambda r: r.fulfill(content_type="text/css", body="",
-                  headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
-                  body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-        ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.3"}',
-                  headers={"Access-Control-Allow-Origin": "*"}))
+        routes(ctx)
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -62,9 +72,10 @@ def main():
             page.wait_for_timeout(300)
             info = page.evaluate("""() => {
                 const out = [];
-                document.querySelectorAll('.lf-fx *').forEach(el => {
+                document.querySelectorAll('.lf-fx *, .lf-back *').forEach(el => {
                     const cs = getComputedStyle(el);
                     el.getAnimations().forEach(a => {
+                        if (a instanceof CSSTransition) return;   /* (a picture fading in, once) */
                         const props = new Set();
                         a.effect.getKeyframes().forEach(k => Object.keys(k).forEach(x => {
                             if (!['offset', 'easing', 'composite', 'computedOffset'].includes(x)) props.add(x); }));
@@ -127,7 +138,80 @@ def main():
         check("left alone, the effects keep moving (they don't pause)", states == ["running"], states)
         src = MAPJS.read_text()
         check("people who ask for less motion get none (prefers-reduced-motion)",
-              "@media (prefers-reduced-motion:reduce){.lf-fx *{animation:none!important}}" in src)
+              "@media (prefers-reduced-motion:reduce){.lf-fx *,.lf-back *{animation:none!important}}" in src)
+
+        # what is tied to places on the map: on canvases, painted 20 or 24 times a second at most - a still one only
+        # when the map has moved - and at once when it moves; the canvases of a style that was left are let go
+        def pick(t):
+            page.evaluate("""(t) => { const s = Array.from(document.querySelectorAll('select')).find(x => Array.from(x.options).some(o => o.value === t));
+                s.value = t; s.dispatchEvent(new Event('change', {bubbles: true})); }""", t)
+            page.wait_for_timeout(700)
+        page.evaluate("""() => { const p = CanvasRenderingContext2D.prototype, o = p.clearRect; window.painted = new Map();
+            p.clearRect = function() { window.painted.set(this.canvas, (window.painted.get(this.canvas) || 0) + 1); return o.apply(this, arguments); };
+            /* (the aurora, the nebula: by the graphics chip) */
+            const q = WebGL2RenderingContext.prototype, e = q.viewport; q.viewport = function() { window.painted.set(this.canvas, (window.painted.get(this.canvas) || 0) + 1); return e.apply(this, arguments); }; }""")
+        for t, most, still, back in (("antarctica", [24, 20], 0, 0), ("spiral", [], 2, 2), ("nebula", [], 2, 2)):
+            pick(t)
+            if back:
+                # (its program is made ready beside the page's other work: the picture fades in)
+                page.wait_for_function("[...document.querySelectorAll('.lf-bk-live')].every(c => c.style.opacity === '')", timeout=60000)
+                page.wait_for_timeout(600)
+            r = page.evaluate("""async () => { const cs = [...document.querySelectorAll('.lf-fx canvas, .lf-back .lf-fx-canvas')], n0 = cs.map(c => window.painted.get(c) || 0), t0 = performance.now();
+                await new Promise(f => setTimeout(f, 2000)); const s = (performance.now() - t0) / 1000, n1 = cs.map(c => window.painted.get(c) || 0);
+                window.__map.fire('move', {}); const n2 = cs.map(c => window.painted.get(c) || 0);
+                return { rate: cs.map((c, i) => (n1[i] - n0[i]) / s), moved: cs.map((c, i) => n2[i] - n1[i]), total: n1, back: document.querySelectorAll('.lf-back > *').length, sizes: cs.map(c => [c.width, c.height]) }; }""")
+            ok = len(r["rate"]) == len(most) + still and r["back"] == back and all(x > 0 for x in r["total"])
+            ok = ok and all(3 < x <= m + 2 for x, m in zip(r["rate"], most)) and all(x < 1 for x in r["rate"][len(most):]) and r["moved"] == ([0, 1] if back else [1] * len(r["moved"]))
+            check("%s: %s" % (t, "painted %s times a second at most" % " and ".join(map(str, most)) if most else "a picture behind the map, painted once"), ok, r)
+        page.evaluate("window.left = [...document.querySelectorAll('.lf-fx canvas, .lf-back .lf-fx-canvas')]")
+        pick("antarctica")
+        page.evaluate("window.left.push(...document.querySelectorAll('.lf-fx canvas'))")
+        pick("midnight")
+        page.wait_for_timeout(300)
+        n0 = page.evaluate("window.left.map(c => window.painted.get(c) || 0)")
+        page.wait_for_timeout(1000)
+        check("a style that was left paints nothing any more, and leaves nothing behind", n0 == page.evaluate("window.left.map(c => window.painted.get(c) || 0)")
+              and page.evaluate("document.querySelectorAll('.lf-fx > *, .lf-back > *').length") == 0, n0)
+
+        # quickly from style to style: the graphics chip's programs are let go again (a browser has room for 16, and takes the map's away for a new one)
+        lost = page.evaluate("""async () => { const made = [], g = HTMLCanvasElement.prototype.getContext, sel = Array.from(document.querySelectorAll('select')).find(x => Array.from(x.options).some(o => o.value === 'nebula'));
+            HTMLCanvasElement.prototype.getContext = function(k) { const c = g.apply(this, arguments); if (k === 'webgl2' && c && !made.includes(c)) made.push(c); return c; };
+            for (let i = 0; i < 6; i++) for (const t of ['nebula', 'antarctica', 'spiral', 'midnight']) { sel.value = t; sel.dispatchEvent(new Event('change', {bubbles: true})); await new Promise(f => setTimeout(f, 60)); }
+            await new Promise(f => setTimeout(f, 500)); HTMLCanvasElement.prototype.getContext = g; return [ made.length, made.filter(c => !c.isContextLost()).length ]; }""")
+        check("from style to style 24 times: no drawing context left open", lost[0] >= 12 and lost[1] == 0, lost)
+
+        # The nebula and the galaxy: without a graphics chip (as here) a still picture; with one they are alive - the gas flows, the galaxy turns,
+        # the stars twinkle, painted 30 times a second at most and not more often when the map moves - but not for people who ask for less motion
+        def sky(pg):
+            pg.add_style_tag(content=".lf-mapwrap .lf-fx,.lf-mapwrap > *:not(.lf-back),.lf-back canvas:last-child{visibility:hidden!important}")
+            return lambda: Image.open(io.BytesIO(pg.locator(".lf-back").screenshot())).convert("L")
+
+        def differ(a, b):
+            d = ImageChops.difference(a, b).histogram()
+            return sum(i * n for i, n in enumerate(d)) / sum(d)
+        for theme, motion in (("nebula", "no-preference"), ("nebula", "reduce"), ("spiral", "no-preference"), ("spiral", "reduce")):
+            c2 = browser.new_context(viewport={"width": 900, "height": 640}, reduced_motion=motion)
+            c2.add_init_script("window.LF_TEST_MAPLIBRE_SHA256 = { 'maplibre-gl.mjs': '*', 'maplibre-gl-worker.mjs': '*', 'maplibre-gl.css': '*' }; localStorage.setItem('lobbyfence.theme', '\"" + theme + "\"');"
+                               "{ const p = WebGL2RenderingContext.prototype, g = p.getParameter; p.getParameter = function(k) { return k === 0x1F01 ? 'ANGLE (a graphics chip)' : g.call(this, k); };"
+                               " const v = p.viewport; window.painted = new Map(); p.viewport = function() { window.painted.set(this.canvas, (window.painted.get(this.canvas) || 0) + 1); return v.apply(this, arguments); }; }")
+            routes(c2)
+            p2 = c2.new_page()
+            p2.on("pageerror", lambda e: errors.append(str(e)))
+            p2.goto("http://router.test/#t=" + "a" * 32)
+            p2.wait_for_function("document.querySelector('.lf-bk-live') && document.querySelector('.lf-bk-live').style.opacity === ''", timeout=60000)
+            p2.wait_for_timeout(1000)
+            shot = sky(p2)
+            one = shot()
+            lit = sum(one.histogram()[40:]) / (one.width * one.height)
+            n = p2.evaluate("""async () => { const c = document.querySelector('.lf-bk-live'), n0 = window.painted.get(c), t0 = performance.now(); window.__map.fire('move', {}); const m = window.painted.get(c) - n0;
+                await new Promise(f => setTimeout(f, 2000)); return { rate: (window.painted.get(c) - n0) / (performance.now() - t0) * 1000, moved: m, size: [c.width, c.height, c.clientWidth, c.clientHeight] }; }""")
+            two = shot()
+            n["lit"], n["change"] = round(lit, 2), round(differ(one, two), 2)
+            if motion == "reduce":
+                check("%s: stands still for people who ask for less motion" % theme, n["rate"] == 0 and n["change"] < 0.3 and lit > 0.15, n)
+            else:
+                check("%s: alive - it changes all the time, painted 30 times a second at most" % theme, 1 < n["rate"] <= 32 and n["moved"] == 0 and n["change"] > 1.5 and lit > 0.15 and n["size"][0] == n["size"][2], n)
+            c2.close()
         check("no JavaScript errors", not errors, errors)
         browser.close()
     print("ALL THEME FX TESTS PASSED" if all(results) else "SOME THEME FX TESTS FAILED")

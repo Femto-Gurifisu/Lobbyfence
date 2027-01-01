@@ -159,6 +159,9 @@ ddwrt_lagq_set() { # on|off
 	return 0
 }
 
+# (with QoS on one side of the connection, lf-lagd still adds the lag both ways)
+fw_lag_has_fallback() { ddwrt_lagd_ok 4; }
+
 # netem can't add the lag on this build (NETEM_ERR, NETEM_WHY say why):
 # lf-lagd does, where the kernel has NFQUEUE. 0: lf-lagd carries the lag now
 # (a zone it could not start for says so); 1: it can't either - the netem

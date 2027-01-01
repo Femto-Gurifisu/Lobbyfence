@@ -1,4 +1,4 @@
-# LobbyFence firewall backend: iptables + ipset (FreshTomato)
+# LobbyFence firewall backend: iptables + ipset (FreshTomato, Tomato64)
 # Sourced by the lobbyfence script - see "firewall backend" there for the API.
 #
 # Learned servers live in ipsets (hash:ip), the rules in a few small chains
@@ -20,7 +20,8 @@ IP6T_RESTORE=lf_iptr6
 IPSET="${LF_IPSET:-ipset}"
 LF_CONNTRACK="${LF_CONNTRACK:-/proc/net/nf_conntrack}"
 # lag simulator: FreshTomato's kernel has no netem built in; LobbyFence brings
-# the module, built from FreshTomato's own kernel source for its kernel version
+# the module, built from FreshTomato's own kernel source for its kernel version.
+# Tomato64's kernel has it: nothing to load, and none of the guarding below
 TC="${LF_TC:-tc}"
 IPCMD="${LF_IP:-ip}"
 LAG_MASK=0x7f000000
@@ -43,9 +44,13 @@ LF_NETEM_OK="${LF_NETEM_OK:-${LF_HOME:-/jffs/lobbyfence}/.netem-ok}"
 LF_NETEM_TRIAL="${LF_NETEM_TRIAL:-120}"
 LF_BOOT_ID="${LF_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
 LAG_SUPPORTED=0
+NETEM_BUILTIN=0
 # (fw-merlin.sh finds that out for itself)
 if [ "${LF_FW:-}" = merlin ]; then :
-elif [ -f "$LF_NETEM_KO" ] || grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null; then LAG_SUPPORTED=1; fi
+elif [ -f "$LF_NETEM_KO" ] || grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null; then LAG_SUPPORTED=1
+elif [ "${LF_FW:-ipt}" = ipt ] && grep -q '/sch_netem\.ko$' "${LF_MODULES_BUILTIN:-/lib/modules/$KREL/modules.builtin}" 2>/dev/null; then
+	LAG_SUPPORTED=1; NETEM_BUILTIN=1
+fi
 # ipset names hold 31 characters, iptables chain names 28: lf_<zone>_burst4_t
 LF_ZONE_MAXLEN=16
 FW_RULES="$LF_RUN/rules"
@@ -159,6 +164,16 @@ fw_ctf() {
 	have nvram || return 1
 	[ "$(nvram get ctf_disable 2>/dev/null)" = 0 ] && [ "$(nvram get qos_enable 2>/dev/null)" != 1 ]
 }
+
+# Tomato64's flow offloading (Advanced > Firewall; it comes switched off): a
+# connection that runs is taken past the firewall. FreshTomato has no such setting
+fw_offload() {
+	have nvram || return 1
+	case "$(nvram get flow_offloading 2>/dev/null)" in 1|2) return 0;; esac
+	return 1
+}
+
+netem_loaded() { [ "$NETEM_BUILTIN" = 1 ] || grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null; }
 
 ipt_of() { [ "$1" = 6 ] && echo "$IP6T" || echo "$IPT"; }
 ipt_f() { local f="$1"; shift; if [ "$f" = 6 ]; then $IP6T "$@"; else $IPT "$@"; fi; }   # 4|6 args...
@@ -358,7 +373,7 @@ port_chunks() {
 # ones from $2 to $4 (each packet once). $5: where the outgoing ones on the zone's
 # own ports go instead (what is looked at against relays goes to $3)
 ipt_port_rules() { # out-chain in-chain out-target in-target [own-ports-target] -> o
-	local po="$1" pi="$2" go="${5:-$3}" gi="$4" protos p lp rp pp tp l r s d
+	local po="$1" pi="$2" go="${5:-$3}" gi="$4" protos p lp rp pp tp l r s d n
 	case "$Z_PROTO" in udp) protos=udp;; tcp) protos=tcp;; *) protos="udp tcp";; esac
 	port_chunks lp "$G_LPORT"; port_chunks rp "$G_RPORT"; port_chunks pp "$G_PORT"; port_chunks tp "$G_TPORT"
 	for p in $protos; do
@@ -382,13 +397,15 @@ ipt_port_rules() { # out-chain in-chain out-target in-target [own-ports-target] 
 	# ports; over TCP, on high ports, the relays and the servers known to be outside only
 	if [ "$Z_RELAYS" = 1 ]; then
 		go="$3"
-		o "-A $po -p udp -m multiport --dports $LF_RELAY_PORT:65535 -g $go"
-		o "-A $pi -p udp -m multiport --sports $LF_RELAY_PORT:65535 -g $gi"
+		# (up to the first port left out, and from the last one on)
+		n="$((${LF_RELAY_NOT% *} - 1)),$((${LF_RELAY_NOT#* } + 1))"
+		o "-A $po -p udp -m multiport --dports $LF_RELAY_PORT:$n:65535 -g $go"
+		o "-A $pi -p udp -m multiport --sports $LF_RELAY_PORT:$n:65535 -g $gi"
 		# (the chain's name ends with the family)
 		case "$po" in *4) r="lf_relay4 lf_${Z_ID}_out4";; *) r="lf_${Z_ID}_out6";; esac
 		for s in $r; do
-			o "-A $po -p tcp -m multiport --dports $LF_RELAY_TPORT:65535 -m set --match-set $s dst -g $go"
-			o "-A $pi -p tcp -m multiport --sports $LF_RELAY_TPORT:65535 -m set --match-set $s src -g $gi"
+			o "-A $po -p tcp -m multiport --dports $LF_RELAY_TPORT:$n:65535 -m set --match-set $s dst -g $go"
+			o "-A $pi -p tcp -m multiport --sports $LF_RELAY_TPORT:$n:65535 -m set --match-set $s src -g $gi"
 		done
 	fi
 	return 0
@@ -844,12 +861,14 @@ ipt_mangle() { # family ctf
 
 # platform hooks (nothing to do on FreshTomato): before the rules are written,
 # additions to the mangle table, after the rules are in place; another way to
-# add the lag when netem can't (0 = it does now), and stopping that again
+# add the lag when netem can't (0 = it does now), stopping that again, and
+# whether there is such a way here (asked before anything is set up)
 fw_prepare() { :; }
 fw_mangle_extra() { :; }
 fw_after_rules() { :; }
 fw_lag_fallback() { return 1; }
 fw_lag_stop() { :; }
+fw_lag_has_fallback() { return 1; }
 
 # ---------------------------------------------------------------- backend API
 
@@ -1060,6 +1079,7 @@ netem_trial_check() {
 # the netem module, loaded once
 ipt_netem_load() {
 	local err rc
+	[ "$NETEM_BUILTIN" = 1 ] && return 0
 	if ! netem_trial; then
 		NETEM_ERR="netemcrash"; return 1
 	fi
@@ -1136,6 +1156,43 @@ ipt_lag_devs() {
 	d="$($IPCMD route get 8.8.8.8 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')"
 	[ -n "$d" ] || d="$(nvram get "${NV_WAN_IF:-wan_iface}" 2>/dev/null)"
 	LAG_UP_DEVS="$d"
+}
+
+# what somebody else put in a device's place for a queue (QoS, the bandwidth
+# limiter: "cake 1:") - nothing when it is free: the kernel's default is there, or ours
+lag_queue_taken() { # device
+	$TC qdisc show dev "$1" 2>/dev/null | awk -v h="$LAG_HANDLE:" '/ root / { if ($3 != "0:" && !($2 == "prio" && $3 == h)) print $2, $3; exit }'
+}
+
+# A device has one such place. QoS uses the uploads' (WAN); Tomato's bandwidth limiter
+# the downloads' (LAN), and without QoS the uploads' too. With one side taken, "both
+# ways" goes on the free one alone, with all of the ping there - for the game it is
+# the same ping.
+# LAG_SIDE: that side (down|up); empty when both are free, when both are taken, and
+# where something else can add the lag both ways (DD-WRT: lf-lagd).
+# LAG_TAKEN: the other side's device, and what is there
+ipt_lag_side() {
+	local d q="" down="" up=""
+	LAG_SIDE=""; LAG_TAKEN=""
+	for d in $LAG_DOWN_DEVS; do
+		q="$(lag_queue_taken "$d")"
+		[ -z "$q" ] || { down="$d $q"; break; }
+	done
+	if [ -n "$LAG_UP_DEVS" ]; then
+		q="$(lag_queue_taken "$LAG_UP_DEVS")"
+		[ -z "$q" ] || up="$LAG_UP_DEVS $q"
+	fi
+	if [ -n "$up" ] && [ -z "$down" ]; then LAG_SIDE=down; LAG_TAKEN="$up"
+	elif [ -n "$down" ] && [ -z "$up" ]; then LAG_SIDE=up; LAG_TAKEN="$down"; fi
+	[ -n "$LAG_SIDE" ] && fw_lag_has_fallback && LAG_SIDE=""
+	return 0
+}
+
+# a zone's settings as its lag is set up: "both ways" is the free side alone (LAG_SIDE)
+lag_zone_load() { # zone
+	zone_load "$1"
+	[ "$Z_LAG_DIR" = both ] && [ -n "$LAG_SIDE" ] && Z_LAG_DIR="$LAG_SIDE"
+	return 0
 }
 
 # ---- lf-lagd: LobbyFence's own lag helper, where netem can't be used (Asus
@@ -1236,7 +1293,7 @@ ipt_lag_dev() { # device "zone:index ..."
 	b=3
 	for zn in $zl; do
 		z="${zn%%:*}"; n="${zn#*:}"; b=$((b + 1))
-		zone_load "$z"
+		lag_zone_load "$z"
 		# (what tc says is kept - or, when it says nothing, how it ended: its
 		# exit code, a crash)
 		e="$(fw_netem_add "$d" "$LAG_HANDLE:$(printf '%x' $b)" "$(printf '%x' $((0x80 + n))):")" || {
@@ -1261,12 +1318,13 @@ ipt_lag_clear() {
 		$TC qdisc show dev "$d" 2>/dev/null | grep -q "^qdisc prio $LAG_HANDLE: root" && $TC qdisc del dev "$d" root 2>/dev/null
 	done
 	fw_lag_stop
-	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN/lag.updev" "$LF_RUN/lag.detail"
+	rm -f "$LF_RUN/lag.devs" "$LF_RUN"/lag.*.err "$LF_RUN/lag.zones" "$LF_RUN/lag.updev" "$LF_RUN/lag.detail" "$LF_RUN/lag.side"
 }
 
 ipt_lag_apply() {
-	local zn z down="" up="" d
+	local zn z down="" up="" d taken="" note
 	ipt_lag_clear
+	LAG_SIDE=""; LAG_TAKEN=""
 	[ "$LAG_SUPPORTED" = 1 ] || return 0
 	ipt_lag_zones
 	for z in $LAG_OVER; do
@@ -1279,13 +1337,19 @@ ipt_lag_apply() {
 	else ipt_netem_load
 	fi
 	if [ -z "$NETEM_ERR" ]; then
+		ipt_lag_devs "$(for zn in $LAG_ZONES; do echo "${zn%%:*}"; done)"
+		ipt_lag_side
 		# a zone's mark goes to the download side, the upload side or both
 		for zn in $LAG_ZONES; do
-			zone_load "${zn%%:*}"
+			lag_zone_load "${zn%%:*}"
+			# (a zone that asks for the taken side alone: that can't be done, the other zones go on)
+			case "$LAG_SIDE$Z_LAG_DIR" in downup|updown) taken="$taken ${zn%%:*}"; continue;; esac
 			[ "$Z_LAG_DIR" != up ] && down="$down $zn"
 			[ "$Z_LAG_DIR" != down ] && up="$up $zn"
 		done
-		ipt_lag_devs "$(for zn in $LAG_ZONES; do echo "${zn%%:*}"; done)"
+		if [ -z "$down$up" ]; then
+			NETEM_ERR="busy"; log warning "lag simulator: ${LAG_TAKEN%% *} already has a queue (${LAG_TAKEN#* }) - QoS or the bandwidth limiter is on"
+		fi
 		if [ -n "$down" ]; then for d in $LAG_DOWN_DEVS; do ipt_lag_dev "$d" "$down" || break; done; fi
 		if [ -z "$NETEM_ERR" ] && [ -n "$up" ]; then
 			if [ -n "$LAG_UP_DEVS" ]; then ipt_lag_dev "$LAG_UP_DEVS" "$up" && echo "$LAG_UP_DEVS" > "$LF_RUN/lag.updev"
@@ -1294,9 +1358,20 @@ ipt_lag_apply() {
 	fi
 	echo "$LAG_ZONES" > "$LF_RUN/lag.zones"
 	if [ -z "$NETEM_ERR" ]; then
+		for z in $taken; do
+			echo "busy $LAG_SIDE" > "$LF_RUN/lag.$z.err"       # (and the side that is free)
+			log warning "zone $z: no lag: ${LAG_TAKEN%% *} already has a queue (${LAG_TAKEN#* }) - QoS or the bandwidth limiter is on"
+		done
 		for zn in $LAG_ZONES; do
-			zone_load "${zn%%:*}"
-			log notice "zone ${zn%%:*}: lag simulator on ($Z_LAG_DIR: $(ipt_netem_args))"
+			z="${zn%%:*}"; note=""
+			[ -f "$LF_RUN/lag.$z.err" ] && continue
+			zone_load "$z"
+			if [ "$Z_LAG_DIR" = both ] && [ -n "$LAG_SIDE" ]; then
+				Z_LAG_DIR="$LAG_SIDE"; note=" - all of it on this side: ${LAG_TAKEN%% *} already has a queue (${LAG_TAKEN#* } - QoS or the bandwidth limiter)"
+				# (the side and the taken device: for the page, and to see when it is free again)
+				echo "$LAG_SIDE ${LAG_TAKEN%% *}" > "$LF_RUN/lag.side"
+			fi
+			log notice "zone $z: lag simulator on ($Z_LAG_DIR: $(ipt_netem_args))$note"
 		done
 		return 0
 	fi
@@ -1306,6 +1381,7 @@ ipt_lag_apply() {
 	[ "$NETEM_ERR" = netemcrash ] || netem_trial_unused
 	# another way to add the lag on this platform? (DD-WRT: lf-lagd)
 	if ! fw_lag_fallback; then
+		[ "$NETEM_ERR" = busy ] && [ -n "$LAG_SIDE" ] && NETEM_ERR="busy $LAG_SIDE"      # (and the side that is free)
 		for zn in $LAG_ZONES; do echo "$NETEM_ERR" > "$LF_RUN/lag.${zn%%:*}.err"; done
 		# (the system's own words about it, for the page and the debug report)
 		[ -n "$NETEM_WHY" ] && echo "$NETEM_WHY" > "$LF_RUN/lag.detail"
@@ -1316,7 +1392,7 @@ ipt_lag_apply() {
 
 # a WAN reconnect or network restart recreates devices and drops our queue
 ipt_lag_check() {
-	local d
+	local d s
 	# (lf-lagd carries the lag - DD-WRT without a working netem: its own check)
 	if [ "$(cat "$LF_RUN/lag.kind" 2>/dev/null)" = nfqueue ]; then lagd_check; return 0; fi
 	[ -s "$LF_RUN/lag.devs" ] || return 0
@@ -1327,6 +1403,15 @@ ipt_lag_check() {
 		d="$($IPCMD route get 8.8.8.8 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit } }')"
 		if [ -n "$d" ] && [ "$d" != "$(cat "$LF_RUN/lag.updev")" ]; then
 			log notice "lag simulator: the internet connection is now on $d - moving the upload queue there"
+			ipt_lag_apply
+			return
+		fi
+	fi
+	# one side was taken, and is free now (QoS switched off, another internet connection): both ways again
+	if [ -s "$LF_RUN/lag.side" ]; then
+		s=""; d=""; read -r s d 2>/dev/null < "$LF_RUN/lag.side"
+		if [ -n "$d" ] && [ -z "$(lag_queue_taken "$d")" ]; then
+			log notice "lag simulator: $d has room for a queue again - setting it up both ways"
 			ipt_lag_apply
 			return
 		fi
@@ -1567,14 +1652,16 @@ fw_diag() {
 	fw_v6
 	echo "IPv6: $(if [ -f "$LF_RUN/v6.off" ]; then echo "not filtered ($(v6_off_why))"; elif [ "$FW_V6" != 1 ]; then echo 'not in use'; elif [ -f "$LF_RUN/v6.noset" ]; then echo 'filtered, servers learned from the connection table'; elif [ -f "$LF_RUN/v6.noct" ]; then echo 'filtered, without the rules that look at connection states'; else echo filtered; fi)"
 	echo "hardware acceleration (CTF): $(fw_ctf && echo 'on - game devices are marked so their traffic is still checked' || echo off)"
-	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo "netem module for $(uname -r) $(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" && echo loaded || echo 'not loaded')" || echo "no netem module for $(uname -r)")"
+	fw_offload && echo "flow offloading: on"
+	echo "lag simulator: $(if [ "$NETEM_BUILTIN" = 1 ]; then echo "netem is part of the kernel ($(uname -r))"; elif [ "$LAG_SUPPORTED" = 1 ]; then echo "netem module for $(uname -r) $(netem_loaded && echo loaded || echo 'not loaded')"; else echo "no netem module for $(uname -r)"; fi)"
 	echo "  queue timer: $(st="$(lag_timer_step)"; [ "$st" -gt 0 ] && echo "steps of $st ms (netem's delay is set $(us_ms $((st * 500))) ms lower to match on average)" || echo "fine (1 ms or finer)")"
 }
 
 fw_status_json() {
-	printf '"platform":"tomato","lag_supported":%s,"offload":false,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)"
+	printf '"platform":"tomato","lag_supported":%s,"offload":%s,' "$([ "$LAG_SUPPORTED" = 1 ] && echo true || echo false)" \
+		"$(fw_offload && echo true || echo false)"
 	# "lag_step": the queue timer's step (the page says the lag is timed that coarsely)
-	printf '"kernel":"%s","netem":%s,"lag_step":%s,' "$KREL" "$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo true || echo false)" "$(lag_timer_step)"
+	printf '"kernel":"%s","netem":%s,"lag_step":%s,' "$KREL" "$(netem_loaded && echo true || echo false)" "$(lag_timer_step)"
 	printf '"ipv6":"%s",' "$(if [ -f "$LF_RUN/v6.off" ]; then echo off; elif ! fw_v6; then echo none; elif [ -f "$LF_RUN/v6.noset" ]; then echo no-learning; else echo on; fi)"
 	printf '"ctf":%s,"conntrack":%s,"tc":%s,"pkg":"",' "$(fw_ctf && echo true || echo false)" \
 		"$(have conntrack && echo true || echo false)" "$(have "$TC" && echo true || echo false)"
@@ -1585,7 +1672,8 @@ fw_status_json() {
 # a zone) and LobbyFence's rules
 fw_debug() {
 	local t f v
-	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo supported || echo 'not supported')$(grep -q '^sch_netem ' "${LF_PROC_MODULES:-/proc/modules}" 2>/dev/null && echo ', netem loaded')"
+	echo "lag simulator: $([ "$LAG_SUPPORTED" = 1 ] && echo supported || echo 'not supported')$(netem_loaded && { [ "$NETEM_BUILTIN" = 1 ] && echo ', netem built in' || echo ', netem loaded'; })"
+	[ -s "$LF_RUN/lag.side" ] && awk '{ print "  both ways: all of it on the " $1 "load side - " $2 " has QoS or the bandwidth limiter" }' "$LF_RUN/lag.side"
 	v="$(ls "$LF_RUN"/v6.* 2>/dev/null | sed 's#.*/##' | tr '\n' ' ')"
 	echo "IPv6 state: ${v:-normal (no IPv6 fallback in use)}"
 	[ -f "$LF_RUN/v6.refused" ] && echo "  $(head -n 1 "$LF_RUN/v6.refused")"

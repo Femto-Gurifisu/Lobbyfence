@@ -1051,7 +1051,8 @@ function zone_ports(t, pr, dp, sp) {
 	return dev_ports(t, dp, sp)
 }
 function relay_port(pr, sp) {
-	return relayport != "" && split(relayport, rpt, " ") == 2 && sp + 0 >= rpt[pr == "tcp" ? 2 : 1] + 0
+	return relayport != "" && (rpn = split(relayport, rpt, " ")) >= 2 && sp + 0 >= rpt[pr == "tcp" ? 2 : 1] + 0 && \
+		!(rpn == 4 && sp + 0 >= rpt[3] + 0 && sp + 0 <= rpt[4] + 0)
 }
 # an address that is nowhere (-v nowhere: networks of /16 or smaller): an accelerator's, which
 # answers from the nearest of its entries all over the world - whatever a geolocation service

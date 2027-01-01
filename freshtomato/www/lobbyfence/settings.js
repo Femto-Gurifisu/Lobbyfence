@@ -258,9 +258,9 @@ return view.extend({
 			{ opt: 'expire_days', label: _('Forget servers after (days)'), placeholder: '30', validate: intIn(0, 36500),
 			  help: _('Servers not seen for this long are removed. 0 keeps them forever.') },
 			{ opt: 'lag', label: _('Lag simulator'), type: 'flag', def: false,
-			  /* (FreshTomato only: elsewhere LobbyFence's own lag program takes over while QoS is on) */
+			  /* (FreshTomato and Tomato64 only: elsewhere LobbyFence's own lag program takes over while QoS is on) */
 			  help: window.LF_PLATFORM === 'tomato'
-				? _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping. Not while QoS or the bandwidth limiter is on.')
+				? _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping. With QoS on, all of it goes on the download; it doesn\'t work while the bandwidth limiter is on.')
 				: _('Makes this device\'s game connection worse on purpose (extra ping, jitter, packet loss) to test how a game plays on a bad connection. It only adds lag - it can never lower your ping.') },
 			{ opt: 'lag_direction', label: _('Lag direction'), type: 'select', def: 'both',
 			  options: [ [ 'both', _('Both ways (half each)') ], [ 'down', _('Download only') ], [ 'up', _('Upload only') ] ] },
@@ -268,6 +268,9 @@ return view.extend({
 			{ opt: 'lag_jitter', label: _('Jitter (ms)'), placeholder: '0', validate: intIn(0, 2000), help: _('How much the extra ping jumps up and down.') },
 			{ opt: 'lag_loss', label: _('Packet loss (%)'), placeholder: '0', validate: pct, decimal: true, help: _('Share of the game\'s packets thrown away, e.g. 1 or %s.').format(decimalText(0.5)) }
 		];
+		/* (RouterOS has nothing that could add lag) */
+		if (window.LF_PLATFORM === 'mikrotik')
+			fields = fields.filter(function(f) { return !/^lag/.test(f.opt); });
 
 		body = E('div', { 'class': 'lfs-zbody', 'style': open ? '' : 'display:none' },
 			fields.map(function(f) { return self.field(sid, f); }).concat([
@@ -316,8 +319,10 @@ return view.extend({
 			  help: _('Batch endpoint compatible with ip-api.com (free, HTTP only, non-commercial use).') },
 			{ opt: 'max_batches', label: _('Lookups per pass'), placeholder: '4', validate: intIn(1, 14),
 			  help: _('Each lookup locates up to 100 addresses; at most 14 lookups per minute.') },
-			{ opt: 'data_dir', label: _('Data directory'), placeholder: window.LF_PLATFORM === 'merlin' ? '/jffs/addons/lobbyfence/data' : window.LF_PLATFORM === 'unifi' ? '/data/lobbyfence/data' : '/jffs/lobbyfence/data',
+			{ opt: 'data_dir', label: _('Data directory'), placeholder: window.LF_PLATFORM === 'merlin' ? '/jffs/addons/lobbyfence/data' : window.LF_PLATFORM === 'unifi' ? '/data/lobbyfence/data' : window.LF_PLATFORM === 'mikrotik' ? '/data/learned' : '/jffs/lobbyfence/data',
 			  help: window.LF_PLATFORM === 'unifi' ? _('Learned servers and locations are saved here so they survive a reboot and firmware updates.')
+				/* (Tomato64: a folder on the router's main disk; RouterOS: on its flash, outside the container) */
+				: window.LF_FIRMWARE === 'Tomato64' || window.LF_PLATFORM === 'mikrotik' ? _('Learned servers and locations are saved here so they survive a reboot.')
 				: _('Learned servers and locations are saved here (on JFFS) so they survive a reboot.') }
 		];
 

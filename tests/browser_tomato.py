@@ -117,6 +117,37 @@ def main():
         nav = page.locator("#navi").inner_text()
         check("FreshTomato frame: menu drawn by the firmware's own tomato.js", "Administration" in nav and "Status" in nav, nav[:200])
         check("FreshTomato menu has the LobbyFence entry (added at start)", page.locator("#navi a[href='ext/lobbyfence.asp']").count() == 1, nav[-200:])
+        # the browser still has the menu from before LobbyFence was installed (it keeps tomato.js for days):
+        # LobbyFence's page fetches the new one and puts its entry into the menu that is shown
+        for entry in (True, False):
+            now = TOMATO_JS.read_text() if entry else TOMATO_JS.read_text().replace('["LobbyFence","ext/lobbyfence.asp"],', "")
+            old, asked = TOMATO_JS.read_text().replace('["LobbyFence","ext/lobbyfence.asp"],', ""), []
+
+            def kept(route):
+                asked.append(route.request.url)
+                route.fulfill(content_type="text/javascript", body=old if len(asked) == 1 else now)
+            mc = b.new_context(viewport={"width": 1300, "height": 950})
+            mc.route("**/*", lambda r: r.abort())
+            mc.route("http://router.test/**", site)
+            mc.route("http://router.test/tomato.js*", kept)
+            mp = mc.new_page()
+            mp.goto("http://router.test/ext/lobbyfence.asp")
+            mp.wait_for_selector("#navi a", timeout=15000)
+            if entry:
+                try:
+                    mp.wait_for_selector("#navi a[href='ext/lobbyfence.asp']", timeout=8000)
+                except Exception:
+                    pass
+            else:
+                mp.wait_for_timeout(1500)
+            links = mp.evaluate("[...document.querySelectorAll('#navi a')].map(a => a.textContent + ' ' + a.getAttribute('href'))")
+            i = links.index("About about.asp")
+            if entry:
+                check("a menu the browser kept from before the installation: LobbyFence is put in, right before About",
+                      links.count("LobbyFence ext/lobbyfence.asp") == 1 and links[i - 1] == "LobbyFence ext/lobbyfence.asp" and len(asked) == 2 and asked[0] == asked[1], [links[-6:], asked])
+            else:
+                check("...but not when the entry is switched off on the router", not any("LobbyFence" in x for x in links) and len(asked) == 2, [links[-6:], asked])
+            mc.close()
         # the way to the map's own window: a button nobody misses, flashing for a moment, until it is pointed at
         LOOK = """() => { const a = document.getElementById('lf-open'), r = a.getBoundingClientRect(), c = getComputedStyle(a),
             f = document.getElementById('lf-frame').getBoundingClientRect(), i = document.getElementById('ident').getBoundingClientRect(),

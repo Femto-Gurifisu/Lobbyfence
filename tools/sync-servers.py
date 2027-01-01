@@ -122,7 +122,8 @@ def parse(text, ok_games, nets, now):
         if why:
             skipped.append(f"{t[0]} ({g}): {why}")
             continue
-        rows.append((g, f"{t[0]} {float(t[1]):g} {float(t[2]):g} {t[3]} {int(t[4])}"))
+        # (last seen: the day, not the second - when somebody played is nobody's business)
+        rows.append((g, f"{t[0]} {float(t[1]):g} {float(t[2]):g} {t[3]} {seen // 86400 * 86400}"))
     return rows, skipped
 
 

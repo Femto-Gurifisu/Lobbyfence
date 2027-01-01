@@ -39,7 +39,7 @@ mkdir -p "$W/bbin"; ln -s "$BB" "$W/bbin/awk"      # (the router's own awk)
 	echo "LF_RUN='$W/run'; LF_TABLE=lobbyfence; LF_AWK='$REPO/files/usr/share/lobbyfence/lobbyfence.awk'"
 	echo "G_INTERVAL=20; LF_NOW_TIMEOUT=15; G_PRIORITY=-5; G_LOG=0; G_LAG_DEV=''; ZONES_ON=game"
 	echo "log() { echo \"\$*\" >> '$W/log'; }"
-	sed -n '/^LF_NOWHERE=/p; /^LF_RELAYS=/,/"$/p; /^LF_RELAY_T*PORT=/p' "$REPO/files/usr/sbin/lobbyfence"
+	sed -n '/^LF_NOWHERE=/p; /^LF_RELAYS=/,/"$/p; /^LF_RELAY_T*PORT=/p; /^LF_RELAY_NOT=/p' "$REPO/files/usr/sbin/lobbyfence"
 	for f in have lfawk num_fix group_tag zone_group port_set addr_split addr_bad addr_list mac_list; do
 		awk -v f="$f" '$0 ~ "^" f "\\(\\) *\\{" { on = 1 } on { print } on && /^}/ { on = 0 } on && /\}$/ && $0 ~ "^" f "\\(" { on = 0 }' "$REPO/files/usr/sbin/lobbyfence"
 	done
@@ -56,7 +56,7 @@ printf 'flush set inet lobbyfence z_game_in4\nflush set inet lobbyfence z_game_o
 fw_build && fw_commit; echo "rc=$?"
 for s in mac in4 out4 fa4; do echo "$s: $(nft list set inet lobbyfence z_game_$s 2>&1 | tr -d '\n\t' | sed 's/.*elements = { *//; s/ *}.*//')"; done
 echo "chain: $(nft list chain inet lobbyfence forward 2>/dev/null | grep -c '@z_game_mac jump z_game_po4')"
-echo "over: $(nft list chain inet lobbyfence z_game_po4 2>/dev/null | grep -c -e 'tcp dport { 7700-7799, 8800-8899 } goto z_game_w4' -e 'udp dport 10000-65535 goto z_game_o4' -e 'tcp dport 20000-65535 ip daddr @relay4 goto z_game_o4' -e 'tcp dport 20000-65535 ip daddr @z_game_out4 goto z_game_o4')"
+echo "over: $(nft list chain inet lobbyfence z_game_po4 2>/dev/null | grep -c -e 'tcp dport { 7700-7799, 8800-8899 } goto z_game_w4' -e 'udp dport { 10000-21114, 21120-65535 } goto z_game_o4' -e 'tcp dport { 20000-21114, 21120-65535 } ip daddr @relay4 goto z_game_o4' -e 'tcp dport { 20000-21114, 21120-65535 } ip daddr @z_game_out4 goto z_game_o4')"
 echo "own: $(nft list chain inet lobbyfence z_game_w4 2>/dev/null | tr -d '\n' | grep -c 'z_game_own4 { ip daddr.*goto z_game_o4') $(nft list chain inet lobbyfence z_game_po4 2>/dev/null | grep -c 'goto z_game_w4')"
 echo "relays: $(nft list set inet lobbyfence relay4 2>/dev/null | tr -d '\n\t ' | grep -c -E '139.95.0.0/18.*166.117.0.0/16')"
 echo "centres: $(nft list set inet lobbyfence z_game_dc4 2>/dev/null | tr ',' '\n' | grep -c '60[.]') $(nft list chain inet lobbyfence z_game_o4 2>/dev/null | tr -d '\n' | grep -c 'z_game_out4 goto z_game_x.*ip daddr @z_game_dc4 return.*goto z_game_x')"

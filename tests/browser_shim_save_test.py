@@ -5,6 +5,7 @@ shows has to be what the router ends up with -
   - Save & Apply pressed in that moment; the tab changed in that moment
   - Reset pressed right after a change, and while it is being saved: nothing is left waiting
   - a save the router refused goes along with the next change, and so does one whose request got lost
+  - two windows: settings applied in one of them show in the other as well
 In headless Chromium, UniFi's page, the Settings tab and the map.
     usage: python3 browser_shim_save_test.py
 """
@@ -40,6 +41,7 @@ class Router:
 
     def fresh(self):
         self.applied, self.waiting, self.refuse, self.lose, self.log = CONFIG, None, 0, 0, []
+        self.no = 1     # (the settings' number in the status: one more with every change - lobbyfence, conf_number)
 
     def ask(self, cmd, data):
         name = cmd.split(" ")[0]
@@ -64,13 +66,14 @@ class Router:
                     self.waiting = data if data.strip() != self.applied.strip() else None
                     a = {"staged": bool(self.waiting)}
             elif name == "apply":
+                self.no += bool(self.waiting)
                 self.applied, self.waiting = self.waiting or self.applied, None
                 a = {"code": 0, "stdout": "", "stderr": ""}
             elif name == "revert":
                 self.waiting = None
                 a = {"code": 0, "stdout": "", "stderr": ""}
             else:
-                a = {"read status": STATUS, "running": {"running": True}, "read servers z1": {"text": SERVERS}}.get(cmd, {"code": 0, "stdout": "[]", "stderr": ""})
+                a = {"read status": dict(STATUS, conf=self.no), "running": {"running": True}, "read servers z1": {"text": SERVERS}}.get(cmd, {"code": 0, "stdout": "[]", "stderr": ""})
         time.sleep(t / 2)
         return json.dumps(a).encode()
 
@@ -261,6 +264,63 @@ def main():
         page.wait_for_timeout(2500)
         router.quiet()
         check("the map: Reset while a change is being saved: nothing is left waiting", "option mode 'monitor'" not in router.applied and router.waiting is None, (router.waiting, router.log))
+        # two windows with LobbyFence open: what is applied in one of them shows in the other (it said "Monitor" for good)
+        def second(tab, ready):
+            page = ctx.new_page()
+            pages.append(page)
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(base + "#t=" + "a" * 32)
+            page.wait_for_selector("a.lft-tab.active", timeout=20000)
+            if tab != "map":
+                page.click("a.lft-tab[data-tab=%s]" % tab)
+            page.wait_for_selector(ready, timeout=20000)
+            page.wait_for_timeout(1500)
+            page.evaluate("window.__mark = 1")
+            return page
+
+        def shows(page, mode, sec=20):
+            """the page was loaded anew and has this mode"""
+            for _ in range(sec * 5):
+                try:
+                    if page.evaluate("(m) => !window.__mark && !!window.LF && window.LF.uci.get('lobbyfence', 'z1', 'mode') === m", mode):
+                        return True
+                except Exception:       # (just loading)
+                    pass
+                page.wait_for_timeout(200)
+            return False
+
+        one = fresh("map", ".lf-app .lf-panel")
+        two = second("map", ".lf-app .lf-panel")
+        was = two.evaluate("window.LF.uci.get('lobbyfence', 'z1', 'mode')")
+        two.evaluate("window.__lfview.drawMode = 'polygon'")
+        one.evaluate(edit, "monitor")
+        one.wait_for_timeout(1500)
+        one.click("#lf-apply")
+        two.wait_for_timeout(9000)
+        check("two windows: while a shape is being drawn in the second one it stays as it is", was != "monitor" and two.evaluate("window.__mark") == 1, was)
+        two.evaluate("window.__lfview.drawMode = null")
+        check("...and after that it shows what was applied in the first one", shows(two, "monitor"), router.log[-12:])
+        one.wait_for_timeout(500)
+        one.evaluate("window.__mark = 1")
+        two.evaluate("window.__mark = 1")
+        one.wait_for_timeout(12000)
+        check("...once: neither of them goes on loading itself", one.evaluate("window.__mark") == 1 and two.evaluate("window.__mark") == 1, router.log[-12:])
+
+        one = fresh("map", ".lf-app .lf-panel")
+        two = second("settings", ".lfs [data-section=globals]")
+        one.evaluate(edit, "monitor")
+        one.wait_for_timeout(1500)
+        one.click("#lf-apply")
+        one.wait_for_timeout(3000)
+        back = "document.dispatchEvent(new Event('visibilitychange'))"
+        two.evaluate("window.LF.uci.dirty = true; " + back)
+        two.wait_for_timeout(2500)
+        check("two windows: the Settings tab with a change of its own stays as it is", two.evaluate("window.__mark") == 1)
+        two.evaluate("window.LF.uci.dirty = false; " + back)
+        check("...without one it shows what was applied in the other window, when it is looked at again", shows(two, "monitor"), router.log[-12:])
+        two.evaluate("window.__mark = 1; " + back)
+        two.wait_for_timeout(2500)
+        check("...and does nothing when nothing has changed", two.evaluate("window.__mark") == 1)
         check("no JavaScript errors", not errors, errors)
         browser.close()
     print("ALL SLOW-ROUTER SAVE TESTS PASSED" if all(results) else "SOME SLOW-ROUTER SAVE TESTS FAILED")

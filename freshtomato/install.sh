@@ -1,5 +1,5 @@
 #!/bin/sh
-# LobbyFence installer for FreshTomato (ARM routers, JFFS)
+# LobbyFence installer for FreshTomato (ARM routers, JFFS) and Tomato64
 #
 #   sh install.sh            install or update (settings and learned servers are kept)
 #   sh install.sh remove     uninstall, keep settings and learned servers on JFFS
@@ -29,6 +29,20 @@ WWWEXT="${LF_WWWEXT:-/tmp/var/wwwext}"
 have() { type "$1" >/dev/null 2>&1; }
 say() { echo "lobbyfence: $*"; }
 die() { echo "lobbyfence: ERROR: $*" >&2; exit 1; }
+
+# Tomato64 is FreshTomato for newer routers and PCs: the same pages and tools, under
+# its own name
+TOMATO_WWW="${LF_TOMATO_WWW:-/www}"
+FW=FreshTomato
+grep -q '>Tomato64</a>' "$TOMATO_WWW/about.asp" 2>/dev/null && FW=Tomato64
+
+# LobbyFence has to be there after a restart. FreshTomato: on JFFS, a part of the flash
+# that is switched on by hand. Tomato64 has no JFFS - there /jffs is a folder on the
+# router's main disk, which is written to anyway (its settings are there too).
+jffs_stays() {
+	awk -v j="$JFFS" '$2 == j { m = 1 } $2 == "/" { t = $3; o = $4 }
+		END { exit !(m || (t ~ /^(ext4|overlay|ubifs|f2fs|btrfs|xfs)$/ && o ~ /^rw(,|$)/)) }' "${LF_MOUNTS:-/proc/mounts}" 2>/dev/null
+}
 
 # file in the package : place under $DEST : mode
 FILES="
@@ -145,10 +159,13 @@ fw_leftovers() {
 }
 
 uninstall() {
+	local m
 	[ -x "$DEST/lobbyfence" ] && "$DEST/lobbyfence" stop >/dev/null 2>&1
 	lf_kill
 	fw_leftovers
-	[ -x "$DEST/lobbyfence" ] && "$DEST/lobbyfence" menu-off >/dev/null 2>&1
+	# (the menu entry can be in a file of the firmware itself: taken out even when the program is gone already)
+	m="$DEST/lobbyfence"; [ -f "$m" ] || m="$SRC/freshtomato/lobbyfence"
+	[ -f "$m" ] && sh "$m" menu-off >/dev/null 2>&1
 	hooks_remove
 	reset_unmark
 	rm -f "$WWWEXT/lobbyfence.asp" "$WWWEXT/cgi-bin/lobbyfence.cgi"
@@ -190,8 +207,9 @@ esac
 # ---------------------------------------------------------------- checks
 
 [ -f "$SRC/files/usr/sbin/lobbyfence" ] || die "run this from the unpacked LobbyFence folder"
-[ -f /www/tomato.js ] || [ -n "${LF_FORCE:-}" ] || die "this is not FreshTomato (for OpenWrt use the install.sh in the main folder)"
-if ! grep -q " $JFFS " /proc/mounts 2>/dev/null && [ -z "${LF_FORCE:-}" ]; then
+[ -f "$TOMATO_WWW/tomato.js" ] || [ -n "${LF_FORCE:-}" ] || die "this is not FreshTomato or Tomato64 (for OpenWrt use the install.sh in the main folder)"
+if ! jffs_stays && [ -z "${LF_FORCE:-}" ]; then
+	[ "$FW" = Tomato64 ] && die "the router's main disk is read-only (its setting fs_mount_ro is 1), so LobbyFence can't be put on it. Set fs_mount_ro to 0, restart the router, then run this again."
 	die "JFFS is not mounted. Turn it on under Administration > JFFS (Enable, then Format/Erase once, Save), then run this again."
 fi
 for t in iptables iptables-restore ipset awk; do
@@ -218,7 +236,7 @@ chmod -R go-w "$DEST" 2>/dev/null
 v="$(date +%s)"
 (
 	cd "$DEST" || exit 1
-	page() { sed "s/@LFVER@/$v/g" "$1"; }
+	page() { sed "s/@LFVER@/$v/g; s#<a href=\"/\">FreshTomato</a>#<a href=\"/\">$FW</a>#; s/LF_FIRMWARE = 'FreshTomato'/LF_FIRMWARE = '$FW'/" "$1"; }
 	echo "$FILES" | while IFS=: read -r src dst mode; do
 		[ -n "$src" ] || continue
 		[ -f "$SRC/$src" ] || { echo "missing $src" >&2; exit 1; }
@@ -253,7 +271,8 @@ done ) || die "the new files could not be put in place"
 k="$(uname -r)"
 cmp -s "$DEST/modules.new/$k/sch_netem.ko" "$DEST/modules/$k/sch_netem.ko" 2>/dev/null || rm -f "$DEST/.netem-ok"
 ( cd "$DEST" && rm -rf ./modules && { [ ! -d ./modules.new ] || mv ./modules.new ./modules; } )
-[ -f "$DEST/modules/$(uname -r)/sch_netem.ko" ] || say "note: no netem module for kernel $(uname -r) - the lag simulator is not available"
+[ -f "$DEST/modules/$k/sch_netem.ko" ] || grep -q '/sch_netem\.ko$' "${LF_MODULES_BUILTIN:-/lib/modules/$k/modules.builtin}" 2>/dev/null || \
+	say "note: no netem module for kernel $k - the lag simulator is not available"
 
 if [ ! -f "$DEST/lobbyfence.conf" ]; then
 	cp "$SRC/freshtomato/lobbyfence.conf" "$DEST/lobbyfence.conf"

@@ -1,12 +1,16 @@
 #!/bin/sh
-# Build the five LobbyFence release packages:
+# Build the LobbyFence release packages:
 #   dist/lobbyfence-openwrt.tar.gz
 #   dist/lobbyfence-freshtomato.tar.gz
 #   dist/lobbyfence-asuswrt-merlin.tar.gz
 #   dist/lobbyfence-ddwrt.tar.gz
 #   dist/lobbyfence-unifi.tar.gz
+#   dist/lobbyfence-mikrotik.tar.gz        (what LobbyFence's page on a MikroTik updates itself with)
+# and for the installation on a MikroTik (mikrotik/README.md) - containers instead of packages:
+#   dist/lobbyfence-mikrotik-arm64.tar, -arm.tar, -x86.tar
+#   dist/lobbyfence.rsc, dist/lobbyfence-remove.rsc
 #
-# Each one unpacks to a folder named lobbyfence-install - not "lobbyfence",
+# Each package unpacks to a folder named lobbyfence-install - not "lobbyfence",
 # which is the name of the folder a running LobbyFence keeps its memory files
 # in (/tmp/lobbyfence). The files in a package are the ones its installer
 # copies (the FILES list in the installer), the installer itself, the
@@ -80,11 +84,19 @@ list() { # platform -> the package's files, one per line
 			# (lf-lagd, the lag - UniFi OS has no netem: what it is built from)
 			echo asuswrt-merlin/lagd/lf-lagd.c
 			echo asuswrt-merlin/lagd/build.sh;;
+		mikrotik)
+			echo mikrotik/install.sh
+			installer_files mikrotik/install.sh
+			# (lf-ros, the link to RouterOS, for each kind of processor, and what it is built from)
+			for a in arm64 arm amd64; do echo "mikrotik/bin/lf-ros-$a"; done
+			echo mikrotik/lf-ros.c
+			echo mikrotik/base/build.sh
+			echo mikrotik/base/sync-arm.S;;
 	esac
 }
 
 mkdir -p "$OUT"
-for p in openwrt freshtomato asuswrt-merlin ddwrt unifi; do
+for p in openwrt freshtomato asuswrt-merlin ddwrt unifi mikrotik; do
 	rm -rf "$WORK/$TOP"
 	mkdir -p "$WORK/$TOP"
 	list "$p" | LC_ALL=C sort -u > "$WORK/$p.list"
@@ -100,7 +112,8 @@ for p in openwrt freshtomato asuswrt-merlin ddwrt unifi; do
 		files/usr/sbin/lobbyfence files/etc/init.d/lobbyfence freshtomato/lobbyfence asuswrt-merlin/lobbyfence \
 		ddwrt/lobbyfence ddwrt/mypage.sh freshtomato/www/lobbyfence.cgi ddwrt/www/cgi-bin/lobbyfence.cgi \
 		asuswrt-merlin/bin/lf-lagd freshtomato/modules/build-netem.sh asuswrt-merlin/lagd/build.sh \
-		ddwrt/bin/lf-netem ddwrt/netem/build.sh; do
+		ddwrt/bin/lf-netem ddwrt/netem/build.sh mikrotik/install.sh mikrotik/lobbyfence mikrotik/init mikrotik/www/cgi-bin/lobbyfence.cgi \
+		mikrotik/bin/lf-ros-arm64 mikrotik/bin/lf-ros-arm mikrotik/bin/lf-ros-amd64 mikrotik/base/build.sh; do
 		[ ! -f "$WORK/$TOP/$x" ] || chmod 755 "$WORK/$TOP/$x"
 	done
 	( cd "$WORK" && LC_ALL=C tar -cf - --owner=0 --group=0 --numeric-owner --mtime=@0 --sort=name "$TOP" ) | gzip -9n > "$OUT/lobbyfence-$p.tar.gz"
@@ -109,5 +122,17 @@ for p in openwrt freshtomato asuswrt-merlin ddwrt unifi; do
 	[ "$n" -eq "$(wc -l < "$WORK/$p.list")" ] || { echo "$p: $n files in the package, $(wc -l < "$WORK/$p.list") expected" >&2; exit 1; }
 	printf '%-44s %4s files %8s bytes\n' "$OUT/lobbyfence-$p.tar.gz" "$n" "$(wc -c < "$OUT/lobbyfence-$p.tar.gz")"
 done
-( cd "$OUT" && sha256sum lobbyfence-*.tar.gz > SHA256SUMS )
+# the MikroTik's containers, and the scripts that put them on the router
+SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}"
+export SOURCE_DATE_EPOCH
+for a in arm64 arm x86; do
+	b="$a"; [ "$a" = x86 ] && b=amd64
+	python3 tools/build-mikrotik.py mikrotik/base "$b" "$OUT/lobbyfence-mikrotik-$a.tar"
+done
+# (the installer downloads the container of the release it belongs to)
+V="$(sed -n 's/^LF_VERSION="\([0-9.]*\)".*/\1/p' files/usr/sbin/lobbyfence)"
+sed "s#^\(:local from \".*/releases\)/latest/download/\"\$#\1/download/v$V/\"#" mikrotik/lobbyfence.rsc > "$OUT/lobbyfence.rsc"
+grep -q "^:local from \".*/releases/download/v[0-9][0-9.]*/\"\$" "$OUT/lobbyfence.rsc" || { echo "lobbyfence.rsc: the release's address is not in it" >&2; exit 1; }
+cp mikrotik/lobbyfence-remove.rsc "$OUT/"
+( cd "$OUT" && sha256sum lobbyfence-*.tar.gz lobbyfence-mikrotik-*.tar lobbyfence*.rsc > SHA256SUMS )
 echo "checksums: $OUT/SHA256SUMS"

@@ -5,6 +5,8 @@
 # tools (plus legacy iptables, ipset 6.38, curl), LobbyFence installed by its
 # own installer into a fake /jffs.
 #   usage: tomato_netns_test.sh <workdir> <tomato-busybox> <full-busybox> <ipset>
+# With LF_TEST_T64=1 and a BusyBox built from Tomato64's configuration: the same on
+# Tomato64 (its BusyBox has more: "command", uniq, xargs, mktemp).
 W="$1"; FBB="$3"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 sh "$HERE/tomato_env.sh" "$@" >/dev/null || exit 1
@@ -69,7 +71,11 @@ for f in lobbyfence bin/lobbyfence-main share/fw-ipt.sh share/functions.sh share
 done
 [ -x "$W/jffs/etc/config/lobbyfence.fire" ] && [ -x "$W/jffs/etc/config/lobbyfence.init" ] && [ -x "$W/jffs/etc/config/lobbyfence.shut" ] \
 	&& pass "installer set up the boot, firewall and shutdown hooks" || fail "hooks missing"
-inr /bin/sh -c 'type command' >/dev/null 2>&1 && fail "test shell is not FreshTomato's BusyBox (it has 'command')" || pass "running on FreshTomato's BusyBox (no 'command' builtin, no xargs/uniq/mktemp)"
+if [ -n "${LF_TEST_T64:-}" ]; then
+	inr /bin/sh -c 'type command' >/dev/null 2>&1 && pass "running on Tomato64's BusyBox" || fail "test shell is not Tomato64's BusyBox (it has no 'command')"
+else
+	inr /bin/sh -c 'type command' >/dev/null 2>&1 && fail "test shell is not FreshTomato's BusyBox (it has 'command')" || pass "running on FreshTomato's BusyBox (no 'command' builtin, no xargs/uniq/mktemp)"
+fi
 expect "baseline connectivity" "45.10.0.1 ok 80.20.0.1 ok 99.30.0.1 ok" "$(probe 45.10.0.1 80.20.0.1 99.30.0.1)"
 
 cfg set lobbyfence.globals.enabled=1
@@ -238,6 +244,16 @@ st "z=d['zones'][0]; assert z['allow']==['80.20.0.1'] and z['block']==['45.10.0.
 lf unlist game 80.20.0.1 45.10.0.1 >/dev/null
 expect "unlist returns to the geographic decision" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
 lf allow game garbage >/dev/null 2>&1 && fail "allow accepted garbage" || pass "allow rejects invalid addresses"
+# the settings' number in the status (an open page in a second window goes by it): one more with a change, whoever made it
+cp "$LF_HOME/lobbyfence.conf" "$W/conf.keep"
+lf status >/dev/null; n1="$(st "print(d['conf'])")"; lf status >/dev/null; lf cycle; n2="$(st "print(d['conf'])")"
+sed -i "s/^\([[:space:]]*option label\) .*/\1 'Another name'/" "$LF_HOME/lobbyfence.conf"; grep -q "Another name" "$LF_HOME/lobbyfence.conf" || echo "	option label 'Another name'" >> "$LF_HOME/lobbyfence.conf"
+lf status >/dev/null; n3="$(st "print(d['conf'])")"; lf allow game 80.20.0.1 >/dev/null; lf unlist game 80.20.0.1 >/dev/null; lf status >/dev/null; n4="$(st "print(d['conf'])")"
+[ "$n1" -ge 1 ] && [ "$n2" = "$n1" ] && [ "$n3" = $((n1 + 1)) ] && [ "$n4" -gt "$n3" ] \
+	&& pass "the settings' number: the same without a change, one more with one" || fail "settings' number: $n1 $n2 $n3 $n4"
+[ "$(ls -l "$LF_RUN/conf.seen" | cut -c1-10)" = "-rw-------" ] && cmp -s "$LF_RUN/conf.seen" "$LF_HOME/lobbyfence.conf" \
+	&& pass "...and the copy it goes by is for the router alone" || fail "conf.seen: $(ls -l "$LF_RUN/conf.seen")"
+cp "$W/conf.keep" "$LF_HOME/lobbyfence.conf"; lf status >/dev/null
 
 # --- 7d. open for server tests
 cfg set lobbyfence.game.burst_servers=3; cfg set lobbyfence.game.burst_open=4
@@ -418,13 +434,17 @@ cfg set lobbyfence.game.block_relays=1
 lf apply || fail "apply with block_relays"
 expect "block_relays: blocked on any high UDP port" "166.117.234.156 blocked" "$(probe_port 33237 166.117.234.156)"
 expect "...not on a low one" "166.117.234.156 ok 80.20.0.1 ok" "$(probe_port 7500 166.117.234.156 80.20.0.1)"
+# (RustDesk, a remote desktop program, reports to its own server on UDP 21116)
+inw python3 "$HERE/udp.py" serve 21116 & T7=$!; inw python3 "$HERE/udp.py" serve 21120 & T8=$!; sleep 0.5
+expect "...nor on RustDesk's, only on those next to them" "80.20.0.1 ok 80.20.0.1 blocked" "$(probe_port 21116 80.20.0.1) $(probe_port 21120 80.20.0.1)"
+kill $T7 $T8 2>/dev/null
 expect "...any other server on a high UDP port goes by its location, like on the zone's own ports" "80.20.0.1 blocked 45.10.0.1 ok" "$(probe_port 33237 80.20.0.1 45.10.0.1)"
 expect "...and on the zone's own ports" "166.117.234.156 blocked 45.10.0.1 ok" "$(probe 166.117.234.156 45.10.0.1)"
 expect "...over TCP too, on a port as high as theirs: the relays and the servers outside, not one the zone does not know" "166.117.234.156 blocked 80.20.0.1 blocked 45.10.0.1 ok 75.2.200.1 ok" "$(tprobe 33237 166.117.234.156 80.20.0.1 45.10.0.1 75.2.200.1)"
 expect "...a login or lobby on a lower one is left alone" "166.117.234.156 ok 80.20.0.1 ok" "$(tprobe 10201 166.117.234.156 80.20.0.1)"
-ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:65535 -m set --match-set lf_relay4 dst -g LF_game_o4" \
-	&& ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:65535 -m set --match-set lf_game_out4 dst -g LF_game_o4" \
-	&& ipt -S LF_game_po4 | grep -q -- "-p udp -m multiport --dports 10000:65535 -g LF_game_o4" && ! ip6t -S LF_game_po6 2>/dev/null | grep -q relay \
+ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:21114,21120:65535 -m set --match-set lf_relay4 dst -g LF_game_o4" \
+	&& ipt -S LF_game_po4 | grep -q -- "-p tcp -m multiport --dports 20000:21114,21120:65535 -m set --match-set lf_game_out4 dst -g LF_game_o4" \
+	&& ipt -S LF_game_po4 | grep -q -- "-p udp -m multiport --dports 10000:21114,21120:65535 -g LF_game_o4" && ! ip6t -S LF_game_po6 2>/dev/null | grep -q relay \
 	&& pass "...a rule each" || fail "relay rules: $(ipt -S LF_game_po4)"
 # (whose server it is shows only on the zone's own ports: one met on a high port is marked, until it is used on those)
 mark() { awk -v ip="$1" '$1 == ip { print ip, ($3 == "" ? "-" : $3) }' "$W/run/state/game.ips"; }
@@ -597,14 +617,50 @@ ipt -S LF_game_o4 | grep -q MARK && fail "download only: uploads marked" || pass
 cfg set lobbyfence.game.lag_direction=up
 echo "qdisc htb 1: root refcnt 2 r2q 10 default 40" > "$W/tc/dev/rw"
 lfl apply
-st "z=d['zones'][0]; assert z['lag']['error']=='busy', z['lag']" && grep -q "htb 1:" "$W/tc/dev/rw" \
-	&& pass "QoS on: lag refused with a reason, QoS queue untouched" || fail "busy: $(cat "$W/tc/dev/rw")"
+st "z=d['zones'][0]; assert z['lag']['error']=='busy' and z['lag']['side']=='down', z['lag']" && grep -q "htb 1:" "$W/tc/dev/rw" \
+	&& pass "QoS on, upload only: lag refused with a reason (and which side is free), QoS queue untouched" || fail "busy: $(cat "$W/tc/dev/rw")"
+# "both ways" with one side taken: all of it goes on the free one, the other one's queue is left
+# alone (QoS has the WAN side's place; the bandwidth limiter the LAN side's, and without QoS both)
 cfg set lobbyfence.game.lag_direction=both
+echo "qdisc cake 1: root refcnt 17 bandwidth 200Mbit besteffort triple-isolate nat" > "$W/tc/dev/rw"
 lfl apply
-st "z=d['zones'][0]; assert z['lag']['error']=='busy', z['lag']" && [ ! -e "$W/netem-loading" ] && [ -z "$(tcs rl)" ] \
-	&& pass "QoS on the WAN side only: LAN queue taken back, no trial left over (a later restart isn't taken for a crash)" || fail "busy both: rl=$(tcs rl) guard=$(cat "$W/netem-loading" 2>&1)"
+st "z=d['zones'][0]; assert z['lag']['active'] and not z['lag']['error'] and z['lag']['dir']=='both' and z['lag']['side']=='down', z['lag']" \
+	&& tcs rl | grep -q "netem 81: netem limit 10000 delay 80ms 10ms loss 1.5%" && [ "$(tcs rw | wc -l)" = 1 ] && tcs rw | grep -q "^qdisc cake 1:" \
+	&& pass "both ways with QoS on the WAN side: all of the lag on the downloads, QoS untouched" || fail "one side (down): $(tcs rl) / $(tcs rw) $(head -c 700 "$LF_RUN/status.json" | grep -o '"lag":.*')"
+grep -q "lag simulator on (down: limit 10000 delay 80ms 10ms loss 1.5%) - all of it on this side: rw already has a queue (cake 1: - QoS or the bandwidth limiter)" "$W/run.log" && pass "...the log says so" || fail "one side log: $(grep "lag simulator" "$W/run.log" | tail -2)"
+lfl debug > "$W/debug-side.txt" 2>/dev/null
+grep -q "^  both ways: all of it on the download side - rw has QoS or the bandwidth limiter" "$W/debug-side.txt" && pass "...and the debug report" || fail "one side debug: $(grep -A2 "^lag simulator:" "$W/debug-side.txt")"
+lfl cycle
+tcs rl | grep -q "delay 80ms" && [ "$(tcs rw | wc -l)" = 1 ] && pass "...the next pass leaves it like that" || fail "one side, next pass: $(tcs rl)"
+rm -f "$W/tc/dev/rw"
+lfl cycle
+st "z=d['zones'][0]; assert z['lag']['active'] and z['lag']['side']=='', z['lag']" && tcs rl | grep -q "delay 40ms 5ms" && tcs rw | grep -q "delay 40ms 5ms" \
+	&& pass "QoS switched off: both ways again at the next pass, half and half" || fail "side free again: $(tcs rl) / $(tcs rw)"
+# (QoS switched on while the lag runs: it takes the WAN side's place, our queue there is gone)
+echo "qdisc cake 1: root refcnt 17 bandwidth 200Mbit" > "$W/tc/dev/rw"
+lfl cycle
+st "z=d['zones'][0]; assert z['lag']['active'] and z['lag']['side']=='down', z['lag']" && tcs rl | grep -q "delay 80ms 10ms" && tcs rw | grep -q "^qdisc cake 1:" \
+	&& pass "QoS switched on while the lag runs: it goes on, on the downloads alone" || fail "QoS meanwhile: $(tcs rl) / $(tcs rw)"
+rm -f "$W/tc/dev/rw" "$W/tc/dev/rl"; echo "qdisc htb 1: root refcnt 2 r2q 10 default 0x10" > "$W/tc/dev/rl"
+lfl apply
+st "z=d['zones'][0]; assert z['lag']['active'] and z['lag']['side']=='up', z['lag']" && tcs rw | grep -q "delay 80ms 10ms loss 1.5%" && [ "$(tcs rl | wc -l)" = 1 ] \
+	&& pass "the bandwidth limiter on the LAN side: all of the lag on the uploads" || fail "one side (up): $(tcs rl) / $(tcs rw)"
+rm -f "$W/tc/dev/rw"; echo "qdisc cake 1: root refcnt 17 bandwidth 200Mbit" > "$W/tc/dev/rw"
+lfl apply
+st "z=d['zones'][0]; assert z['lag']['error']=='busy' and not z['lag']['active'] and z['lag']['side']=='', z['lag']" && [ ! -e "$W/netem-loading" ] && [ "$(tcs rl | wc -l)$(tcs rw | wc -l)" = 11 ] \
+	&& pass "both sides taken: refused with a reason, both queues untouched, no trial left over (a later restart isn't taken for a crash)" || fail "both taken: rl=$(tcs rl) rw=$(tcs rw) guard=$(cat "$W/netem-loading" 2>&1)"
+rm -f "$W/tc/dev/rl"
+# (two zones: one asks for the taken side alone, the other one's lag still works)
+cp "$LF_HOME/lobbyfence.conf" "$W/conf.one"
+sed "s/^config zone 'game'/config zone 'second'/; s/lag_direction 'both'/lag_direction 'up'/; /^config globals/,/^\$/d" "$W/conf.one" >> "$LF_HOME/lobbyfence.conf"
+lfl apply
+st "z={x['id']: x['lag'] for x in d['zones']}; assert z['game']['active'] and z['game']['side']=='down' and z['second']['error']=='busy' and z['second']['side']=='down' and not z['second']['active'], z" \
+	&& tcs rl | grep -q "delay 80ms" && [ "$(tcs rl | grep -c netem)" = 1 ] && tcs rw | grep -q "^qdisc cake 1:" \
+	&& pass "a second zone that wants the taken side alone is refused, the first one's lag works" || fail "two zones: $(tcs rl) $(grep -o '"lag":{[^}]*}' "$LF_RUN/status.json" | tr '\n' ' ')"
+cp "$W/conf.one" "$LF_HOME/lobbyfence.conf"
 cfg set lobbyfence.game.lag_direction=up
 rm -f "$W/tc/dev/rw"
+lfl apply
 # the kernel refuses the module (other firmware build): reported, nothing set up
 : > "$W/proc.modules"; touch "$W/insmod.refuse"
 lfl apply
@@ -625,6 +681,35 @@ lfl apply
 st "z=d['zones'][0]; assert z['lag']['error']=='netemcrash', z['lag']" && [ ! -s "$W/insmod.log" ] \
 	&& pass "after a crash during loading the module is never loaded again" || fail "guard: $(cat "$W/insmod.log")"
 rm -f "$W/netem-loading"
+# Tomato64: netem is part of the kernel - no module to load, so nothing to guard either
+# (a restart while the lag is on is no reason to stop using it)
+printf 'kernel/net/sched/sch_htb.ko\nkernel/net/sched/sch_netem.ko\n' > "$W/modules.builtin"
+lf64() { inr env PATH="$TPATH" LF_NETEM_KO="$W/none.ko" LF_PROC_MODULES="$W/none" LF_TC="$HERE/fake_tomato_tc.sh" FAKE_TC_DIR="$W/tc" \
+	LF_NETEM_GUARD="$W/netem-loading" LF_NETEM_OK="$W/netem-ok" LF_BOOT_ID="$W/boot_id" "$LF_HOME/lobbyfence" "$@" 2>>"$W/stderr.log"; }
+rm -f "$W/netem-loading" "$W/netem-ok"; : > "$W/insmod.log"; rm -rf "$W/tc/dev"
+cfg set lobbyfence.game.lag_direction=both
+lf64 apply || fail "apply with netem in the kernel"
+st "z=d['zones'][0]; assert d['lag_supported'] and d['netem'] and z['lag']['active'] and not z['lag']['error'], z['lag']" && [ ! -s "$W/insmod.log" ] && [ ! -e "$W/netem-loading" ] \
+	&& tcs rl | grep -q "netem 81: netem limit 10000 delay 40ms 5ms loss 1.5%" && tcs rw | grep -q "netem 81: netem" \
+	&& pass "Tomato64: the kernel's own netem is used - nothing loaded, nothing guarded" || fail "built-in netem: insmod '$(cat "$W/insmod.log")' guard '$(cat "$W/netem-loading" 2>&1)' $(head -c 500 "$LF_RUN/status.json") rl=$(tcs rl)"
+echo boot-9 > "$W/boot_id"; rm -rf "$W/tc/dev"
+lf64 apply
+st "z=d['zones'][0]; assert z['lag']['active'] and not z['lag']['error'], z['lag']" && pass "...and a restart while it was on changes nothing" || fail "after a restart: $(head -c 500 "$LF_RUN/status.json")"
+lf64 debug > "$W/debug64.txt" 2>/dev/null
+grep -q "netem is part of the kernel" "$W/debug64.txt" && pass "...the debug report says so" || fail "debug: $(grep -i netem "$W/debug64.txt" | head -3)"
+rm -f "$W/modules.builtin"
+lf64 apply
+st "z=d['zones'][0]; assert z['lag']['error']=='unsupported' and not d['lag_supported'], z['lag']" && [ -z "$(tcs rl)$(tcs rw)" ] \
+	&& pass "a kernel without it (and no module): not available, the queues are gone" || fail "without netem: $(head -c 500 "$LF_RUN/status.json") $(tcs rl)"
+# Tomato64's flow offloading: the page is told, and the debug report
+st "assert d['offload'] is False" && pass "no flow offloading (FreshTomato has no such setting)" || fail "offload without the setting"
+for v in 1 2; do
+	echo "$v" > "$W/nvram/flow_offloading"; lf64 status >/dev/null
+	st "assert d['offload'] is True" && pass "flow offloading on ($v): the page is told" || fail "offload $v"
+done
+echo 0 > "$W/nvram/flow_offloading"; lf64 status >/dev/null
+st "assert d['offload'] is False" && pass "flow offloading switched off again: no word of it" || fail "offload 0"
+rm -f "$W/nvram/flow_offloading"
 cfg delete lobbyfence.game.lag; cfg delete lobbyfence.game.lag_delay; cfg delete lobbyfence.game.lag_jitter
 cfg delete lobbyfence.game.lag_loss; cfg delete lobbyfence.game.lag_direction
 lfl apply
@@ -934,6 +1019,27 @@ expect "...the web page is told (Status)" "reset True 0" "$(st "print(d['problem
 tok2="$(cat "$LF_HOME/.reset-mark" 2>/dev/null)"
 [ -n "$tok2" ] && [ "$tok2" != "$tok" ] && nv get script_init | grep -q "^# LobbyFence-reset-mark $tok2 " && grep -q "the router was reset to its default settings" "$LF_RUN/log" \
 	&& pass "...a new line in the Init script, and the log says what happened" || fail "reset: mark / log: '$tok2' '$(nv get script_init)'"
+# reset a second time in a row (normal, then thorough), before the router's clock is set: what was kept at the
+# first time is not overwritten by LobbyFence's default settings
+printf '#!/bin/sh\nexec %s/bb/date -d @5 "$@"\n' "$W" > "$W/bin/date"; chmod +x "$W/bin/date"
+nv unset script_init; rm -rf "$LF_RUN"; mkdir -p "$LF_RUN"
+inr env PATH="$TPATH" "$W/jffs/etc/config/lobbyfence.init"
+started
+[ "$(ls -d "$LF_HOME"/before-* | wc -l)" = 1 ] && grep -q "config zone 'game'" "$b/lobbyfence.conf" && [ -s "$b/data/zones/game.ips" ] && [ ! -e "$b/data/data" ] \
+	&& ! grep -q "^config zone" "$LF_HOME/lobbyfence.conf" && grep -q "had no zones yet" "$LF_RUN/log" \
+	&& pass "a second reset in a row: the copy from before the first one stays as it is" || fail "second reset: $(ls -aR "$LF_HOME" | grep -A9 before- | tr '\n' ' ')"
+# ...and one at boot, with a zone, while the clock says 1970: its copy counts as the newest, and the page hears of it once the clock is set
+cp "$b/lobbyfence.conf" "$W/conf.reset"; sed "s/config zone 'game'/config zone 'later'/" "$b/lobbyfence.conf" > "$LF_HOME/lobbyfence.conf"
+nv unset script_init; rm -rf "$LF_RUN"; mkdir -p "$LF_RUN"
+inr env PATH="$TPATH" "$W/jffs/etc/config/lobbyfence.init"
+started
+b2="$(ls -d "$LF_HOME"/before-reset-* | sort | tail -n 1)"
+[ "$b2" = "$b-02" ] && grep -q "config zone 'later'" "$b2/lobbyfence.conf" && grep -q "config zone 'game'" "$b/lobbyfence.conf" && grep -q "clock was not set yet" "$b2/README.txt" \
+	&& pass "a reset while the router's clock says 1970: kept as the newest one (${b2##*/})" || fail "1970: $(ls -d "$LF_HOME"/before-*)"
+f1="$(st "print(d['problems']['fresh_time'])")"; rm -f "$W/bin/date"; touch "$LF_RUN/stopped"; lf watchdog; f2="$(st "print(d['problems']['fresh_time'])")"
+[ "$f1" = 5 ] && [ $(($(date +%s) - f2)) -lt 60 ] && pass "...and the page is told when, once the clock is set" || fail "fresh_time: $f1 $f2"
+lf restore >/dev/null 2>&1; grep -q "config zone 'later'" "$LF_HOME/lobbyfence.conf" && [ ! -e "$b2" ] && [ -d "$b" ] && pass "...restore brings back the newest first" || fail "restore (newest): $(ls -d "$LF_HOME"/*-*)"
+rm -rf "$LF_HOME"/replaced-*; cp "$LF_HOME/share/lobbyfence.conf.default" "$LF_HOME/lobbyfence.conf"
 # the earlier ones back, as the web page asks for them (its CGI)
 out="$(cgi "$TOKEN" "exec restore")"
 started
@@ -993,8 +1099,8 @@ inr env PATH="$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 "$TOMATO_SH" sh "$LF_HOME/ins
 expect "purge: the router is as it was before LobbyFence (nvram, JFFS, hooks, cron, web folder, firewall)" "$initial" "$(snapshot)"
 rm -rf "$W/dist" "$W/pkg"; mkdir -p "$W/pkg"
 sh "$HERE/../tools/build-packages.sh" "$W/dist" >/dev/null 2>&1 || fail "release packages not built"
-( cd "$W/pkg" && "$TOMATO_SH" tar -xzf "$W/dist/lobbyfence-freshtomato.tar.gz" ) && [ -f "$W/pkg/lobbyfence-install/freshtomato/install.sh" ] \
-	&& pass "the release package unpacks with FreshTomato's BusyBox into lobbyfence-install" || fail "package does not unpack"
+( cd "$W/pkg" && PATH="$TPATH" tar -xzf "$W/dist/lobbyfence-freshtomato.tar.gz" ) && [ -f "$W/pkg/lobbyfence-install/freshtomato/install.sh" ] \
+	&& pass "the release package unpacks with the router's own tar into lobbyfence-install" || fail "package does not unpack"
 inr env PATH="$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 LF_NOSTART=1 "$TOMATO_SH" sh "$W/pkg/lobbyfence-install/freshtomato/install.sh" > "$W/install2.log" 2>&1 \
 	&& pass "installs from the release package" || fail "package install: $(tail -3 "$W/install2.log")"
 cfg set lobbyfence.globals.enabled=1
@@ -1011,6 +1117,45 @@ probe 45.10.0.1 80.20.0.1 >/dev/null; lf cycle
 expect "the package install filters like the one from the source tree" "45.10.0.1 ok 80.20.0.1 blocked" "$(probe 45.10.0.1 80.20.0.1)"
 inr env PATH="$TPATH" LF_JFFS="$W/jffs" LF_FORCE=1 "$TOMATO_SH" sh "$LF_HOME/install.sh" purge >/dev/null 2>&1
 expect "purge after the package install: the router is as it was before" "$initial" "$(snapshot)"
+
+# --- 16. where LobbyFence may live: FreshTomato's JFFS (switched on), or - Tomato64 has no JFFS -
+# a folder on the router's main disk when that can be written to. The page has the firmware's name.
+mkdir -p "$W/www"; echo "var tomato;" > "$W/www/tomato.js"
+page_of() { printf '<div class="title"><a href="/">%s</a></div>\n' "$1" > "$W/www/about.asp"; }
+try64() { # mounts-text -> what the installer says; its exit code
+	printf '%b' "$1" > "$W/mounts"; rm -rf "$W/j64"; mkdir -p "$W/j64"
+	inr env PATH="$TPATH" LF_JFFS="$W/j64" LF_MOUNTS="$W/mounts" LF_NOSTART=1 "$TOMATO_SH" sh "$HERE/../freshtomato/install.sh" 2>&1
+}
+title() { grep -o '<a href="/">[^<]*' "$W/j64/lobbyfence/www/lobbyfence.asp" 2>/dev/null; grep -o "LF_FIRMWARE = '[^']*" "$W/j64/lobbyfence/www/lobbyfence/app.asp" 2>/dev/null; }
+page_of FreshTomato
+out="$(try64 "rootfs / rootfs rw 0 0\n/dev/root / squashfs ro,noatime 0 0\ntmpfs /tmp tmpfs rw 0 0\n")"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "JFFS is not mounted. Turn it on under Administration > JFFS" && [ ! -e "$W/j64/lobbyfence" ] \
+	&& pass "FreshTomato with JFFS off: the installer says how to switch it on, nothing is written" || fail "JFFS off: rc $rc $out"
+out="$(try64 "/dev/root / squashfs ro,noatime 0 0\n/dev/mtdblock5 $W/j64 jffs2 rw,noatime 0 0\n")"; rc=$?
+[ "$rc" = 0 ] && [ -x "$W/j64/lobbyfence/lobbyfence" ] && [ "$(title | tr '\n' ' ')" = "<a href=\"/\">FreshTomato LF_FIRMWARE = 'FreshTomato " ] && pass "FreshTomato with JFFS on: installs, the page says FreshTomato" || fail "JFFS on: rc $rc $out $(title)"
+page_of Tomato64
+out="$(try64 "/dev/root / ext4 rw,noatime 0 0\ndevtmpfs /dev devtmpfs rw 0 0\ntmpfs /tmp tmpfs rw 0 0\n")"; rc=$?
+[ "$rc" = 0 ] && [ -x "$W/j64/lobbyfence/lobbyfence" ] && [ -x "$W/j64/etc/config/lobbyfence.init" ] && [ "$(title | tr '\n' ' ')" = "<a href=\"/\">Tomato64 LF_FIRMWARE = 'Tomato64 " ] \
+	&& pass "Tomato64: installs into /jffs on the main disk, the page says Tomato64" || fail "Tomato64: rc $rc $out $(title)"
+# its menu entry goes into the firmware's own file there (an update of Tomato64 has to be able to replace that
+# file) - and out of it again with LobbyFence, also when its program was deleted by hand before
+j64() { inr env PATH="$TPATH" LF_JFFS="$W/j64" LF_HOME="$W/j64/lobbyfence" LF_TOMATO_JS="$W/www/tomato.js" LF_MOUNTS="$W/mounts" "$@"; }
+printf '/dev/root / ext4 rw,noatime 0 0\n' > "$W/mounts"      # (this test's folder can be in /tmp: no memory disk there)
+own="$(printf '%s\n' "['Logs', 'log.asp']," "['About',			'about.asp']," "['Logout', 'x']")"
+echo "$own" > "$W/www/tomato.js"
+out="$(j64 "$W/j64/lobbyfence/lobbyfence" menu 2>&1)"
+echo "$out" | grep -q "menu entry added" && grep -q "^\[\"LobbyFence\",\"ext/lobbyfence.asp\"\],\['About'" "$W/www/tomato.js" && ! inr grep -q " $W/www/tomato.js " /proc/mounts \
+	&& pass "Tomato64: the menu entry is put into the menu file, nothing is laid over it" || fail "Tomato64 menu: $out $(cat "$W/www/tomato.js")"
+j64 "$TOMATO_SH" sh "$W/j64/lobbyfence/install.sh" purge >/dev/null 2>&1
+[ "$(cat "$W/www/tomato.js")" = "$own" ] && [ ! -e "$W/j64/lobbyfence" ] && pass "Tomato64: purge takes it out of the menu file again" || fail "Tomato64 purge: $(cat "$W/www/tomato.js")"
+j64 "$TOMATO_SH" sh "$HERE/../freshtomato/lobbyfence" menu >/dev/null 2>&1; n="$(grep -c LobbyFence "$W/www/tomato.js")"
+j64 "$TOMATO_SH" sh "$HERE/../freshtomato/install.sh" remove >/dev/null 2>&1
+[ "$n" = 1 ] && [ "$(cat "$W/www/tomato.js")" = "$own" ] && pass "...and the installer does when the program is gone already" || fail "Tomato64 remove without the program: $n $(cat "$W/www/tomato.js")"
+out="$(try64 "overlayfs:/overlay / overlay rw,noatime,lowerdir=/,upperdir=/overlay/upper 0 0\n")"; rc=$?
+[ "$rc" = 0 ] && [ -x "$W/j64/lobbyfence/lobbyfence" ] && pass "Tomato64 on a router with flash (overlay): installs" || fail "overlay: rc $rc $out"
+out="$(try64 "/dev/root / ext4 ro,noatime 0 0\n")"; rc=$?
+[ "$rc" -ne 0 ] && echo "$out" | grep -q "main disk is read-only (its setting fs_mount_ro is 1)" && [ ! -e "$W/j64/lobbyfence" ] && pass "Tomato64 with a read-only disk: says why, nothing is written" || fail "read-only: rc $rc $out"
+rm -rf "$W/j64" "$W/www" "$W/mounts"
 
 grep -q "rejected" "$W/run.log" && fail "firewall tools rejected something: $(grep rejected "$W/run.log" | head -2)" || pass "iptables / ipset never rejected a command"
 real="$(grep -v -e "no valid address given" -e "is not a public address" "$W/stderr.log" 2>/dev/null)"

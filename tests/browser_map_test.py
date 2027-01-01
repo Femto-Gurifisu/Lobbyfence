@@ -477,6 +477,9 @@ def main():
         platform.select_option("ps")
         check("...on a PlayStation the ports seen in matches", ports.input_value() == "7700-7799 9900-9999"
               and modal.get_by_text("and relays are blocked", exact=False).is_visible(), ports.input_value())
+        platform.select_option("pc")
+        check("...and on a PC", ports.input_value() == "5500-5599 7700-7799 9900-9999"
+              and modal.get_by_text("players' routers on PC", exact=False).is_visible(), ports.input_value())
         platform.select_option("switch")
         game.select_option("sf6")
         check("Street Fighter 6: Capcom's match ports on either side, open for server tests off",
@@ -847,7 +850,7 @@ def main():
         menu = page.locator(".lf-menu")
         check("View menu opens", menu.is_visible())
         checks = page.evaluate("[...document.querySelectorAll('.lf-menu .lf-mitem')].map(l => [l.innerText.trim(), l.querySelector('input').checked])")
-        check("menu: Country borders and Place names ticked (no Whole world: zoomed out, the whole world is in view anyway)",
+        check("menu: Country borders and Place names ticked (no Map size: this stand-in for the map has no limits of its own to set)",
               checks == [["Borderless", False], ["Endless map", False], ["Country borders", True], ["Place names", True], ["States", False]], checks)
         # place names off: every basemap name layer hidden, LobbyFence's own layers untouched
         page.evaluate("""() => { const st = window.__map.getStyle(); st.layers.push({ id: 'place_city', type: 'symbol' }, { id: 'water_name', type: 'symbol' },
@@ -893,7 +896,7 @@ def main():
         page.keyboard.press("Escape")
         check("Esc leaves borderless", page.locator(".lf-app.lf-borderless").count() == 0)
         opts = json.loads(page.evaluate("localStorage.getItem('lobbyfence.viewopts')"))
-        check("view options remembered", opts == {"endless": True, "borders": True, "borderless": False, "labels": False, "states": False}, opts)
+        check("view options remembered", opts == {"endless": True, "borders": True, "borderless": False, "labels": False, "states": False, "size": "whole"}, opts)
         page.evaluate("localStorage.removeItem('lobbyfence.viewopts')")
         page.locator("button", has_text="Fit").click()
         page.evaluate("window.view.handleSave()")
@@ -3201,6 +3204,21 @@ def main():
                       % ("borderless" if borderless else "framed", height),
                       m["oneLine"] and m["buttons"] == 4 and m["buttonRows"] == 1, m)
         check("real scrollbars: the panel did scroll with a scrollbar taking room", seen_bar)
+        # sharp text over the map: Windows' browsers sharpen it with the pixels' three colours, but only on a layer known to
+        # have one solid background throughout - the panel's halves, the View menu, a server's window and the hint while
+        # drawing are one each, their shadows apart (in the panel, with its shadow and round corners, it was softer than
+        # in the toolbar)
+        solid = """(names) => { window.view.viewMenu.style.display = 'block';
+            const box = document.createElement('div'); box.className = 'maplibregl-popup'; box.innerHTML = '<div class="maplibregl-popup-content"><div>x</div></div>';
+            const hint = document.createElement('div'); hint.className = 'lf-prompt'; hint.innerHTML = '<span>x</span>';
+            document.querySelector('.lf-mapwrap').append(box, hint);
+            const out = names.map((n) => { const e = document.querySelector(n), c = getComputedStyle(e), a = getComputedStyle(e, '::after');
+                return [n, c.transform !== 'none', /^rgb\\(/.test(c.backgroundColor), c.boxShadow, a.boxShadow !== 'none' && a.zIndex === '-1', c.willChange]; });
+            out.push(getComputedStyle(box).willChange); box.remove(); hint.remove(); window.view.viewMenu.style.display = 'none'; return out; }"""
+        want = [".lf-panel .lf-pinfo", ".lf-panel .lf-pservers", ".lf-menu", ".maplibregl-popup-content", ".lf-prompt"]
+        got = sp.evaluate(solid, want)
+        check("sharp text: the panel's halves, the View menu, a server's window and the drawing hint on layers with one solid background",
+              got[-1] == "auto" and [g[:4] + [g[5]] for g in got[:-1]] == [[n, True, True, "none", "auto"] for n in want] and all(g[4] for g in got[2:-1]), got)
         # Retro arcade on the globe: the drone orbits the world (placed by the page, no side-to-side
         # animation), and it is out of sight - and out of reach - while it is behind the globe
         sp.evaluate("window.__random = Math.random; Math.random = () => .4; window.view.applyTheme('arcade'); window.view.setGlobe(true)")

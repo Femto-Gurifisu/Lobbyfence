@@ -515,6 +515,15 @@ echo "qdisc htb 1: root refcnt 2 r2q 10 default 40" > "$W/tc/dev/rw"
 lfl apply
 st "assert d['lag_kind']=='nfqueue' and d['lag_why']=='busy', d; z=d['zones'][0]; assert z['lag']['active'] and z['lag']['error']=='', z['lag']" && grep -q "htb 1:" "$W/tc/dev/rw" \
 	&& pass "QoS on: lf-lagd adds the lag instead (and why), QoS queue untouched" || fail "busy: $(head -c 400 "$LF_RUN/status.json") $(cat "$W/tc/dev/rw")"
+# (lf-lagd adds it both ways with QoS on; without lf-lagd - no NFQUEUE in the kernel, say - netem has the free side)
+cfg set lobbyfence.game.lag_direction=both
+lfl apply
+st "assert d['lag_kind']=='nfqueue' and d['lag_why']=='busy', d; z=d['zones'][0]; assert z['lag']['active'] and z['lag']['side']=='', z['lag']" && [ -z "$(tcs rl)" ] \
+	&& pass "QoS on, both ways: lf-lagd adds the lag both ways" || fail "busy, both ways: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
+lfn() { inr env PATH="$TPATH" LF_LAGD="$W/no-lagd" LF_LAG_SUPPORTED=1 LF_TC="$HERE/fake_tomato_tc.sh" FAKE_TC_DIR="$W/tc" LF_KMODS="$W/kmods" "$LF_HOME/lobbyfence" "$@" 2>>"$W/stderr.log"; }
+lfn apply
+st "z=d['zones'][0]; assert z['lag']['active'] and z['lag']['side']=='down' and not z['lag']['error'], z['lag']" && tcs rl | grep -q "delay 80ms 10ms loss 1.5%" && [ "$(tcs rw | wc -l)" = 1 ] \
+	&& pass "...without lf-lagd: netem has all of it on the downloads, QoS queue untouched" || fail "busy without lf-lagd: $(head -c 400 "$LF_RUN/status.json") $(tcs rl)"
 rm -f "$W/tc/dev/rw"
 cfg set lobbyfence.game.lag_direction=down
 lfl apply

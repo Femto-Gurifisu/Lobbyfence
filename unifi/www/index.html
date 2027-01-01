@@ -49,6 +49,10 @@
 		window.LF_ROUTER_LANG = localStorage.getItem('lf-lang') || '';
 	} catch (e) {}
 	window.LF_TOKEN = t;
+	/* (that address put into a tab LobbyFence is already open in: only what is after the "#" changes) */
+	window.addEventListener('hashchange', function() {
+		if (/(?:^#|&)t=[0-9a-f]{16,64}/.test(location.hash)) location.reload();
+	});
 	window.LF_PLATFORM = 'unifi';
 	/* (paths from this page's own folder: the page is LobbyFence's own address's
 	   "/" or UniFi's /proxy/network/lobbyfence/) */

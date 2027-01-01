@@ -291,6 +291,8 @@ var uci = {
 			return [ conf ];
 		});
 	},
+	/* the router's settings as they are now, next to the ones the page works with */
+	callLoad: function() { return T.config().then(function(d) { return parseConfig(d.text); }); },
 	get: function(conf, sid, opt) {
 		var s = this.data[conf] && this.data[conf][sid];
 		if (!s) return null;
@@ -551,6 +553,23 @@ var view = {
 	}
 };
 
+/* The Settings tab, looked at again: were they changed in another window meanwhile? (The map asks
+   by itself, with every refresh: map.js, checkSettings) */
+var shown = null;
+document.addEventListener('visibilitychange', function() {
+	function busy() {
+		return document.hidden || !uci.data.lobbyfence || uci.dirty || uci.ops.length || uci.saving ||
+			document.body.classList.contains('modal-overlay-active');
+	}
+	function text(secs) { return Object.keys(secs).sort().map(function(k) { return serializeConfig({ s: Object.assign({}, secs[k], { '.index': 0 }) }); }).join(''); }
+	if (!shown || typeof shown.checkSettings === 'function' || busy())
+		return;
+	uci.callLoad().then(function(now) {
+		if (!busy() && Object.keys(now).length && text(now) !== text(uci.data.lobbyfence))
+			window.location.reload();
+	}).catch(function() {});
+});
+
 /* evaluate a LuCI view file (it ends in "return view.extend({...})") and show it -
    once the page's language is known (lf-i18n.js): the view's text and the
    page's own (tabs, buttons) in it */
@@ -570,6 +589,7 @@ function boot(url, container) {
 			container.innerHTML = '';
 			container.appendChild(node);
 			updateIndicator();
+			shown = v;
 			return v;
 		});
 	});

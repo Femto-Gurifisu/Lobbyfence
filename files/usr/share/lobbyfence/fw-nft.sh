@@ -157,7 +157,7 @@ emit_dir_chain() {
 # what another one has taken went wrong: nft before 1.1 makes "sport != 3074 dport != 3074"
 # one comparison, "not both of them" - packets were counted twice.)
 group_chains() { # zone "nft protocol match"
-	local z="$1" proto="$2" s="z_${1}_$G_TAG" lp rp pp tp f ipk a d sv dv peer to n nl='
+	local z="$1" proto="$2" s="z_${1}_$G_TAG" lp rp pp tp f ipk a d sv dv peer to n r nl='
 '
 	lp="$(port_set "$G_LPORT")"
 	rp="$(port_set "$G_RPORT")"
@@ -191,9 +191,11 @@ group_chains() { # zone "nft protocol match"
 			# ports; over TCP, on high ports, the relays and the servers known to be outside only
 			if [ "$Z_RELAYS" = 1 ]; then
 				to="z_${z}_$d$f"; n="z_${z}_out$f"; [ "$f" = 4 ] && n="relay4 $n"
-				echo "meta l4proto udp th $sv $LF_RELAY_PORT-65535 goto $to"
+				# (up to the first port left out, and from the last one on)
+				r="$((${LF_RELAY_NOT% *} - 1)), $((${LF_RELAY_NOT#* } + 1))-65535 }"
+				echo "meta l4proto udp th $sv { $LF_RELAY_PORT-$r goto $to"
 				for n in $n; do
-					echo "meta l4proto tcp th $sv $LF_RELAY_TPORT-65535 $ipk $peer @$n goto $to"
+					echo "meta l4proto tcp th $sv { $LF_RELAY_TPORT-$r $ipk $peer @$n goto $to"
 				done
 			fi
 			echo "}"

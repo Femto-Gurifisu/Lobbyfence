@@ -1,6 +1,7 @@
 #!/bin/sh
-# LobbyFence - geographic game-server filter for OpenWrt (nftables / fw4)
-# and FreshTomato (iptables + ipset)
+# LobbyFence - geographic game-server filter for OpenWrt (nftables / fw4),
+# FreshTomato and other routers (iptables + ipset), and RouterOS (its own
+# firewall, from a container)
 #
 # Learns which servers a game talks to, locates them, and (optionally)
 # blocks connections to servers outside the regions you allow.
@@ -17,7 +18,7 @@ umask 022
 # BusyBox (1.25) minds SIGHUP again in every script it starts: each says so itself.
 trap '' HUP
 
-LF_VERSION="1.5.3"
+LF_VERSION="1.5.4"
 # Increment for each test package of this version. Leave empty for a release.
 LF_TEST_BUILD=""
 LF_DISPLAY_VERSION="$LF_VERSION${LF_TEST_BUILD:+ Test $LF_TEST_BUILD}"
@@ -102,11 +103,16 @@ LF_RELAYS="$LF_NOWHERE
 166.117.0.0/16 192.157.72.0/23"
 LF_RELAY_PORT=10000
 LF_RELAY_TPORT=20000
+# (but not RustDesk's, a remote desktop program: it reports to its own server every
+# half a minute, over UDP 21116 - that kept coming back on the map as a blocked server)
+LF_RELAY_NOT="21115 21119"
 
 . "${LF_FUNCTIONS:-/lib/functions.sh}"
 LF_FW="${LF_FW:-nft}"
 # every 2 s in the learning loop's wait (a backend may do something then)
 fw_tick() { :; }
+# before the connection list is read (a backend whose system has none as a file writes it then)
+fw_ct() { :; }
 . "$LF_SHARE/fw-$LF_FW.sh"
 
 # ------------------------------------------------------------------ helpers
@@ -473,7 +479,7 @@ zone_load() {
 # the relays the loaded zone blocks, on one line (for awk; none: nothing)
 zone_relays() { [ "$Z_RELAYS" != 1 ] || echo $LF_RELAYS; }
 # ...and from which ports on it checks every server: "<over UDP> <over TCP>"
-zone_rports() { [ "$Z_RELAYS" != 1 ] || echo "$LF_RELAY_PORT $LF_RELAY_TPORT"; }
+zone_rports() { [ "$Z_RELAYS" != 1 ] || echo "$LF_RELAY_PORT $LF_RELAY_TPORT $LF_RELAY_NOT"; }
 
 # The device types of PC & console games (the map page's PLATFORMS)
 LF_TYPES="pc ps xbox switch"
@@ -757,8 +763,9 @@ resolve_macs() {
 # ------------------------------------------------------- firewall backend
 
 # Everything that talks to the firewall lives in $LF_SHARE/fw-<backend>.sh:
-# fw-nft.sh (OpenWrt, nftables) or fw-ipt.sh (FreshTomato, iptables + ipset)
-# and the ones built on it (fw-merlin.sh, fw-ddwrt.sh).
+# fw-nft.sh (OpenWrt, nftables), fw-ros.sh (RouterOS, through its API) or
+# fw-ipt.sh (FreshTomato, iptables + ipset) and the ones built on it
+# (fw-merlin.sh, fw-ddwrt.sh, fw-unifi.sh).
 # They provide fw_exists, fw_build, fw_commit, fw_post_apply, fw_remove,
 # fw_check, fw_zone_servers, fw_zone_mip, fw_load_sets, fw_seen, fw_own, fw_now,
 # fw_open_left, fw_override, fw_status_json and counters_load. Some also
@@ -1366,9 +1373,22 @@ problems_json() {
 	printf '"problems":{"crashes":%d,"crash_time":%d,"error":"%s","error_time":%d,"fresh_time":%d,"fresh_why":"%s"},' "$n" "$ct" "$etext" "$et" "$ft" "$fwhy"
 }
 
+# The number of the settings (CONF_NO): one more whenever what is in the settings file has changed,
+# whoever changed it. A page that is open in a second window, or on the phone, sees by it that
+# it shows old ones (map.js, checkSettings).
+conf_number() {
+	local c="${LF_CONF_FILE:-${UCI_CONFIG_DIR:-/etc/config}/$LF_CONFIG}"
+	CONF_NO=""; read -r CONF_NO 2>/dev/null < "$LF_RUN/conf.no"; is_uint "$CONF_NO" || CONF_NO=0
+	cmp -s "$c" "$LF_RUN/conf.seen" 2>/dev/null && return 0
+	# (they hold the way home: for the router alone)
+	( umask 077; cp "$c" "$LF_RUN/conf.seen.tmp" ) 2>/dev/null && mv "$LF_RUN/conf.seen.tmp" "$LF_RUN/conf.seen" && {
+		CONF_NO=$((CONF_NO + 1)); echo "$CONF_NO" > "$LF_RUN/conf.no"; }
+	return 0
+}
+
 write_status() {
 	local z first=1 tmp="$LF_RUN/status.json.tmp" gerr="" glast="" pend=0 devs nmac t s en act dm rp lb total c_in c_out c_pend c_unloc
-	local match hit on st rg ja jb lon lact lerr ldet rev ol od at ap
+	local match hit on st rg ja jb lon lact lerr ldet lsd rev ol od at ap
 	# (put together in the shell: on Asus routers every echo and printf is a program of its own)
 	read -r t gerr 2>/dev/null < "$LF_RUN/geo.error"
 	read -r glast 2>/dev/null < "$LF_RUN/geo.last"; is_uint "$glast" || glast=0
@@ -1379,9 +1399,10 @@ write_status() {
 	t=""; read -r t 2>/dev/null < "$LF_RUN/daemon.pid"
 	dm=false; is_loop "$t" && dm=true
 	rp=1; [ -f "$G_DATA/reports.off" ] && rp=0
+	conf_number
 	{
-		printf '{"version":"%s","enabled":%s,"active":%s,"updated":%s,"interval":%s,"daemon":%s,"reports":%d,%s' \
-			"$LF_VERSION" "$en" "$act" "$(now)" "$G_INTERVAL" "$dm" "$rp" "${LF_TEST_BUILD:+\"test_build\":$LF_TEST_BUILD,}"
+		printf '{"version":"%s","enabled":%s,"active":%s,"updated":%s,"interval":%s,"daemon":%s,"reports":%d,"conf":%d,%s' \
+			"$LF_VERSION" "$en" "$act" "$(now)" "$G_INTERVAL" "$dm" "$rp" "$CONF_NO" "${LF_TEST_BUILD:+\"test_build\":$LF_TEST_BUILD,}"
 		fw_status_json
 		problems_json
 		json_var gerr "$gerr"
@@ -1415,15 +1436,18 @@ write_status() {
 			ja=""; [ -z "$Z_ALLOW" ] || ja="$(json_addr_array $Z_ALLOW)"
 			jb=""; [ -z "$Z_BLOCK" ] || jb="$(json_addr_array $Z_BLOCK)"
 			# ("detail": what the system said when the lag simulator couldn't start - tc's message)
-			lon=false; lact=false; lerr=""; ldet=""
+			# ("side": "both ways" is on this side alone, the other one is taken - QoS, the bandwidth limiter;
+			# with the error "busy": the side that is free, nothing when none is)
+			lon=false; lact=false; lerr=""; ldet=""; lsd=""
 			if [ "$LAG_SUPPORTED" = 1 ]; then
-				read -r lerr 2>/dev/null < "$LF_RUN/lag.$z.err"
+				read -r lerr lsd 2>/dev/null < "$LF_RUN/lag.$z.err"
 				[ -z "$lerr" ] || json_var ldet "$(head -n 1 "$LF_RUN/lag.detail" 2>/dev/null | cut -c1-200)"
 			fi
 			if [ "$Z_LAG" = 1 ]; then
 				lon=true
 				if [ "$LAG_SUPPORTED" != 1 ]; then lerr=unsupported
 				elif [ "$on$lerr" = true ]; then t=""; read -r t 2>/dev/null < "$LF_RUN/lag.devs"; [ -z "$t" ] || lact=true; fi
+				[ "$lact$Z_LAG_DIR" = trueboth ] && read -r lsd t 2>/dev/null < "$LF_RUN/lag.side"
 			fi
 			# (the game went on with a server the zone blocks, on ports it doesn't filter: see tally_ports)
 			at=""; ap=""
@@ -1433,7 +1457,7 @@ write_status() {
 			[ "$first" = 1 ] && { first=0; s=""; } || s=","
 			# (a here-document: with thousands of rules a line is too long for a program's argument)
 			cat <<EOF
-$s{"id":"$z","label":"$lb","enabled":$on,"mode":"$Z_MODE","strict":$st,"region":$rg,"servers":$total,"inside":$c_in,"outside":$c_out,"pending":$c_pend,"unlocatable":$c_unloc,"packets":${match:-0},"blocked":${hit:-0},"devices":[$devs],"macs":$nmac,"allow":[$ja],"block":[$jb],"lag":{"on":$lon,"dir":"$Z_LAG_DIR","delay":$Z_LAG_DELAY,"jitter":$Z_LAG_JITTER,"loss":$Z_LAG_LOSS,"active":$lact,"error":"$lerr","detail":"$ldet"},"rev":${rev:-0},"burst":$Z_BURST,"burst_open":$Z_BURST_OPEN,"open_left":${ol:-0},"opened":${od:-0}$ap}
+$s{"id":"$z","label":"$lb","enabled":$on,"mode":"$Z_MODE","strict":$st,"region":$rg,"servers":$total,"inside":$c_in,"outside":$c_out,"pending":$c_pend,"unlocatable":$c_unloc,"packets":${match:-0},"blocked":${hit:-0},"devices":[$devs],"macs":$nmac,"allow":[$ja],"block":[$jb],"lag":{"on":$lon,"dir":"$Z_LAG_DIR","delay":$Z_LAG_DELAY,"jitter":$Z_LAG_JITTER,"loss":$Z_LAG_LOSS,"active":$lact,"error":"$lerr","detail":"$ldet","side":"$lsd"},"rev":${rev:-0},"burst":$Z_BURST,"burst_open":$Z_BURST_OPEN,"open_left":${ol:-0},"opened":${od:-0}$ap}
 EOF
 		done
 		printf ']}\n'
@@ -2470,8 +2494,9 @@ report_system() {
 	[ -f /etc/openwrt_release ] && grep -E '^DISTRIB_(DESCRIPTION|TARGET|ARCH)=' /etc/openwrt_release
 	[ -f /etc/glversion ] && echo "GL.iNet firmware: $(cat /etc/glversion)"
 	[ -f /tmp/sysinfo/model ] && echo "model: $(cat /tmp/sysinfo/model)"
+	grep -q '>Tomato64</a>' "${LF_TOMATO_WWW:-/www}/about.asp" 2>/dev/null && echo "firmware: Tomato64"
 	if have "$nv"; then
-		for k in DD_BOARD os_version os_date buildno extendno firmver productid odmpid t_model_name sfe ctf_disable; do
+		for k in DD_BOARD os_version os_date buildno extendno firmver productid odmpid t_model_name sfe ctf_disable flow_offloading; do
 			v="$($nv get "$k" 2>/dev/null)"
 			# (Asus's "3.0.0.4" would be taken for an address, and hidden)
 			[ "$k" = firmver ] && v="$(echo "$v" | tr . _)"
@@ -2517,7 +2542,7 @@ report_zones() {
 		config_get g "$z" game ""
 		echo
 		echo "zone $a: $([ "$Z_ENABLED" = 1 ] && echo on || echo off), game ${g:-(none - its own ports)}, $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO${Z_PLATFORM:+, set up for $Z_PLATFORM}"
-		echo "  ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_TPORT:+ over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo "; against relays: UDP from $LF_RELAY_PORT on")"
+		echo "  ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_TPORT:+ over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo "; against relays: UDP from $LF_RELAY_PORT on but ${LF_RELAY_NOT% *}-${LF_RELAY_NOT#* }")"
 		for t in $LF_TYPES; do
 			eval "c=\"\${Z_RPORT_$t:+server \$Z_RPORT_$t }\${Z_LPORT_$t:+device \$Z_LPORT_$t }\${Z_PORT_$t:+either \$Z_PORT_$t}\""
 			[ -n "$c" ] && echo "  $t devices' own ports: $c"
@@ -2525,7 +2550,7 @@ report_zones() {
 		set -- $(echo $Z_DEV | lfawk addrs | awk '{ c[$1]++ } END { printf "%d %d %d %d", c["mac"], c["4"], c["6"], c["bad"] }')
 		echo "  devices: $(nwords $Z_DEV) (by MAC ${1:-0}, IPv4 ${2:-0}, IPv6 ${3:-0}$([ "${4:-0}" -gt 0 ] && echo ", not valid ${4:-0}"))$([ -n "$Z_DEVTYPE" ] && echo ", types: $(for t in $Z_DEVTYPE; do echo "${t#*=}"; done | awk '{ c[$1]++ } END { for (t in c) printf "%s%s %d", (n++ ? ", " : ""), t, c[t] }')")"
 		echo "  region: $(nwords $(echo "$Z_CIRCLES" | tr ';' ' ')) circle(s), $(nwords $Z_POLYGONS) polygon(s), $(nwords $Z_COUNTRIES) countr(y/ies) - where: left out; always allow $(nwords $Z_ALLOW), always block $(nwords $Z_BLOCK)"
-		echo "  forget servers not seen for $Z_EXPIRE days; open for server tests: $([ "$Z_BURST" -gt 0 ] && echo "$Z_BURST servers within $Z_BURST_WIN s open it for $Z_BURST_OPEN s" || echo off); lag simulator: $([ "$Z_LAG" = 1 ] && echo "on, $Z_LAG_DIR, +$Z_LAG_DELAY ms, jitter $Z_LAG_JITTER ms, loss $Z_LAG_LOSS %$([ -f "$LF_RUN/lag.$z.err" ] && echo " - not active: $(cat "$LF_RUN/lag.$z.err")")" || echo off)"
+		echo "  forget servers not seen for $Z_EXPIRE days; open for server tests: $([ "$Z_BURST" -gt 0 ] && echo "$Z_BURST servers within $Z_BURST_WIN s open it for $Z_BURST_OPEN s" || echo off); lag simulator: $([ "$Z_LAG" = 1 ] && echo "on, $Z_LAG_DIR, +$Z_LAG_DELAY ms, jitter $Z_LAG_JITTER ms, loss $Z_LAG_LOSS %$([ -f "$LF_RUN/lag.$z.err" ] && echo " - not active: $(cat "$LF_RUN/lag.$z.err")")$([ "$Z_LAG_DIR" = both ] && [ -s "$LF_RUN/lag.side" ] && awk '{ print " - all of it on the " $1 "load side, " $2 " has QoS or the bandwidth limiter" }' "$LF_RUN/lag.side")" || echo off)"
 		if [ -s "$LF_RUN/$z.counts" ]; then set -- $(cat "$LF_RUN/$z.counts"); else
 			set -- $(awk '{ c[$2]++ } END { printf "%d %d %d %d %d", NR, c["in"], c["out"] + c["relay"], c["pending"], c["unloc"] }' "$LF_RUN/$z.servers" 2>/dev/null)
 		fi
@@ -3190,7 +3215,7 @@ do_diag() {
 		zone_load "$z"
 		classify_zone "$z"
 		echo
-		echo "zone $z ($Z_LABEL): $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO, ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_PLATFORM:+ (for $Z_PLATFORM)}${Z_TPORT:+, over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo ", against relays: UDP from $LF_RELAY_PORT on")"
+		echo "zone $z ($Z_LABEL): $Z_MODE$([ "$Z_STRICT" = 1 ] && echo ', strict'), $Z_PROTO, ports: ${Z_RPORT:+server $Z_RPORT }${Z_LPORT:+device $Z_LPORT }${Z_PORT:+either $Z_PORT}${Z_PLATFORM:+ (for $Z_PLATFORM)}${Z_TPORT:+, over TCP too: server $Z_TPORT}$([ "$Z_RELAYS" = 1 ] && echo ", against relays: UDP from $LF_RELAY_PORT on but ${LF_RELAY_NOT% *}-${LF_RELAY_NOT#* }")"
 		[ "$Z_STRICT" = 1 ] && [ -f "$LF_RUN/$z.nets" ] && echo "  data centre networks inside its region: $(($(lines "$LF_RUN/$z.nets") - 1)) (a new server there gets through at once)"
 		for g in $Z_GROUPS; do
 			eval "echo \"  $g devices on their own ports: \$Z_GDEV_$g - ports: \${Z_RPORT_$g:+server \$Z_RPORT_$g }\${Z_LPORT_$g:+device \$Z_LPORT_$g }\${Z_PORT_$g:+either \$Z_PORT_$g}\""
@@ -3209,6 +3234,7 @@ do_diag() {
 # conntrack, where the system keeps it (empty when it doesn't)
 ct_file() {
 	local ct="${LF_CONNTRACK:-/proc/net/nf_conntrack}"
+	fw_ct
 	[ -r "$ct" ] || ct=/proc/net/ip_conntrack
 	[ -r "$ct" ] && echo "$ct"
 }
@@ -3356,9 +3382,10 @@ debug_system() {
 	[ -f /etc/openwrt_release ] && grep -E '^DISTRIB_(DESCRIPTION|TARGET|ARCH)=' /etc/openwrt_release
 	[ -f /etc/glversion ] && echo "GL.iNet firmware: $(cat /etc/glversion)"
 	[ -f /tmp/sysinfo/model ] && echo "model: $(cat /tmp/sysinfo/model)"
+	grep -q '>Tomato64</a>' "${LF_TOMATO_WWW:-/www}/about.asp" 2>/dev/null && echo "firmware: Tomato64"
 	# (only these few keys: the rest of nvram holds passwords)
 	if have "$nv"; then
-		for k in DD_BOARD os_version os_date buildno extendno firmver productid odmpid t_model_name sfe ctf_disable; do
+		for k in DD_BOARD os_version os_date buildno extendno firmver productid odmpid t_model_name sfe ctf_disable flow_offloading; do
 			v="$($nv get "$k" 2>/dev/null)"
 			[ -n "$v" ] && echo "nvram $k: $v"
 		done

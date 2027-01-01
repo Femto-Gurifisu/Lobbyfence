@@ -210,6 +210,13 @@ grep -qx "192.168.1.100" "$W/run/game.mip" && pass "MAC resolved to the device's
 inr nft list set inet lobbyfence z_game_mip4 | grep -q "192.168.1.100" && pass "resolved IP loaded for inbound matching" || fail "z_game_mip4 empty"
 python3 -c "import json,sys; z=json.load(open(sys.argv[1]))['zones'][0]; assert z['macs']==1 and '192.168.1.100' in z['devices'], z" "$W/run/status.json" \
 	&& pass "status.json lists the device's addresses" || fail "status.json devices"
+# the settings' number in the status (an open page in a second window goes by it): one more with a change
+no() { lf status >/dev/null; python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['conf'])" "$W/run/status.json"; }
+n1="$(no)"; n2="$(no)"; l="$(cfg get lobbyfence.game.label 2>/dev/null)"
+cfg set lobbyfence.game.label="Another name"; n3="$(no)"; cfg commit lobbyfence; n4="$(no)"
+[ "$n1" -ge 1 ] && [ "$n2" = "$n1" ] && [ "$n3" = "$n1" ] && [ "$n4" = $((n1 + 1)) ] \
+	&& pass "the settings' number: one more when a change is committed, not before" || fail "settings' number: $n1 $n2 $n3 $n4"
+[ -n "$l" ] && cfg set lobbyfence.game.label="$l" || cfg delete lobbyfence.game.label; cfg commit lobbyfence
 devs="$(lf devices)"
 python3 -c "import json,sys; d=json.loads(sys.argv[1]); m=sys.argv[2].lower(); e=[x for x in d if x['mac']==m]; assert e and '192.168.1.100' in e[0]['ipv4'], d" "$devs" "$LANMAC" \
 	&& pass "devices lists the console with its IP and MAC" || fail "devices: $devs"
@@ -891,6 +898,10 @@ cfg set lobbyfence.game.block_relays=1; cfg commit lobbyfence
 lf apply || fail "apply with block_relays"
 expect "block_relays: blocked on any high UDP port, Alibaba's and Amazon's" "166.117.234.156 blocked 75.2.96.95 blocked 139.95.29.134 blocked" "$(probe_port 33237 166.117.234.156 75.2.96.95 139.95.29.134)"
 expect "...on a low one they are not a relay's (other games' servers are there)" "166.117.234.156 ok 80.20.0.1 ok" "$(probe_port 7500 166.117.234.156 80.20.0.1)"
+# (RustDesk, a remote desktop program, reports to its own server on UDP 21116)
+inw python3 "$HERE/udp.py" serve 21116 & T7=$!; inw python3 "$HERE/udp.py" serve 21120 & T8=$!; sleep 0.5
+expect "...nor on RustDesk's, only on those next to them" "80.20.0.1 ok 80.20.0.1 blocked" "$(probe_port 21116 80.20.0.1) $(probe_port 21120 80.20.0.1)"
+kill $T7 $T8 2>/dev/null
 expect "...any other server on a high UDP port goes by its location, like on the zone's own ports" "80.20.0.1 blocked 45.10.0.1 ok" "$(probe_port 33237 80.20.0.1 45.10.0.1)"
 expect "...over TCP too, on a port as high as theirs: the relays and the servers outside" "166.117.234.156 blocked 75.2.96.95 blocked 80.20.0.1 blocked 45.10.0.1 ok" "$(tprobe 33237 166.117.234.156 75.2.96.95 80.20.0.1 45.10.0.1)"
 expect "...one the zone does not know is left alone there (another game's login)" "75.2.200.1 ok" "$(tprobe 33237 75.2.200.1)"

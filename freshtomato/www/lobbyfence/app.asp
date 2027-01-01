@@ -23,6 +23,8 @@
 <script>
 //	<% nvram('lan_ipaddr'); %>
 window.LF_TOKEN = (typeof nvram !== 'undefined' && nvram.http_id) || '';
+/* (the installer puts Tomato64 here on that) */
+window.LF_FIRMWARE = 'FreshTomato';
 </script>
 <style>
 :root { --lft-bg: #f4f6f9; --lft-card: #ffffff; --lft-text: #1f2933; --lft-muted: #626e7c; --lft-border: #d5dbe3;

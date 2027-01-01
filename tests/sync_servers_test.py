@@ -54,12 +54,14 @@ game valorant VALORANT
     check("Minecraft (players' own servers), Custom zones, their labels and a peer-to-peer game's players are left out",
           not any(x in after for x in ("98.10.20.30", "3.4.5.8", "3.4.5.9", "Riley")), added)
     check("a peer-to-peer game's own data-centre servers (login, matchmaking) go in",
-          "game sf6 Street Fighter 6\n3.4.5.6 40 -70 US 1794416301" in after and "game gta Rockstar Games\n3.4.5.7 40 -70 US 1794416301" in after, added)
+          "game sf6 Street Fighter 6\n3.4.5.6 40 -70 US 1794355200" in after and "game gta Rockstar Games\n3.4.5.7 40 -70 US 1794355200" in after, added)
     check("a listed game not in the list yet gets its own section",
-          "game valorant VALORANT\n3.120.9.9 50.11 8.68 DE 1794416301" in after, added)
-    check("exactly those lines are new", sorted(added) == sorted(["155.133.248.99 52.2961 4.9549 NL 1794416301",
-          "game valorant VALORANT", "3.120.9.9 50.11 8.68 DE 1794416301", "game sf6 Street Fighter 6", "3.4.5.6 40 -70 US 1794416301",
-          "game gta Rockstar Games", "3.4.5.7 40 -70 US 1794416301"]), added)
+          "game valorant VALORANT\n3.120.9.9 50.11 8.68 DE 1794355200" in after, added)
+    check("exactly those lines are new", sorted(added) == sorted(["155.133.248.99 52.2961 4.9549 NL 1794355200",
+          "game valorant VALORANT", "3.120.9.9 50.11 8.68 DE 1794355200", "game sf6 Street Fighter 6", "3.4.5.6 40 -70 US 1794355200",
+          "game gta Rockstar Games", "3.4.5.7 40 -70 US 1794355200"]), added)
+    check("what goes in tells the day a server was last seen, not the second somebody played on it",
+          all(int(l.split()[4]) % 86400 == 0 for l in added if not l.startswith("game ")), added)
     r = run(str(share))
     check("running it again adds nothing", (d / "files/usr/share/lobbyfence/servers.txt").read_text() == after, r.stdout)
     # the private form's answers, downloaded as .csv: each answer that holds a servers file
@@ -78,8 +80,8 @@ game valorant VALORANT
           r.returncode == 0 and "responses.csv answer 1:" in r.stdout and "responses.csv answer 3:" in r.stdout
           and "answer 2" not in r.stdout, r.stdout)
     check("from the answers only the new data-centre servers go in, under their game",
-          sorted(new2) == sorted(["155.133.248.120 52.2961 4.9549 NL 1794416301", "3.120.9.10 50.11 8.68 DE 1794416301",
-                                  "155.133.248.120 52.2961 4.9549 NL 1794416301"])   # once per game: Apex and Fortnite
+          sorted(new2) == sorted(["155.133.248.120 52.2961 4.9549 NL 1794355200", "3.120.9.10 50.11 8.68 DE 1794355200",
+                                  "155.133.248.120 52.2961 4.9549 NL 1794355200"])   # once per game: Apex and Fortnite
           and "73.12.44.9" not in after2, new2)
     check("it says to delete the answers afterwards", "Delete all responses" in r.stdout, r.stdout)
     # a zone set to the wrong game: another game's server, in a network this game has none in

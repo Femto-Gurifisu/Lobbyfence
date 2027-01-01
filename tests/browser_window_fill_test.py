@@ -96,7 +96,7 @@ def open_page(browser, name, framed=False):
     ctx.route("https://unpkg.com/maplibre-gl@*/dist/*.css", lambda r: r.fulfill(content_type="text/css", body="", headers=CORS))
     ctx.route("https://unpkg.com/maplibre-gl@*/dist/maplibre-gl-worker.mjs", lambda r: r.fulfill(content_type="text/javascript", body="", headers=CORS))
     ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json", body=json.dumps(bmt.FAKE_STYLE), headers=CORS))
-    ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.3"}', headers=CORS))
+    ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.4"}', headers=CORS))
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -187,8 +187,9 @@ def main():
                 check("...and a size that changed while a window was open", fills(b) and b["map"] > a["map"] + 150, [a, b])
                 page.set_viewport_size({"width": 800, "height": 1000})
                 page.wait_for_timeout(300)
-                narrow = page.evaluate("document.querySelector('.lf-app').style.getPropertyValue('--lf-maph')")
-                check("...a narrow window is left to the page's own sizes; no JavaScript errors", narrow == "" and not r.errs, [narrow, r.errs])
+                narrow = page.evaluate("(() => { const m = document.querySelector('.lf-mapwrap'); return [m.offsetHeight, m.offsetWidth, Math.round(innerHeight * 0.72)]; })()")
+                check("...a narrow window (the panel under the map) is left to the page's own sizes, the map no taller than wide; no JavaScript errors",
+                      abs(narrow[0] - max(440, min(narrow[1], narrow[2]))) <= 1 and not r.errs, [narrow, r.errs])
     print("ALL WINDOW FILL TESTS PASSED" if all(results) else "SOME WINDOW FILL TESTS FAILED")
     return 0 if all(results) else 1
 

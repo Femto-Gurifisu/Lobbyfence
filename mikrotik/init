@@ -1,0 +1,51 @@
+#!/bin/sh
+# LobbyFence for RouterOS (MikroTik) - the container's first program: starts LobbyFence, looks after
+# it once a minute, and stops it properly when RouterOS stops the container (that takes the rules
+# out of use at once) or when the router shuts down
+#
+# SPDX-License-Identifier: GPL-3.0-or-later
+LF="${LF_HOME:-/lobbyfence}/lobbyfence"
+STOP=""
+trap 'STOP=1' TERM INT QUIT
+# (what is started from here goes on: no need to ask init for the learning loop - see daemon_start)
+BY_INIT=1
+export BY_INIT
+"$LF" setup
+RUN="${LF_RUN:-/tmp/lobbyfence}"
+mkdir -p "$RUN"
+# the clock in LobbyFence's logs: the router's. (It changes with summer time - and a router that
+# finds out its time zone by itself knows it only a minute after it has started)
+TZ=""
+export TZ
+clock() {
+	local z
+	z="$("$LF" zone)"
+	[ -n "$z" ] && [ "$z" != "$TZ" ] || return 1
+	TZ="$z"
+	echo "$z" > "$RUN/tz"
+}
+n=0
+while [ -z "$STOP" ] && ! clock && [ "$n" -lt 5 ]; do n=$((n + 1)); sleep 2; done
+"$LF" names
+# (commands typed in RouterOS's terminal have the learning loop started from here: see daemon_start)
+trap '"$LF" wanted' USR1
+echo "$$" > "$RUN/init.pid"
+"$LF" start &
+while kill -0 "$!" 2>/dev/null; do wait "$!"; done
+echo "LobbyFence is running: $("$LF" url | sed 's/#.*//') (the full address is in the container's comment)"
+while [ -z "$STOP" ]; do
+	# (a router that has just started gets on the internet, and to know the time, in its first
+	# minutes: looked at more often then. A signal ends the wait early: that does no harm)
+	read -r up n < /proc/uptime
+	[ "${up%.*}" -lt 300 ] && n=10 || n=60
+	sleep "$n" &
+	wait "$!"
+	kill "$!" 2>/dev/null
+	[ -z "$STOP" ] || break
+	clock && "$LF" reload
+	"$LF" names
+	"$LF" watchdog
+done
+rm -f "$RUN/init.pid"
+"$LF" shutdown
+echo "LobbyFence has stopped"

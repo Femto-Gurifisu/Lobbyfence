@@ -44,6 +44,7 @@ PAGES = [
     "freshtomato/www/lobbyfence.asp",
     "ddwrt/www/index.html",
     "unifi/www/index.html",
+    "mikrotik/www/index.html",
 ]
 
 # _('...') - and N_('...'): text translated later, where it is used (the games' names)

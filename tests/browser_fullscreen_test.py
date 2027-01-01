@@ -26,6 +26,16 @@ ON_TOP = """(sel) => { const m = [ ...document.querySelectorAll(sel) ].filter(e 
     return e && (m.contains(e) || e === m) ? 'shown' : 'covered by ' + (e ? e.tagName + '.' + String(e.className).slice(0, 40) : 'nothing'); }"""
 
 
+def into_view(q):
+    # (the panel is written anew with every look at the router: a button can be another one a moment later)
+    for left in (2, 1, 0):
+        try:
+            return q.scroll_into_view_if_needed()
+        except Exception as e:
+            if not left or "not attached" not in str(e):
+                raise
+
+
 def run(name, context, frame=False):
     class Phone(base.Router):
         CONTEXT = context
@@ -44,7 +54,7 @@ def run(name, context, frame=False):
         f.add_style_tag(content=THEME)
         tap = (lambda q: q.tap()) if context.get("has_touch") else (lambda q: q.click())
         full = win.get_by_role("button", name="Full screen", exact=True)
-        full.scroll_into_view_if_needed()
+        into_view(full)
         tap(full)
         page.wait_for_timeout(700)
         real = f.evaluate("!!document.fullscreenElement")
@@ -52,7 +62,7 @@ def run(name, context, frame=False):
         bad, left = [], []
         for title, sel in WINDOWS:
             b = win.locator(sel).first
-            b.scroll_into_view_if_needed()
+            into_view(b)
             tap(b)
             page.wait_for_timeout(350)
             got = f.evaluate(ON_TOP, "#modal_overlay .modal")
@@ -81,7 +91,7 @@ def run(name, context, frame=False):
         page.wait_for_timeout(500)
         check(name + ": Exit full screen leaves it", f.evaluate("!document.fullscreenElement && !document.querySelector('.lf-app').classList.contains('lf-full')"))
         full = win.get_by_role("button", name="Full screen", exact=True)
-        full.scroll_into_view_if_needed()
+        into_view(full)
         tap(full)
         page.wait_for_timeout(500)
         f.evaluate("document.fullscreenElement && document.exitFullscreen()")      # (Esc, or a phone's way back)

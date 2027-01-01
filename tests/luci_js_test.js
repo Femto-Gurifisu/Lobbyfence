@@ -45,9 +45,9 @@ const stubs = {
 	rpc: { declare: () => () => Promise.resolve({}) }, poll: { add() {} },
 	network: { getHostHints: () => Promise.resolve(null) }
 };
-const HELPERS = [ 'edgeNames', 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
+const HELPERS = [ 'edgeNames', 'countryPlaces', 'NAMES_FIRST', 'NAMES_LAST', 'readableSize', 'nameSize', 'nameGrow', 'drawRatio', 'softwareGl', 'frameTime', 'crispText', 'crispNames', 'distanceKm', 'circleMerc', 'inCircle', 'circleReach', 'circlePoint', 'circleThrough', 'circleCoverKm', 'circleHandle', 'circleShape', 'circleBounds', 'wrapLon', 'parseCircles', 'formatCircle', 'parseServers',
 	'validAddress', 'parsePorts', 'portRanges', 'inRanges', 'rangesSize', 'rangesText', 'playedMinutes', 'portsShareText', 'seenOnMap', 'peerGame', 'inServerNetwork', 'inNetworks', 'RELAY_NETWORKS', 'RELAY_PORTS', 'newerVersion', 'sectionName', 'createZone', 'loadMaplibre', 'importModule', 'MAPLIBRE_BASES',
-	'themedStyle', 'drawableNames', 'readableLabels', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
+	'themedStyle', 'drawableNames', 'readableLabels', 'inkOn', 'rasterStyle', 'addStateLayers', 'STATE_SETS', 'themeFx', 'THEMES', 'THEME_ORDER', 'mapPlaces', 'iceEdge', 'clearSea', 'SKY_PARTS', 'skyBack', 'DEFAULT_THEME', 'flag', 'ago', 'ringBounds',
 	'PRESETS', 'PRESET_GROUPS', 'DEFAULT_PRESET', 'presetById', 'presetSummary', 'burstAdvice', 'presetOn', 'needsPlatform', 'PLATFORMS', 'isMac', 'validDevice',
 	'mercY', 'normalizePolygon', 'inPolygon', 'parsePolygons', 'formatPolygon', 'v4num', 'v6groups', 'cidrMatch', 'inList',
 	'edgeKind', 'alignedKind', 'straightenPolygon', 'mercArea', 'satelliteStyle', 'useCachedMapTiles', 'globeOverview',
@@ -306,12 +306,14 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 			assert(p.burst == null, id + ': general advice');
 		});
 	});
-	await check('Marvel Rivals: its ports on a PlayStation, filtered over TCP too, relays always blocked - in a new zone and with the game', () => {
-		const p = h.presetById('marvelrivals'), ps = h.presetOn(p, 'ps');
+	await check('Marvel Rivals: its ports on a PC and on a PlayStation, filtered over TCP too, relays always blocked - in a new zone and with the game', () => {
+		const p = h.presetById('marvelrivals'), ps = h.presetOn(p, 'ps'), pc = h.presetOn(p, 'pc');
 		const TCP = [ '7700-7799', '8800-8899' ];
 		assert.deepStrictEqual([ p.proto, p.remote, p.tcp, p.relays ], [ 'udp', [ '1024-65535' ], TCP, true ]);
 		assert.deepStrictEqual([ ps.remote, ps.tcp, ps.relays, ps.wide ], [ [ '7700-7799', '9900-9999' ], TCP, true, false ]);
-		[ p, ps ].forEach((x) => assert(/over TCP too: 7700-7799, 8800-8899/.test(h.presetSummary(x)) && /relays are blocked: every server on a UDP port from 10000 on/.test(h.presetSummary(x)), h.presetSummary(x)));
+		assert.deepStrictEqual([ pc.remote, pc.tcp, pc.relays, pc.wide ], [ [ '5500-5599', '7700-7799', '9900-9999' ], TCP, true, false ]);
+		assert.deepStrictEqual(h.presetOn(p, 'xbox').remote, [ '1024-65535' ]);
+		[ p, ps, pc ].forEach((x) => assert(/over TCP too: 7700-7799, 8800-8899/.test(h.presetSummary(x)) && /relays are blocked: every server on a UDP port from 10000 on/.test(h.presetSummary(x)), h.presetSummary(x)));
 		const u = fakeUci({ globals: { '.name': 'globals', '.type': 'globals', enabled: '0' } });
 		const sid = h.createZone(u, { label: 'Marvel Rivals', device: '10.0.0.5', remotePorts: ps.remote, game: 'marvelrivals', platform: 'ps' });
 		assert.deepStrictEqual([ u.secs[sid].tcp_port, u.secs[sid].block_relays, u.secs[sid].allow_ip ], [ TCP, '1', undefined ]);
@@ -642,7 +644,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 	await check('new themes start on the globe without clamping a polar view to flat-map limits', () => {
 		for (const theme of [ 'light', 'winter', 'satellite' ]) {
 			for (const baseStyle of [ sample, null ]) {
-				const ctx = { theme: () => h.THEMES[theme], baseStyle, globe: true };
+				const ctx = Object.assign(Object.create(v), { theme: () => h.THEMES[theme], baseStyle, globe: true });
 				assert.deepStrictEqual(v.styleFor.call(ctx).projection, { type: 'globe' });
 				ctx.globe = false;
 				assert.strictEqual(v.styleFor.call(ctx).projection, undefined);
@@ -746,7 +748,7 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		[ 'highway-shield-non-us', 'highway-shield-us-interstate', 'road_shield_us' ].forEach((id) => {
 			const base = { version: 8, sources: {}, layers: [ { id, type: 'symbol', layout: { 'text-field': '{ref}', 'icon-image': 'road_3', 'text-font': [ 'Noto Sans Regular' ] } } ] };
 			h.THEME_ORDER.filter((k) => h.THEMES[k].map).forEach((k) => {
-				const l = h.themedStyle(base, h.THEMES[k]).layers[0];
+				const l = h.themedStyle(base, h.THEMES[k]).layers.find((x) => x.id === id);
 				assert.strictEqual(l.paint['text-color'], '#17181b', k);
 				assert(!l.paint['text-halo-width'] && !l.paint['text-halo-color'], k + ' no rim');
 				assert(!('text-transform' in l.layout) && !('text-letter-spacing' in l.layout), k + ': fits its sign');
@@ -841,7 +843,8 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(ctx.saving, false);
 	});
 	await check('Satellite replaces Slate; satellite style keeps only borders and place names', () => {
-		assert.deepStrictEqual(h.THEME_ORDER, [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ]);
+		assert.deepStrictEqual(h.THEME_ORDER, [ 'winter', 'midnight', 'satellite', 'light', 'galaxy', 'spiral', 'nebula', 'antarctica', 'cyberpunk', 'storm', 'arcade', 'pirate', 'terminal' ]);
+		assert.deepStrictEqual(Object.keys(h.THEMES).sort(), h.THEME_ORDER.slice().sort(), 'every one of them in the list');
 		assert(!h.THEMES.sonar && !h.THEMES.neon, 'Sonar and Neon left out');
 		assert(!h.THEMES.blood, 'Blood theme removed');
 		assert(!h.THEMES.slate);
@@ -1094,10 +1097,195 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		assert.strictEqual(h.readableLabels({ layers: [ layer(10) ] }, 12, 1).layers[0].layout['text-size'], 12);
 		assert(!('text-size' in h.readableLabels({ layers: [ { id: 'i', type: 'symbol', layout: { 'icon-image': 'x' } } ] }, 12, 1).layers[0].layout));
 		h.readableLabels({ layers: [ { id: 'l', type: 'line' }, { id: 's', type: 'symbol' } ] }, 12, 1);
-		// a big map has the room for a size up
-		const base = { version: 8, sources: {}, layers: [ layer(grow, { 'text-font': [ 'Noto Sans Bold' ] }) ] };
-		const at = (w) => v.styleFor.call({ theme: () => h.THEMES.midnight, baseStyle: base, globe: false, mapWrap: { clientWidth: w } }).layers.find((l) => l.id === 'a').layout['text-size'][4];
-		assert.deepStrictEqual([ at(1000), at(1499), at(1500), at(2400) ], [ 11, 11, 12, 12 ]);
+		// what has little room keeps a smaller size: a road's number on its sign, a street's name, a state's short form;
+		// seas and continents, spaced out, look a size larger as it is
+		const size = (id, more) => h.readableSize(Object.assign(layer(10, more), { id }), 15, 1.12);
+		assert.deepStrictEqual([ size('a'), size('a', { 'icon-image': 'us-interstate' }), size('a', { 'symbol-placement': 'line' }), size('lf-state-labels'), size('lf-state-extra'), size('a', { 'text-letter-spacing': 0.2 }) ],
+			[ 15, 12, 13, 13, 13, 14 ]);
+		assert.strictEqual(h.readableSize({ id: 'l', type: 'line', layout: {} }, 12, 1), null);
+	});
+	await check('the names grow with the map: 15 pixels where a 1440p screen shows the whole world, not 12', () => {
+		assert.deepStrictEqual([ 128, 530, 830, 1195, 1319, 1739, 4000 ].map(h.nameSize), [ 11, 11, 12, 14, 15, 17, 18 ]);
+		assert.deepStrictEqual([ 11, 12, 15, 18 ].map((n) => +h.nameGrow(n).toFixed(2)), [ 1, 1, 1.12, 1.24 ]);
+		const base = { version: 8, sources: {}, layers: [ { id: 'a', type: 'symbol', layout: { 'text-field': '{name}', 'text-size': [ 'interpolate', [ 'linear' ], [ 'zoom' ], 1, 9, 4, 17 ], 'text-font': [ 'Noto Sans Bold' ] } } ] };
+		const page = (w, H, more) => Object.assign(Object.create(v), { theme: () => h.THEMES.midnight, baseStyle: base, globe: false, fill: false, map: null, panelHidden: true, mapNode: { clientWidth: w, clientHeight: H } }, more);
+		const at = (w, H, more) => page(w, H, more).styleFor().layers.find((l) => l.id === 'a').layout['text-size'];
+		assert.deepStrictEqual([ [ 800, 440 ], [ 1868, 690 ], [ 2080, 989 ], [ 2508, 1092 ], [ 2560, 1440 ] ].map((q) => at(q[0], q[1])[4]), [ 11, 12, 14, 15, 17 ]);
+		assert.deepStrictEqual(at(2508, 1092), [ 'interpolate', [ 'linear' ], [ 'zoom' ], 1, 15, 4, 19 ]);
+		assert.strictEqual(at(2508, 1092, { fill: true })[4], 18, 'the world from side to side: larger still');
+		// (the panel covers a part of the map: known before there is a map)
+		const old = global.getComputedStyle; global.getComputedStyle = () => ({ position: 'absolute' });
+		assert.strictEqual(page(2508, 1092, { panelHidden: false, panelNode: { offsetWidth: 470 } }).viewSize().W, 2028);
+		global.getComputedStyle = old;
+	});
+	await check('...and again when the map has changed size, once it has settled: only then', async () => {
+		const set = [], base = { version: 8, sources: {}, layers: [ { id: 'a', type: 'symbol', layout: { 'text-field': '{name}', 'text-size': 9, 'text-font': [ 'Noto Sans Bold' ] } }, { id: 'gone', type: 'symbol', layout: { 'text-field': 'x', 'text-size': 9 } } ] };
+		const page = Object.assign(Object.create(v), { theme: () => h.THEMES.midnight, baseStyle: base, globe: false, fill: false, map: null, panelHidden: true, styleReady: true, mapNode: { clientWidth: 2508, clientHeight: 1092 } });
+		page.styleFor();
+		page.map = { getPadding: () => ({ right: 0 }), getLayer: (id) => id !== 'gone', setLayoutProperty: (id, k, x) => set.push([ id, k, x ]) };
+		const settled = () => new Promise((r) => setTimeout(r, 330));
+		page.sizeNames(); await settled(); assert.deepStrictEqual(set, [], 'the same size: nothing to do');
+		page.mapNode = { clientWidth: 2560, clientHeight: 1440 }; page.sizeNames(); page.sizeNames(); page.sizeNames();
+		assert.deepStrictEqual(set, [], 'not while it is still changing'); await settled(); assert.deepStrictEqual(set, [ [ 'a', 'text-size', 17 ] ]);
+		page.mapNode = { clientWidth: 0, clientHeight: 0 }; page.sizeNames(); await settled(); assert.strictEqual(set.length, 1, 'a map out of sight: as it was');
+	});
+	await check('a country\'s name has more than one place, so France, Germany, Japan and Egypt are on the whole world\'s map', () => {
+		const sym = (id, layout, extra) => Object.assign({ id, type: 'symbol', 'source-layer': 'place', layout: Object.assign({ 'text-field': '{name}' }, layout) }, extra);
+		const st = h.edgeNames(h.countryPlaces({ layers: [ sym('label_country_1', {}), sym('label_city', {}), sym('country-own', { 'text-anchor': 'top' }), sym('country_flag', { 'icon-image': 'x' }), sym('country_line', {}, { 'source-layer': 'boundary' }) ] }));
+		const o = st.layers.map((l) => l.layout);
+		assert(!('text-anchor' in o[0]) && !('text-offset' in o[0]), 'one or the other, not both: ' + Object.keys(o[0]));
+		[ 1, 2, 3, 4 ].forEach((i) => assert(!('text-variable-anchor-offset' in o[i]) && !('symbol-sort-key' in o[i]), st.layers[i].id));
+		assert('text-anchor' in o[1], 'the others: beside the map\'s sides as before');
+		// what MapLibre makes of it: at a zoom, for a country at a place
+		const val = (e, z, iso, lon, lat) => {
+			if (!Array.isArray(e)) return e;
+			const go = (x) => val(x, z, iso, lon, lat);
+			if (e[0] === 'literal') return e[1];
+			if (e[0] === 'within') return inRing(e[1].coordinates[0], lon, lat);
+			if (e[0] === 'case') { for (let i = 1; i < e.length - 1; i += 2) if (go(e[i])) return go(e[i + 1]); return go(e[e.length - 1]); }
+			if (e[0] === 'match') { for (let i = 2; i < e.length - 1; i += 2) if ([].concat(e[i]).includes(iso)) return go(e[i + 1]); return go(e[e.length - 1]); }
+			if (e[0] === 'step') { let x = e[2]; for (let i = 3; i < e.length; i += 2) if (z >= e[i]) x = e[i + 1]; return go(x); }
+			throw new Error(e[0]);
+		};
+		const at = (z, iso, lon, lat) => val(o[0]['text-variable-anchor-offset'], z, iso, lon, lat), key = (iso) => val(o[0]['symbol-sort-key'], 1, iso);
+		const ANCHORS = [ 'center', 'left', 'right', 'top', 'bottom' ], all = at(1, 'BR', -53, -10);
+		assert.deepStrictEqual(all.slice(0, 6), [ 'center', [ 0, 0 ], 'top', [ 0, 0.3 ], 'bottom', [ 0, -0.3 ] ], 'its point first');
+		for (const iso of [ 'BR', 'GB', 'FR', 'SA', 'PH', 'KR', 'JP', 'IT', 'EG', 'CL', 'VN', 'SE', undefined ])
+			for (const z of [ 0, 1, 3 ]) {
+				const l = at(z, iso, 10, 45);
+				assert(l.length >= 6 && l.length % 2 === 0, iso + ' ' + l.length);
+				// (pairs of a place and how far from the point, in the type's size: never far from it)
+				for (let i = 0; i < l.length; i += 2) assert(ANCHORS.includes(l[i]) && l[i + 1].length === 2 && Math.abs(l[i + 1][0]) <= 1.4 && Math.abs(l[i + 1][1]) <= 1.8, iso + ' ' + JSON.stringify(l.slice(i, i + 2)));
+			}
+		// Britain's a bit up, France's and Saudi Arabia's a bit down: room for the name between them
+		assert.deepStrictEqual([ at(1, 'GB', -3, 54)[0], at(1, 'FR', 2, 46)[0], at(1, 'SA', 42, 25)[0], at(1, 'DE', 10, 51)[0] ], [ 'bottom', 'top', 'top', 'center' ]);
+		assert(at(1, 'EG', 29, 26).slice(-2)[0] === 'bottom' && at(1, 'JP', 139, 36).slice(-2)[0] === 'top');
+		// near the map's sides towards its middle, zoomed in on its point alone
+		assert.deepStrictEqual(at(1, 'FJ', 178, -17), [ 'right', [ 0, 0 ] ]); assert.deepStrictEqual(at(1, 'TO', -175, -20), [ 'left', [ 0, 0 ] ]);
+		assert.deepStrictEqual(at(1, 'NZ', 172.8, -41.5).slice(0, 2), [ 'center', [ -0.7, 0 ] ]); assert.deepStrictEqual(at(0, 'NZ', 172.8, -41.5), [ 'right', [ 0, 0 ] ]);
+		assert.deepStrictEqual([ at(4, 'JP', 139, 36), at(6, 'FJ', 178, -17) ], [ [ 'center', [ 0, 0 ] ], [ 'center', [ 0, 0 ] ] ]);
+		assert.deepStrictEqual([ 'US', 'CN', 'DE', 'KE', 'JP', 'BE' ].map(key), [ 0, 0, 0, 1, 1, 2 ], 'who comes first when there is not enough room');
+		assert(h.NAMES_FIRST.every((c) => !h.NAMES_LAST.includes(c)) && new Set(h.NAMES_FIRST.concat(h.NAMES_LAST)).size === h.NAMES_FIRST.length + h.NAMES_LAST.length);
+	});
+	await check('the map drawn twice as fine as a PC\'s screen, not on a phone, without a graphics chip or past what one should fill', () => {
+		// (exactly twice or not at all: anything between - Borderless, 1.84 times - blurred the names)
+		assert.deepStrictEqual([ [ 2508, 1092, 1 ], [ 1868, 690, 1 ], [ 2560, 1275, 1 ], [ 2560, 1440, 1 ] ].map((q) => h.drawRatio(q[0], q[1], q[2], false)), [ 2, 2, 2, 2 ]);
+		assert.deepStrictEqual([ [ 3788, 1750, 1 ], [ 1996, 820, 1.25 ], [ 1868, 690, 1.1 ], [ 2508, 1092, 1.5 ], [ 1440, 800, 2 ], [ 390, 540, 3 ], [ 0, 0, 1 ] ].map((q) => h.drawRatio(q[0], q[1], q[2], false)), [ null, null, null, null, null, null, null ]);
+		assert.strictEqual(h.drawRatio(2508, 1092, 1, true), null);
+		const canvas = (name, unmasked) => ({ getContext: (t) => (t !== 'webgl2' ? null : { RENDERER: 1, getParameter: (k) => (k === 1 ? name : unmasked), getExtension: () => (unmasked ? { UNMASKED_RENDERER_WEBGL: 2 } : null) }) });
+		assert.deepStrictEqual([ canvas('WebKit WebGL', 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Direct3D11)'), canvas('NVIDIA GeForce GTX 980, or similar'), canvas('WebKit WebGL', null),
+			canvas('WebKit WebGL', 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)'), canvas('llvmpipe, or similar'), canvas('WebKit WebGL', 'ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)'),
+			{ getContext: () => null } ].map(h.softwareGl), [ false, false, false, true, true, true, true ]);
+		// set when it changes, taken back when it no longer fits (null: MapLibre's own); a new resolution is a new
+		// size to MapLibre, and calls it again from inside
+		const set = [], page = Object.assign(Object.create(v), { slowGl: false, mapNode: { clientWidth: 2508, clientHeight: 1092 } });
+		page.map = { getCanvas: () => ({ getContext: () => null }), setPixelRatio: (r) => { set.push(r); page.sharpen(); } };
+		page.sharpen(); page.sharpen(); page.mapNode = { clientWidth: 3788, clientHeight: 1750 }; page.sharpen(); page.sharpen();
+		assert.deepStrictEqual(set, [ 2, null ]);
+		page.fineRatio = undefined; page.sharpen(); assert.deepStrictEqual(set, [ 2, null ], 'the screen\'s own from the start: nothing to set');
+		// a frame's time: the best of three, with the graphics chip done
+		const told = [], times = [ 0, 70, 100, 130, 200, 245 ], real = global.performance;
+		const map = { redraw: () => told.push('draw'), getCanvas: () => ({ getContext: () => ({ RGBA: 1, UNSIGNED_BYTE: 2, readPixels: () => told.push('read') }) }) };
+		Object.defineProperty(global.window, 'performance', { value: { now: () => times.shift() }, configurable: true });
+		try { assert.strictEqual(h.frameTime(map), 30); } finally { Object.defineProperty(global.window, 'performance', { value: real, configurable: true }); }
+		assert.deepStrictEqual(told, [ 'draw', 'read', 'draw', 'read', 'draw', 'read' ]);
+	});
+	await check('the names\' edges half as wide, once for each pixel of the screen: MapLibre\'s programs changed, and its own where that does not work', () => {
+		const text = 'uniform bool u_is_text;in vec2 v_data0;\n#define EDGE_GAMMA 0.105/u_device_pixel_ratio\nvoid main() {vec2 tex=v_data0.xy;float dist=texture(u_texture,tex).a;}';
+		const one = h.crispText(text, 1), two = h.crispText(text, 2);
+		assert.strictEqual(one, text.replace('0.105/', '0.050/'));
+		assert(two.includes('#define EDGE_GAMMA 0.100/u_device_pixel_ratio\n') && /tex=v_data0\.xy;if \(u_is_text\) \{vec2 lf_to=\(floor\(gl_FragCoord\.xy\/2\.0\)\+0\.5\)\*2\.0-gl_FragCoord\.xy;tex\+=dFdx\(tex\)\*lf_to\.x\+dFdy\(tex\)\*lf_to\.y;\}float dist/.test(two), two);
+		// another program's text, or one written another way (a later MapLibre): as it is, or the edge alone
+		[ 'void main() {}', text.replace('0.105', '0.2'), text.replace('EDGE_GAMMA', 'EDGE') ].forEach((t) => assert.strictEqual(h.crispText(t, 2), t));
+		assert.strictEqual(h.crispText(text.replace('v_data0.xy', 'v_data0.st'), 2), one.replace('v_data0.xy', 'v_data0.st'));
+		assert.strictEqual(h.crispText(text.replace('uniform bool u_is_text;', ''), 2), one.replace('uniform bool u_is_text;', ''));
+		// the graphics chip: takes the changed text; where it won't, MapLibre's own
+		const run = (takes) => {
+			const gl = { COMPILE_STATUS: 7, shaderSource(s, t) { s.text = t; }, compileShader(s) { s.ok = takes(s.text); s.times = (s.times || 0) + 1; }, getShaderParameter: (s, k) => k === 7 && s.ok };
+			let dropped = 0, again = 0;
+			const map = { painter: { programCache: { destroy: () => dropped++ } }, triggerRepaint: () => again++, getCanvas: () => ({ getContext: (t) => (t === 'webgl2' ? gl : null) }) };
+			const make = (t) => { const s = {}; gl.shaderSource(s, t); gl.compileShader(s); return [ s.text, s.ok, s.times ]; };
+			const out = [ 2, 1, 2 ].map((cell) => { h.crispNames(map, cell); return [ make(text), make('void main() {}') ]; });
+			assert.deepStrictEqual([ dropped, again ], [ 3, 3 ]);
+			return out;
+		};
+		const plain = [ 'void main() {}', true, 1 ];
+		assert.deepStrictEqual(run(() => true), [ [ [ two, true, 1 ], plain ], [ [ one, true, 1 ], plain ], [ [ two, true, 1 ], plain ] ], 'and changed back and forth, never on top of each other');
+		assert.deepStrictEqual(run((t) => !t.includes('lf_to')), [ [ [ text, true, 2 ], plain ], [ [ one, true, 1 ], plain ], [ [ text, true, 2 ], plain ] ]);
+		// no way in (a later MapLibre): left alone
+		h.crispNames({ getCanvas: () => ({ getContext: () => null }) }, 2);
+		h.crispNames({ painter: {}, getCanvas: () => ({ getContext: () => { throw new Error('no'); } }) }, 2);
+	});
+	await check('Globe pressed with all of the world in view: the globe as large as the map, not a small ball in it', () => {
+		const run = (more, on) => {
+			let idle = null; const fits = [];
+			const page = Object.assign(Object.create(v), { applyProjection() {}, applyLimits() {}, renderRegions() {}, regionSec: null, fitWorldView: (a) => fits.push(a), map: { once: (ev, f) => { idle = f; } } }, more);
+			page.setGlobe(on); idle(); return fits;
+		};
+		assert.deepStrictEqual([ run({ fitWorld: true }, true), run({ fitWorld: false, atFloor: true }, true), run({ fitWorld: false, atFloor: false }, true) ], [ [ true ], [ true ], [] ]);
+		assert.deepStrictEqual([ run({ fitWorld: true, globe: true }, false), run({ fitWorld: false, globe: true }, false) ], [ [ false ], [] ]);
+	});
+	await check('every theme\'s panel in one solid colour: see-through ones would take the sharp edges from its text', () => {
+		Object.keys(h.THEMES).forEach((k) => assert(/^#[0-9a-f]{6}$/i.test(h.THEMES[k].ui.panel), k + ' ' + h.THEMES[k].ui.panel));
+	});
+	await check('places on the map for the effects: flat, on an endless map, on the globe, none without a map', () => {
+		const near = (a, b, e) => assert(Math.abs(a - b) <= (e || 0.01), a + ' is not ' + b);
+		const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) * 180 / Math.PI;
+		const flat = (c, k) => ({ getCenter: () => c, project: (p) => ({ x: 500 + (p[0] - c.lng) * k, y: 300 - (merc(p[1]) - merc(c.lat)) * k }) });
+		const v = { styleReady: true, globe: false, endless: false, map: flat({ lng: 10, lat: 20 }, 4) };
+		let P = h.mapPlaces(v, 600);
+		assert(!P.globe); near(P.world, 1440); near(P.left, 500 - 190 * 4);
+		[ [ 0, 0 ], [ -74, 40.7 ], [ 151.2, -33.9 ], [ 100, -70 ] ].forEach((q) => { const p = P.at(q[0], q[1]), m = v.map.project(q); near(p[0], m.x); near(p[1], m.y); assert(p[2]); });
+		near(P.at(0, 0, 30)[1], P.at(0, 0)[1] - 30);
+		// an endless map moved on past the date line: the place nearest its middle
+		Object.assign(v, { endless: true, map: flat({ lng: 170, lat: 0 }, 4) }); P = h.mapPlaces(v, 600);
+		near(P.at(-170, 0)[0], 500 + 20 * 4); near(P.at(151.2, 0)[0], 500 - 18.8 * 4);
+		// the globe: the middle in the middle, the other side out of sight, nothing on the ground past its edge - what stands high above it shows there
+		const globe = { getCenter: () => ({ lng: 10, lat: 0 }), project: (p) => { const H = 900, R = 250, D = 1 + H / R, l = (p[0] - 10) * Math.PI / 180, f = p[1] * Math.PI / 180, z = Math.cos(f) * Math.cos(l), q = H / (D - z); return { x: 500 + q * Math.cos(f) * Math.sin(l), y: 300 - q * Math.sin(f) }; } };
+		P = h.mapPlaces({ styleReady: true, globe: true, map: globe }, 600);
+		assert(P.globe); near(P.R, 250, 0.1); near(P.rim, 900 / Math.sqrt(4.6 * 4.6 - 1), 0.1);
+		[ [ 10, 0 ], [ 40, 30 ], [ -20, -45 ] ].forEach((q) => { const p = P.at(q[0], q[1]), m = globe.project(q); near(p[0], m.x, 0.2); near(p[1], m.y, 0.2); assert(p[2], 'in sight'); });
+		assert(!P.at(-170, 0)[2] && !P.at(100, 0)[2]); for (let lon = -180; lon < 180; lon += 5) assert(Math.hypot(P.at(lon, 0)[0] - 500, P.at(lon, 0)[1] - 300) <= P.rim + 0.1);
+		assert(P.at(100, 0, 40)[0] - 500 > P.rim, 'high above the edge');
+		[ {}, { map: globe }, { map: {}, styleReady: true }, { styleReady: true, map: { getCenter: () => ({ lng: 0, lat: 0 }), project: () => ({ x: 0, y: 0 }) } } ].forEach((x) => assert.strictEqual(h.mapPlaces(x, 600), null));
+	});
+	await check('the penguins keep to the coast', () => {
+		for (let lon = -14; lon <= 162; lon += 3) assert(h.iceEdge(lon) < -66 && h.iceEdge(lon) > -73, 'the coast at ' + lon);
+	});
+	await check('a backdrop behind the map: its sea see-through - and only the sea; the coasts without the date line\'s cut', () => {
+		const text = 'void main() {vec4 color=u_color;fragColor=color*opacity;}';
+		assert.strictEqual(h.clearSea(text, ''), text); assert.strictEqual(h.clearSea('fragColor=color*2.0;', '#03050f'), 'fragColor=color*2.0;', 'another program: as it is');
+		assert(h.clearSea(text, '#03050f').includes('fragColor=color*opacity;if (opacity==1.0 && distance(color,vec4(0.01176,0.01961,0.05882,1.0))<0.003) fragColor=vec4(0.0);}'), h.clearSea(text, '#03050f'));
+		const vb = { version: 8, sources: { openmaptiles: { type: 'vector' } }, layers: [ { id: 'background', type: 'background', paint: {} }, { id: 'water', type: 'fill', source: 'openmaptiles', 'source-layer': 'water', paint: {} }, { id: 'road', type: 'line', source: 'openmaptiles', 'source-layer': 'transportation', paint: {} } ] };
+		const back = h.THEME_ORDER.filter((k) => h.THEMES[k].back);
+		assert.deepStrictEqual(back, [ 'spiral', 'nebula' ]);
+		back.forEach((k) => {
+			const t = h.THEMES[k], st = h.themedStyle(vb, t), ids = st.layers.map((l) => l.id), by = (id) => st.layers.find((l) => l.id === id);
+			assert(h.SKY_PARTS[t.back], k + ' has a picture'); assert.strictEqual(by('background').paint['background-opacity'], t.map.glass);
+			assert.strictEqual(by('water').paint['fill-color'], t.map.water);
+			assert.deepStrictEqual(ids.slice(0, 8), [ 'background', 'water', 'lf-coast-glow', 'lf-coast', 'lf-dateline0', 'lf-dateline1', 'lf-dateline2', 'lf-dateline3' ]);
+			[ 0, 1, 2, 3 ].forEach((i) => { const l = by('lf-dateline' + i); assert(l.type === 'fill' && l.paint['fill-color'] === t.map.water && l.paint['fill-antialias'] === false); st.sources[l.source].data.geometry.coordinates.forEach((q) => q[0].forEach((c) => assert(Math.abs(c[0]) <= 180 && Math.abs(c[0]) >= 178))); });
+			// nothing else in the sea's colour: it would let the backdrop through
+			assert.deepStrictEqual([ 'land', 'landuse', 'road', 'building', 'border' ].filter((x) => t.map[x] === t.map.water), []);
+		});
+		assert(!h.themedStyle(vb, h.THEMES.cyberpunk).layers.some((l) => /^lf-dateline/.test(l.id)), 'the other coasts as before');
+		// every name over a backdrop, which can be bright, has a dark rim - also those that are drawn bolder in their own colour elsewhere
+		const names = { version: 8, sources: {}, layers: [ [ 'water_name', 'Noto Sans Italic' ], [ 'place_town', 'Noto Sans Regular' ], [ 'label_country_1', 'Noto Sans Bold' ], [ 'label_city_capital', 'Noto Sans Bold' ] ].map((x) =>
+			({ id: x[0], type: 'symbol', layout: { 'text-field': '{name}', 'text-font': [ x[1] ] }, paint: { 'text-halo-width': 1 } })) };
+		back.forEach((k) => h.themedStyle(names, h.THEMES[k]).layers.forEach((l) => { const p = l.paint; assert(p['text-halo-color'] === h.THEMES[k].map.halo && p['text-halo-width'] === 2 && p['text-color'] !== p['text-halo-color'], k + ' ' + l.id); }));
+		assert.strictEqual(h.themedStyle(names, h.THEMES.antarctica).layers.find((l) => l.id === 'water_name').paint['text-halo-color'], h.THEMES.antarctica.map.waterLabel, 'the other styles as before');
+		assert(!('background-opacity' in h.themedStyle(vb, h.THEMES.midnight).layers[0].paint));
+		// ice: Antarctica and Greenland right on the land, under the sea; the other styles have none
+		const ice = h.themedStyle(vb, h.THEMES.antarctica); assert.deepStrictEqual(ice.layers.slice(0, 3).map((l) => l.id), [ 'background', 'lf-ice', 'water' ]); assert.strictEqual(ice.layers[1].paint['fill-color'], h.THEMES.antarctica.map.ice);
+		assert(!h.themedStyle(vb, h.THEMES.winter).layers.some((l) => l.id === 'lf-ice'));
+		// the map's programs are made anew when the sea has to be see-through, and when it no longer has to
+		const seen = [], page = Object.assign(Object.create(v), { slowGl: true, themeName: 'nebula', mapNode: { clientWidth: 900, clientHeight: 600 } });
+		const gl = { COMPILE_STATUS: 7, shaderSource(s, t) { s.text = t; }, compileShader() {}, getShaderParameter: () => true };
+		page.map = { getCanvas: () => ({ getContext: () => gl }), painter: { programCache: { destroy: () => seen.push('made anew') } }, triggerRepaint() {}, setPixelRatio: (r) => seen.push(r) };
+		const now = () => { const s = {}; gl.shaderSource(s, text); return s.text; };
+		page.sharpen(); page.sharpen(); assert.deepStrictEqual(seen, [ 'made anew' ]); assert(now().includes('fragColor=vec4(0.0)'));
+		page.themeName = 'midnight'; page.sharpen(); page.sharpen(); assert.deepStrictEqual(seen, [ 'made anew', 'made anew' ]); assert.strictEqual(now(), text);
+		assert.deepStrictEqual(h.skyBack('', {}), []);
 	});
 	await check('Storm and Retro arcade themes', () => {
 		[ 'storm', 'arcade' ].forEach((k) => { assert(h.THEMES[k].dark); assert.strictEqual(h.THEMES[k].fx, k); });
@@ -1217,6 +1405,32 @@ const inDrawn = (rings, lon, lat) => [ -360, 0, 360 ].some((k) => inRings(rings,
 		lists = { allow: [ '45.10.0.1', '9.9.9.9' ], block: [] };      // (another browser's change)
 		await pass(() => {});
 		assert.deepStrictEqual(v.rules, lists, 'the next refresh has the router\'s lists again');
+	});
+	await check('settings changed in another window: this page loads itself again, once nothing is in hand here', async () => {
+		const mine = [ { '.name': 'globals', '.type': 'globals', '.index': 0, enabled: '1' }, { '.name': 'z1', '.type': 'zone', '.index': 1, mode: 'monitor', circle: [ '40,8,500' ] } ];
+		let theirs, asked = 0, loads = 0, win = false;
+		document.body = { classList: { contains: () => win } };
+		const m = loadView('map.js', Object.assign({}, stubs, { uci: { get: () => null, sections: () => mine, callLoad: () => { asked++; return theirs === 'gone' ? Promise.reject(new Error('no answer')) : Promise.resolve(theirs); } } }));
+		const v = Object.assign(Object.create(m), { dirty: {}, app: null, full: false, status: {}, editingPanel: () => false, reloadPage: () => { loads++; } });
+		const see = async (no) => { v.status = no == null ? {} : { conf: no }; v.checkSettings(); await new Promise((ok) => setTimeout(ok, 2)); };
+		const copy = () => ({ z1: { mode: 'monitor', circle: [ '40,8,500' ], '.name': 'z1', '.type': 'zone', '.index': 7, '.anonymous': false }, globals: { enabled: '1', '.name': 'globals', '.type': 'globals' } });
+		await see(null); assert.strictEqual(asked, 0, 'an older LobbyFence on the router: no number, no question');
+		await see(4); await see(4); assert.strictEqual(asked, 0, 'the first number is where it starts');
+		theirs = copy(); await see(5); assert.deepStrictEqual([ asked, loads ], [ 1, 0 ], 'this page\'s own Save & Apply: the same settings');
+		await see(5); assert.strictEqual(asked, 1, 'and not asked again');
+		theirs = copy(); theirs.z1.mode = 'enforce'; theirs.z1.strict = '1';
+		for (const [ what, on, off ] of [ [ 'a moved shape', () => { v.dirty.z1 = true; }, () => { v.dirty = {}; } ], [ 'a save under way', () => { v.saving = true; }, () => { v.saving = false; } ],
+			[ 'a polygon being drawn', () => { v.drawMode = 'polygon'; }, () => { v.drawMode = null; } ], [ 'the full screen', () => { v.full = true; }, () => { v.full = false; } ],
+			[ 'a box being typed in', () => { v.editingPanel = () => true; }, () => { v.editingPanel = () => false; } ],
+			[ 'an open window (New zone...)', () => { win = true; }, () => { win = false; } ] ]) {
+			on(); await see(6); assert.deepStrictEqual([ asked, loads ], [ 1, 0 ], what + ' is not thrown away'); off();
+		}
+		theirs = 'gone'; await see(6); assert.deepStrictEqual([ asked, loads ], [ 2, 0 ], 'no answer: later');
+		theirs = {}; await see(6); assert.deepStrictEqual([ asked, loads ], [ 3, 0 ], 'an empty answer is none');
+		theirs = copy(); theirs.z1.mode = 'enforce'; await see(6); assert.deepStrictEqual([ asked, loads ], [ 4, 1 ], 'Monitor here, Enforce on the router');
+		theirs = copy(); theirs.z1.circle = [ '40,8,500', '1,2,3' ]; v.confSeen = 6; await see(7); assert.strictEqual(loads, 2, 'another shape');
+		theirs = copy(); delete theirs.z1; v.confSeen = 7; await see(8); assert.strictEqual(loads, 3, 'a zone deleted there');
+		delete document.body;
 	});
 	/* ---- Ports… -> Share these ports… (real numbers: five Overwatch matches on a PlayStation) */
 	const T0 = 1798012803, SEEN = [ [ 26523, 11804, 657, 949, 13, 28039 ], [ 26512, 9664, 279, 591, 13, 19328 ], [ 26507, 15287, 21, 1759, 20, 15359 ], [ 26574, 11059, 1173, 1530, 17, 11059 ],

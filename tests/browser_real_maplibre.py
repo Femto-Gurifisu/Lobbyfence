@@ -291,6 +291,85 @@ def main():
             return m.queryRenderedFeatures(p, { layers: ['lf-circle-fill'] }).length; })()""")
         check("real MapLibre: circle drawn", circ >= 1, circ)
 
+        # Names: the two changes are in the programs this MapLibre gives the graphics chip (a later one with another text:
+        # its names would be soft again), at the screen's own resolution and with the map drawn exactly twice as fine
+        # (characters the browser draws itself: no font files here)
+        crisp = page.evaluate("""async () => { const v = window.view, m = v.map, was = v.slowGl, wait = (ms) => new Promise((f) => setTimeout(f, ms)), out = [];
+            m.addSource('t-name', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [12, 52] } } });
+            m.addLayer({ id: 't-name', type: 'symbol', source: 't-name', layout: { 'text-field': '\u65e5\u672c', 'text-size': 30, 'text-allow-overlap': true }, paint: { 'text-color': '#ff0000' } });
+            for (const slow of [ true, false, true ]) {
+                v.slowGl = slow; v.sharpen(); await wait(1200);
+                const gl = m.getCanvas().getContext('webgl2'), ps = m.painter.programCache.programs, c = m.getCanvas(), n = m.getContainer();
+                const texts = Object.keys(ps).filter((k) => /^symbolSDF/.test(k)).map((k) => gl.getAttachedShaders(ps[k].program).map((s) => gl.getShaderSource(s)).filter((t) => /EDGE_GAMMA/.test(t))[0] || '');
+                m.redraw(); const px = new Uint8Array(4 * 80 * 60 * (slow ? 1 : 4)), q = m.project([12, 52]), k = slow ? 1 : 2;
+                gl.readPixels(Math.round((q.x - 40) * k), Math.round(c.height - (q.y + 30) * k), 80 * k, 60 * k, gl.RGBA, gl.UNSIGNED_BYTE, px);
+                let red = 0, soft = 0; for (let i = 0; i < px.length; i += 4) { const r = px[i], g = px[i + 1]; if (r > 235 && g < 25) red++; else if (r - g > 60) soft++; }
+                out.push({ edge: texts.map((t) => (/EDGE_GAMMA ?=? ?([^/]+)\\//.exec(t) || [])[1]), once: texts.map((t) => t.includes('lf_to')), size: [ c.width / n.clientWidth, c.height / n.clientHeight ], red: red / k / k, soft: Math.round(100 * soft / Math.max(1, red)) / 100, error: gl.getError() });
+            }
+            m.removeLayer('t-name'); m.removeSource('t-name'); v.slowGl = was; v.sharpen(); await wait(400); return out; }""")
+        check("real MapLibre: names with sharp edges, the map drawn exactly twice as fine where the graphics chip can", len(crisp) == 3
+              and all(o["edge"] and all(e == x for e in o["edge"]) and all(y == z for y in o["once"]) and o["size"] == [n, n] and o["red"] > 100 and not o["error"]
+                      for o, x, z, n in zip(crisp, ("0.050", "0.100", "0.050"), (False, True, False), (1, 2, 1))), crisp)
+
+        # The styles with a backdrop: the sea is see-through in what this MapLibre draws (a later one with another program: it
+        # would be plain dark), the land nearly solid, on the flat map and on the globe - and in the other styles all is solid
+        glass = page.evaluate("""async () => { const v = window.view, m = v.map, was = v.themeName, globe = v.globe, wait = (ms) => new Promise((f) => setTimeout(f, ms)), out = [];
+            const look = async (theme, onGlobe) => {
+                if (v.themeName !== theme) { v.applyTheme(theme); await wait(900); }
+                if (v.globe !== onGlobe) { v.setGlobe(onGlobe); await wait(1500); }
+                const sea = v.theme().map.water, box = (a, b) => ({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ [ [a, 30], [b, 30], [b, 60], [a, 60], [a, 30] ] ] } });
+                if (!m.getSource('t-sea')) { m.addSource('t-sea', { type: 'geojson', data: box(-30, 10) }); m.addLayer({ id: 't-sea', type: 'fill', source: 't-sea', paint: { 'fill-color': sea } }, m.getStyle().layers.find(l => l.type !== 'background').id); }
+                m.jumpTo({ center: [10, 45], zoom: 3 }); await wait(900); m.redraw();
+                const gl = m.getCanvas().getContext('webgl2'), c = m.getCanvas(), k = c.width / m.getContainer().clientWidth, at = (q) => { const p = m.project(q), d = new Uint8Array(4); gl.readPixels(Math.round(p.x * k), Math.round(c.height - p.y * k), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, d); return [...d]; };
+                out.push({ theme, globe: v.globe, sea: at([0, 45]), land: at([22, 45]), glass: v.theme().map.glass || 1, key: sea, error: gl.getError() });
+                m.removeLayer('t-sea'); m.removeSource('t-sea');
+            };
+            await look('nebula', false); await look('nebula', true); await look('spiral', false); await look('midnight', false);
+            v.applyTheme(was); await wait(900); if (v.globe !== globe) { v.setGlobe(globe); await wait(900); } return out; }""")
+        check("real MapLibre: a backdrop shows through the sea (not through the land), flat and on the globe; nowhere in the other styles",
+              len(glass) == 4 and all(o["sea"] == [0, 0, 0, 0] and abs(o["land"][3] - 255 * o["glass"]) <= 3 and not o["error"] for o in glass[:3])
+              and glass[1]["globe"] and glass[3]["sea"][3] == 255 and glass[3]["land"][3] == 255 and not glass[3]["error"], glass)
+
+        # ...and the pictures of space behind the map are laid out from the middle of the part of it in view - with the side panel, without, in the other
+        # Map size: the nebula's brightest star and the galaxy's bright heart are where they belong, over open sea
+        import io
+        from PIL import Image, ImageStat
+        page.add_style_tag(content="html.t-sky .lf-mapwrap > *:not(.lf-back), html.t-sky .lf-back canvas:last-child { visibility: hidden !important }")
+        page.evaluate("async () => { const v = window.view; window.__n = [v.themeName, v.globe, v.panelHidden, v.fill]; if (v.globe) { v.setGlobe(false); await new Promise((f) => setTimeout(f, 900)); } document.documentElement.classList.add('t-sky'); }")
+        hearts = []
+        for theme, hx, hy in (("nebula", .2335, .1055), ("spiral", -.0895, .0214)):
+            page.evaluate("(t) => window.view.applyTheme(t)", theme)
+            page.wait_for_function("document.querySelector('.lf-bk-live').style.opacity === ''", timeout=60000)
+            for shown, fill in ((True, False), (False, False), (False, True)):
+                at = page.evaluate("""async ([on, fill, galaxy]) => { const v = window.view, b = document.querySelector('.lf-back'); v.setPanel(on); v.setMapSize(fill); await new Promise((f) => setTimeout(f, 1500)); const w = b.clientWidth, h = b.clientHeight, X = (w - v.panelPad()) / 2,
+                    W = 512 * Math.pow(2, v.fitZoom()), Y = W <= h ? h - .553 * W : h / 2, U = galaxy ? W : Math.max(2.3 * W, 2.14 * Math.max(X, w - X), 2.18 * Math.max(Y, h - Y) * 2400 / 1263) / 2.3; return [X, Y, U, v.panelPad()]; }""", [shown, fill, theme == "spiral"])
+                im = Image.open(io.BytesIO(page.locator(".lf-back").screenshot())).convert("L")
+                x, y = int(at[0] + hx * at[2]), int(at[1] + hy * at[2])
+                spot = [round(ImageStat.Stat(im.crop((x + dx - 4, y - 4, x + dx + 5, y + 5))).mean[0]) for dx in (0, int(.2 * at[2]))]
+                hearts.append([theme, x, y, round(at[2]), at[3]] + spot)
+        page.evaluate("async () => { document.documentElement.classList.remove('t-sky'); const v = window.view, n = window.__n, wait = (ms) => new Promise((f) => setTimeout(f, ms)); v.setMapSize(n[3]); v.setPanel(!n[2]); v.applyTheme(n[0]); await wait(900); if (v.globe !== n[1]) { v.setGlobe(n[1]); await wait(900); } }")
+        check("real MapLibre: the nebula's star and the galaxy's heart in their places, with the panel and without, in both map sizes", all(x[5] > 150 and x[5] > x[6] + 40 for x in hearts)
+              and all(hearts[k][4] > 200 and hearts[k + 1][4] == 0 and hearts[k + 1][1] > hearts[k][1] + 100 and hearts[k + 2][3] > hearts[k + 1][3] for k in (0, 3)), hearts)
+
+        # The aurora: where it really is - the ring 67 degrees of magnetic latitude: over Canada far from the pole, over Siberia near it, in the south the other
+        # way round - and no light in between; on the globe over its far north and south, not in its middle
+        light = page.evaluate("""async () => { const v = window.view, m = v.map, was = v.themeName, globe = v.globe, wait = (ms) => new Promise((f) => setTimeout(f, ms)), now = performance.now, out = { base: [] };
+            if (v.globe) { v.setGlobe(false); await wait(900); } v.applyTheme('antarctica'); await wait(700); v.fitWorldView(false); await wait(500); let shift = 0; performance.now = () => now.call(performance) + shift;
+            const k = document.createElement('canvas'), look = () => { const c = document.querySelector('.lf-fx canvas'), w = k.width = c.clientWidth, h = k.height = c.clientHeight, g = k.getContext('2d', { willReadFrequently: true });
+                m.fire('move'); g.drawImage(c, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data; return (x, y) => x < 0 || y < 0 || x >= w || y >= h ? 0 : d[(Math.round(y) * w + Math.round(x)) * 4 + 1]; };
+            const base = {};
+            for (let i = 0; i < 10; i++) { shift = i * 47000; const at = look();
+                for (const [name, l0, l1, a, b] of [ ['north, Canada', -92, -54, 30, 84], ['north, Siberia', 88, 126, 30, 84], ['south of Australia', 88, 126, -84, -35], ['south of Chile', -92, -54, -84, -35], ['in between', -170, 170, 10, 45] ])
+                    for (let lon = l0; lon <= l1; lon += 2) for (let lat = a; lat <= b; lat += .5) { const p = m.project([lon, lat]); if (at(p.x, p.y) > 20) { base[name] = Math.min(base[name] === undefined ? 99 : base[name], lat); break; } } }
+            out.base = base; shift = 0;
+            v.setGlobe(true); await wait(1500); m.jumpTo({ center: [-20, 10] }); await wait(900); const mid = m.project([-20, 10]), up = m.project([-20, 55]); let inside = 0, top = 0;
+            for (let i = 0; i < 6; i++) { shift = i * 61000; const at = look(), R = mid.y - up.y; for (let a = 0; a < 360; a += 3) for (let r = 0; r < .8 * R; r += 6) inside = Math.max(inside, at(mid.x + r * Math.cos(a), mid.y + r * Math.sin(a))); for (let x = -R; x < R; x += 3) for (let y = 1.05 * R; y < 2 * R; y += 3) top = Math.max(top, at(mid.x + x, mid.y - y)); }
+            out.inside = inside; out.top = top; performance.now = now;
+            v.applyTheme(was); await wait(900); if (v.globe !== globe) { v.setGlobe(globe); await wait(900); } return out; }""")
+        want = {"north, Canada": (50, 64), "north, Siberia": (69, 83), "south of Australia": (-67, -50), "south of Chile": (-84, -69)}
+        check("real MapLibre: the aurora on its rings round the magnetic poles, nothing in between; on the globe too",
+              all(lo <= light["base"].get(k, 99) <= hi for k, (lo, hi) in want.items()) and "in between" not in light["base"] and light["inside"] <= 20 and light["top"] > 40, light)
+
         # Circles drawn as the router decides: round on the flat map (a user's recording: one grew as an oval, and past a
         # pole turned into a band with a line straight up the map; on the globe the poles showed dark spots)
         for name, c, views, extra in [] if os.environ.get("LF_SKIP_CIRCLES") else [
@@ -351,12 +430,99 @@ def main():
         check("real MapLibre: ...the flat map again: the sea past the world's edge", not bg["globe"] and bg["bg"] == bg["sea"], bg)
         check("real MapLibre: ...and labels fading in and out again", page.evaluate("window.view.map._fadeDuration") == 300)
 
+        # Map size, as it comes (a user's request): all of the world in view, Greenland's north to Antarctica, as big as
+        # that goes - on a map wider than the world is tall there is sea at both sides, as much on the left as on the right
+        # (all of it in the part of the map in view: the panel over the map's corner covers the rest, the map's padding)
+        allof = """() => { const m = window.view.map, c = m.getContainer(), w = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight;
+            const l = m.project([-180, 0]).x, r = m.project([180, 0]).x, t = m.project([0, 84]).y, b = m.project([0, -78]).y, side = m.getLayer('lf-side-fade');
+            const inside = t >= -1 && b <= h + 1 && l >= -w * 0.002 - 1 && r <= w * 1.002 + 1, big = Math.abs(b - t - h) < 2 || Math.abs(r - l - w) <= w * 0.002 + 1;
+            return { ok: inside && big && Math.abs((l + r) / 2 - w / 2) < 2, strip: Math.round(l), w, h, zoom: m.getZoom(), fit: window.view.fitWorld, fill: window.view.fill,
+                     side: side ? m.getLayoutProperty('lf-side-fade', 'visibility') : '' }; }"""
+        page.evaluate("window.view.fitWorldView(false)")
+        page.wait_for_timeout(500)
+        r = page.evaluate(allof)
+        check("real MapLibre: map size as it comes: Fit shows all of the world beside the panel (%dx%d), as big as that goes" % (r["w"], r["h"]),
+              r["ok"] and r["fit"] and r["fill"] is False and r["w"] < 1000, r)
+        page.evaluate("window.view.map.zoomTo(-2, { duration: 0 }, { originalEvent: {} })")
+        page.wait_for_timeout(300)
+        r2 = page.evaluate(allof)
+        check("real MapLibre: ...zoomed out as far as it goes by hand: the same", r2["ok"] and r2["fit"] is False and abs(r2["zoom"] - r["zoom"]) < 0.01, r2)
+        got = []
+        for at in ([-60, 70], [20, -60]):
+            page.evaluate("at => { const m = window.view.map; m.jumpTo({ center: at, zoom: 4 }); m.zoomTo(-2, { duration: 0 }, { originalEvent: {} }); }", at)
+            page.wait_for_timeout(300)
+            r2 = page.evaluate(allof)
+            got.append((r2["ok"], abs(r2["zoom"] - r["zoom"]) < 0.01))
+        far = page.evaluate("""(() => { const m = window.view.map, c = m.getContainer(), h = c.clientHeight, out = [];
+            for (const lat of [85, -85]) { m.jumpTo({ center: [0, lat], zoom: m.getMinZoom() + 0.6 }); out.push(m.unproject([200, lat > 0 ? 0 : h]).lat); } return out; })()""")
+        check("real MapLibre: ...also coming from the far north or south; zoomed in a little, the map goes up to the poles as ever",
+              got == [(True, True)] * 2 and far[0] > 84.9 and far[1] < -84.9, (got, far))
+        page.evaluate("window.view.map.zoomTo(-2, { duration: 0 }, { originalEvent: {} })")
+        for what, js in (("the panel folded away", "window.view.setPanel(false)"), ("borderless", "window.view.setBorderless(true)"),
+                         ("the panel back", "window.view.setPanel(true)"), ("borderless off", "window.view.setBorderless(false)")):
+            page.evaluate(js)
+            page.wait_for_timeout(900)
+            r = page.evaluate(allof)
+            check("real MapLibre: ...%s (%dx%d): all of it at once again%s" % (what, r["w"], r["h"], ", %d px of sea at each side" % r["strip"] if r["strip"] > 3 else ""),
+                  r["ok"] and (r["w"] < 1000 or r["strip"] > 150), r)
+        for size in ((3200, 1696), (2508, 1171), (1300, 1246), (820, 1100), (844, 390), (390, 844)):
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            page.wait_for_timeout(900)
+            r = page.evaluate(allof)
+            check("real MapLibre: ...a %dx%d window (map %dx%d): all of it" % (size + (r["w"], r["h"])), r["ok"], r)
+        page.set_viewport_size({"width": 900, "height": 1500})       # (the panel below the map: FreshTomato's narrow column on a tall window)
+        page.wait_for_timeout(900)
+        r = page.evaluate(allof)
+        tall = page.evaluate("[document.querySelector('.lf-mapwrap').offsetHeight, document.querySelector('.lf-mapwrap').offsetWidth]")
+        check("real MapLibre: ...a narrow, tall window (map %dx%d): all of it, and the map no taller than the world" % (r["w"], r["h"]), r["ok"] and tall[0] <= tall[1] + 1 and tall[0] > 600, (r, tall))
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(900)
+        check("real MapLibre: ...a phone held upright: no Map size in the View menu (both are the same there)",
+              page.evaluate("window.view.toggleViewMenu(true), !document.querySelector('.lf-msize') && !!document.querySelector('.lf-mitem')"))
+        page.evaluate("window.view.toggleViewMenu(false)")
+        # ...Satellite with sea at its sides: the photo fades into it - and zoomed in (Fiji, right at the photo's edge) nothing fades
+        page.set_viewport_size({"width": 2100, "height": 1000})
+        page.evaluate("window.view.setPanel(false); window.view.fitWorldView(false)")
+        page.locator(".lf-bar select").last.select_option("satellite")
+        for size in ((2100, 1000), (2142, 1301), (1500, 1040)):      # (the fade has to be all there at any zoom: 1.1, 1.6, 1.2)
+            page.set_viewport_size({"width": size[0], "height": size[1]})
+            page.wait_for_function("window.view.map.getLayer('satellite') && window.view.map.loaded() && window.view.map.areTilesLoaded()", timeout=15000)
+            page.wait_for_timeout(900)
+            r, s = page.evaluate(allof), side_seam(page)
+            check("real MapLibre: ...Satellite, a %dx%d window: the photo fades into the sea at its sides, no line (%d px of sea left and right)" % (size + (s["room"],)),
+                  r["ok"] and r["side"] == "visible" and s["room"] > 100 and s["step"] <= 3 and s["sea_off"] <= 1 and s["photo_off"] <= 2, (r, s))
+        page.set_viewport_size({"width": 2100, "height": 1000})
+        page.wait_for_timeout(900)
+        def fiji():
+            import io
+            from PIL import Image
+            page.evaluate("window.view.map.jumpTo({ center: [179, -17], zoom: 4 })")
+            page.wait_for_function("window.view.map.loaded() && window.view.map.areTilesLoaded()", timeout=15000)
+            page.wait_for_timeout(700)
+            g = page.evaluate("(() => { const m = window.view.map, c = m.getCanvas().getBoundingClientRect(), p = m.project([179.5, -25]); return [c.left + p.x, c.top + p.y, m.project([180, 0]).x - c.width]; })()")
+            im = Image.open(io.BytesIO(page.screenshot(clip={"x": g[0] - 3, "y": g[1], "width": 6, "height": 6}))).convert("RGB")
+            return max(abs(a - b) for a, b in zip(im.getpixel((3, 3)), SAT_TILE)), g[2]
+        d = fiji()
+        check("real MapLibre: ...zoomed in there: the photo to its very edge, nothing faded", d[0] <= 2 and abs(d[1]) < 2, d)
+        page.locator(".lf-bar select").last.select_option("midnight")
+        page.wait_for_function("!window.view.map.getLayer('satellite') && window.view.map.getLayer('lf-home')", timeout=15000)
+        page.set_viewport_size({"width": 1400, "height": 900})
+        page.evaluate("window.view.setPanel(true); window.view.fitWorldView(false)")
+        page.wait_for_timeout(900)
+        # ...and the other size, chosen in the View menu: shown at once, kept in this browser
+        page.evaluate("window.view.map.zoomTo(3, { duration: 0 }, { originalEvent: {} })")
         page.locator("button", has_text="View").click()
+        r = page.evaluate("[...document.querySelectorAll('.lf-msize .lf-mitem')].map(l => l.innerText.trim() + ':' + l.querySelector('input').checked)")
+        check("real MapLibre: View > Map size: the whole world, or filling the width", r == ["Whole world:true", "Fill the width:false"], r)
+        page.locator(".lf-menu").get_by_text("Fill the width").click()
+        page.wait_for_timeout(500)
+        r = page.evaluate(allof)
+        vo = page.evaluate("JSON.parse(localStorage.getItem('lobbyfence.viewopts')).size")
+        check("real MapLibre: ...Fill the width: shown at once (from side to side), and remembered", r["fill"] is True and r["fit"] is True and not r["ok"] and abs(r["strip"]) <= 2 and vo == "fill", (r, vo))
         page.locator(".lf-menu").get_by_text("Endless map").click()
         page.locator(".lf-menu").get_by_text("Country borders").click()
-        # Zoomed out as far as it goes, the world fills the part of the map in view from side to side (the panel over the
-        # map's corner covers the rest: the map's padding) - no empty strips at its sides, on any style (a user's request:
-        # Satellite looked like a smaller box in the middle). That is Fit's view too. Only a map far wider than tall (2.33
+        # "Fill the width": zoomed out as far as it goes, the world fills the part of the map in view from side to side - no
+        # empty strips at its sides, on any style. That is Fit's view too then. Only a map far wider than tall (2.33
         # to 1 and up) leaves sea at the sides: 2.7 of the world's 6.28 Mercator units, top to bottom, stay in view.
         whole = """() => { const m = window.view.map, c = m.getContainer(), w = c.clientWidth - (m.getPadding().right || 0), h = c.clientHeight;
             const l = m.project([-180, 0]).x, r = m.project([180, 0]).x, endless = window.view.endless, ws = r - l, most = h * 2 * Math.PI / 2.7;
@@ -408,9 +574,7 @@ def main():
             page.screenshot(path=str(SHOTS / "real-zoomout-phone.png"))
         page.set_viewport_size({"width": 1400, "height": 900})
         page.wait_for_timeout(900)
-        check("real MapLibre: no Whole world in the View menu (that is Fit, and zoomed out)",
-              page.evaluate("window.view.toggleViewMenu(true), [...document.querySelectorAll('.lf-menu .lf-mitem')].every(l => !/Whole world/.test(l.innerText))"))
-        page.keyboard.press("Escape")
+        page.evaluate("window.view.toggleViewMenu(false)")
         # Fit: the world from side to side of the part in view, and from top to bottom what there is room for: all of it, else
         # without Antarctica (down to 58 south), else without the far north too (at least 69 north to 51 south)
         seen = """() => { const m = window.view.map, c = m.getContainer(), pad = m.getPadding().right || 0;
@@ -576,6 +740,19 @@ def main():
         page.wait_for_timeout(400)
         r = page.evaluate(whole)
         check("real MapLibre: ...zoomed out again: as far as Fit", r[0], r)
+        # back to the whole world: on the globe there is no such choice, and it is there again when the globe goes
+        page.get_by_role("button", name="Globe").click()
+        page.wait_for_timeout(900)
+        r = page.evaluate("window.view.toggleViewMenu(true), !!document.querySelector('.lf-msize')")
+        page.evaluate("window.view.toggleViewMenu(false)")
+        page.get_by_role("button", name="Globe").click()
+        page.wait_for_timeout(900)
+        page.locator("button", has_text="View").click()
+        page.locator(".lf-menu").get_by_text("Whole world").click()
+        page.wait_for_timeout(500)
+        r = (r, page.evaluate(allof), page.evaluate("JSON.parse(localStorage.getItem('lobbyfence.viewopts')).size"))
+        check("real MapLibre: Whole world chosen again (no Map size on the globe): all of it at once, remembered", r[0] is False and r[1]["ok"] and r[1]["fit"] and r[2] == "whole", r)
+        page.evaluate("window.view.toggleViewMenu(false)")
         page.set_viewport_size({"width": 1400, "height": 900})
         page.evaluate("window.view.setBorderless(false); window.view.setPanel(true)")
         page.wait_for_timeout(900)

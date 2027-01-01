@@ -13,6 +13,7 @@ case "$fw" in
 	ipt) platform=freshtomato;;
 	merlin) platform=asuswrt-merlin;;
 	ddwrt|unifi) platform="$fw";;
+	ros) platform=mikrotik;;
 	*) exit 1;;
 esac
 [ "$fw" = nft ] || installer="$platform/install.sh"

@@ -46,7 +46,7 @@ config zone 'fn'
 	option mode 'enforce'
 	list device '192.168.1.30'
 """
-STATUS = {"version": "1.5.3", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
+STATUS = {"version": "1.5.4", "enabled": True, "active": True, "updated": 1, "interval": 20, "daemon": True,
           "geo": {"last_ok": 1, "pending": 0, "error": ""},
           "zones": [{"id": "z1", "label": "Z1", "enabled": True, "mode": "enforce", "strict": False, "region": True, "servers": 1,
                      "inside": 1, "outside": 0, "pending": 0, "unlocatable": 0, "packets": 10, "blocked": 0, "devices": ["192.168.1.23"], "macs": 0}]}
@@ -129,7 +129,7 @@ def main():
                           body="", headers={"Access-Control-Allow-Origin": "*"}))
                 ctx.route("https://tiles.openfreemap.org/**", lambda r: r.fulfill(content_type="application/json",
                           body=json.dumps(bmt.FAKE_STYLE), headers={"Access-Control-Allow-Origin": "*"}))
-                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.3"}',
+                ctx.route("https://api.github.com/**", lambda r: r.fulfill(content_type="application/json", body='{"tag_name": "v1.5.4"}',
                           headers={"Access-Control-Allow-Origin": "*"}))
 
                 url = "http://router.test" + path
@@ -206,6 +206,40 @@ def main():
                             want = tr("netem crashed on this DD-WRT build, so LobbyFence doesn't try it there again. Nothing was changed.")
                             check("ddwrt map, %s: netem crashed - not tried again, the crash shown" % lang,
                                   want and want in got["text"] and got["code"] == crash, [want, got])
+
+                        # QoS (or the bandwidth limiter) has one side's place for a queue: "both ways" is on the other one alone and
+                        # the page says so; with both taken, or the zone's own side, it says where the router switches them off
+                        def lag_state(direction, state):
+                            return page.evaluate("""([dir, st]) => { const v = window.__lfview, u = window.LF.uci;
+                                u.set('lobbyfence', 'z1', 'lag', '1'); u.set('lobbyfence', 'z1', 'lag_delay', '100'); u.set('lobbyfence', 'z1', 'lag_direction', dir);
+                                v.status.zones[0].lag = Object.assign({ on: true, dir: dir, delay: 100, jitter: 0, loss: 0, active: false, error: '', detail: '', side: '' }, st);
+                                v.pendingApply = false; v.saving = false; v.renderLag();
+                                const sec = document.querySelector('.lf-lag');
+                                const r = { text: sec.innerText, side: (sec.querySelector('.lf-lag-side') || {}).textContent || '', line: (sec.querySelector('strong') || {}).textContent || '',
+                                            help: sec.querySelector('.lf-laghelp').textContent };
+                                u.unset('lobbyfence', 'z1', 'lag_direction');
+                                u.set('lobbyfence', 'z1', 'lag', '0'); v.status.zones[0].lag = undefined; v.renderLag();
+                                return r; }""", [direction, state])
+                        for side, only, key in (("down", "download only", "QoS is using the upload, so all of the lag is on the download. Your ping goes up by the same amount."),
+                                                ("up", "upload only", "QoS or the bandwidth limiter is using the download, so all of the lag is on the upload. Your ping goes up by the same amount.")):
+                            got = lag_state("both", {"active": True, "side": side})
+                            check("%s map, %s: both ways on one side alone (%s) - said so, and why" % (fw, lang, side),
+                                  tr(key) and got["side"] == tr(key) and tr(only) in got["line"] and "100" in got["line"], [tr(key), got])
+                        got = lag_state("both", {"active": True})
+                        check("%s map, %s: both ways on both sides - no word of QoS" % (fw, lang), not got["side"] and tr("both ways") in got["line"], got)
+                        # (Tomato: QoS has the upload, the bandwidth limiter the download - and the upload too, without QoS)
+                        place = {"freshtomato": {"": "Misc → Bandwidth Limiter", "down": "QoS → Basic Settings", "up": "Misc → Bandwidth Limiter"},
+                                 "ddwrt": dict.fromkeys(("", "down", "up"), "NAT / QoS → QoS"), "merlin": dict.fromkeys(("", "down", "up"), "Adaptive QoS → QoS")}[fw]
+                        one = 'QoS or the bandwidth limiter is using this side of the connection. Choose "Both ways" above - all of the lag then goes on the other side - or turn it off (%s), then press Save & Apply.'
+                        for direction, free, key in (("both", "", "The bandwidth limiter or QoS is using both sides of the connection, so there is no room for the lag. Turn it off (%s), then press Save & Apply."),
+                                                     ("up", "down", one), ("down", "up", one)):
+                            got = lag_state(direction, {"error": "busy", "side": free})
+                            want = (tr(key) or "").replace("%s", place[free])
+                            check("%s map, %s: no place for the lag (%s, free: %s) - why, and where this router switches that off" % (fw, lang, direction, free or "none"),
+                                  want and want in got["text"] and "Advanced" not in got["text"] and not got["side"], [want, got])
+                        if fw == "freshtomato":
+                            check("freshtomato map, %s: the ? says what QoS means for it" % lang,
+                                  (tr("It doesn't work while the bandwidth limiter is on. With QoS on, all of the lag goes on the download.") or "-") in got["help"], got["help"])
 
                         # lf-lagd carries the lag (ASUS, and now DD-WRT): the line says so, and why netem isn't used
                         def lag_active(why):
