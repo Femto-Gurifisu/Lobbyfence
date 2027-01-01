@@ -145,11 +145,17 @@ and they are restored after a reboot.
 
 ## Requirements
 
-* A router with one of: OpenWrt 23.05 or newer (fw4 / nftables), GL.iNet's
-  own firmware 4.x (OpenWrt-based - the OpenWrt package), FreshTomato on an ARM
+* A router with one of: OpenWrt 23.05 or newer, GL.iNet's own firmware 4.x
+  (OpenWrt-based - the OpenWrt package), FreshTomato on an ARM
   router, Tomato64, Asuswrt-Merlin 384.15+ on an HND model, a recent DD-WRT build
   on a Broadcom ARM router, a UniFi OS gateway, or a MikroTik with RouterOS 7.23
   or newer and an arm64, arm or x86 processor (see [Install](#install))
+* On OpenWrt and GL.iNet's firmware: nftables. OpenWrt 23.05 and newer comes with
+  it, and so does GL.iNet's firmware on the models tested below; the installer
+  checks, and stops when it is missing. The router's own firewall doesn't have to
+  be the new one (fw4): on the Flint 2, GL.iNet's firmware still has OpenWrt's
+  older one (fw3 / iptables), and LobbyFence runs beside it, in an nftables table
+  of its own
 * Internet access from the router to the geolocation service
 * The gaming device needs a fixed address (a static DHCP lease) - or pick it
   by its MAC address
@@ -176,7 +182,7 @@ runs on these routers:
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
 | ASUS RT-BE58 Go (Wi-Fi 7) | Asuswrt-Merlin | netem, built for this model |
 | GL.iNet GL-BE9300 (Flint 3) | GL.iNet's firmware 4.10 | not yet (this firmware comes without netem) |
-| GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 | netem works |
+| GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 (op24, the one based on OpenWrt 24.10) | netem works |
 | GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11, Tomato64 2026.5 | netem works on all three |
 | Linksys EA8100 | Kwrt (based on OpenWrt) | netem works |
 | Linksys MX2000 | Kwrt (based on OpenWrt) | netem works |
