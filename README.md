@@ -17,9 +17,10 @@ https://github.com/user-attachments/assets/373c5811-f2d1-493d-8e74-36845f57de1a
 > else that happens from using it - see [Disclaimer](#disclaimer) and
 > [Safety](#safety) for what it does and doesn't touch.
 
-* Pure shell + awk + nftables: no compiled code, nothing extra to install on a
-  stock OpenWrt 23.05 / 24.10 router. (A MikroTik takes no add-ons: there it runs
-  in a small container of its own, see [MikroTik](#mikrotik).)
+* Pure shell + awk + nftables: no compiled code, and nothing extra to install on a
+  stock OpenWrt router but curl, for the updates (the installer adds it). (A
+  MikroTik takes no add-ons: there it runs in a small container of its own, see
+  [MikroTik](#mikrotik).)
 * Lives in its own `inet lobbyfence` table, so firewall reloads don't touch it.
 * Opens on a map (MapLibre GL JS with OpenFreeMap tiles): create a zone, draw
   circles, and watch learned servers turn green or red as you drag. A side
@@ -174,6 +175,7 @@ runs on these routers:
 | ASUS GT-AXE16000 (Wi-Fi 6E) | Asuswrt-Merlin | netem works |
 | ASUS GT-BE98 Pro (Wi-Fi 7) | Asuswrt-Merlin | netem works |
 | ASUS RT-BE58 Go (Wi-Fi 7) | Asuswrt-Merlin | netem, built for this model |
+| GL.iNet GL-BE9300 (Flint 3) | GL.iNet's firmware 4.10 | not yet (this firmware comes without netem) |
 | GL.iNet GL-MT3000 (Beryl AX) | GL.iNet's firmware 4.8 | netem works |
 | GL.iNet GL-MT6000 (Flint 2) | OpenWrt, GL.iNet's firmware 4.11, Tomato64 2026.5 | netem works on all three |
 | Linksys EA8100 | Kwrt (based on OpenWrt) | netem works |
@@ -181,7 +183,7 @@ runs on these routers:
 | MikroTik hAP ax³ | RouterOS 7.23.7 and 7.25.3 | none (RouterOS lets no other program delay packets) |
 | Netgear R7000 | OpenWrt, FreshTomato (2026.6 too), DD-WRT | netem works on all three (DD-WRT: lf-lagd on builds whose netem doesn't) |
 | UniFi Cloud Gateway Ultra | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
-| UniFi Dream Machine Pro | UniFi OS | lf-lagd (UniFi OS has no netem) |
+| UniFi Dream Machine Pro | UniFi OS 6 | lf-lagd (UniFi OS has no netem) |
 | Xiaomi AX9000 | Kwrt (based on OpenWrt) | netem works |
 | CHUWI UBox mini PC (x86-64, Ryzen 5 6600H) | OpenWrt 25.12 | netem works |
 | GMKtec M8 mini PC (x86-64, Ryzen 5 PRO 6650H) | OpenWrt 25.12 | netem works |
@@ -707,8 +709,9 @@ Supported models: the ones Merlin builds firmware for, on 3004.388.x or
 * Wi-Fi 6 / 6E: RT-AX86U / S / Pro, RT-AX88U / Pro, RT-AX68U, RT-AX58U /
   RT-AX3000 (V1), GT-AX6000, GT-AX11000 / Pro, GT-AXE11000, GT-AXE16000,
   ZenWiFi Pro XT12.
-* TUF-AX5400 with GNUton's build of Merlin (3004.388.11_1-gnuton1): the
-  RT-AX58U's platform, and the RT-AX58U's netem module.
+* With GNUton's builds of Merlin: TUF-AX5400 (the RT-AX58U's platform, and the
+  RT-AX58U's netem module), RT-AX82U V2 and TUF-AX3000 V2 (with lf-lagd for the
+  lag simulator).
 * Wi-Fi 7: GT-BE98 Pro, RT-BE96U, RT-BE88U / RT-BE7200, RT-BE86U, RT-BE92U,
   RT-BE58 Go. Their firmware has the same firewall parts, flow cache and
   add-on support as the Wi-Fi 6 models (checked in Merlin 3006.102.9's
@@ -807,7 +810,7 @@ What is different on DD-WRT:
 ## UniFi OS
 
 LobbyFence also runs on **UniFi OS gateways** - checked on the **UniFi Cloud
-Gateway Ultra** (UniFi OS 6) and the **UniFi Dream Machine Pro**. Other UniFi
+Gateway Ultra** and the **UniFi Dream Machine Pro**, both on UniFi OS 6. Other UniFi
 OS 4+ gateways (Cloud Gateway Max / Fiber, the Dream Machine family) should
 work the same way. It is the same program and the same map page as on the
 other routers; the firewall part is FreshTomato's (iptables + ipset).
@@ -863,10 +866,10 @@ containers: LobbyFence runs in a small one of its own (6 MB) and asks RouterOS t
 the filtering. Its rules are RouterOS's own firewall rules, its lists RouterOS's own
 address lists, and the page is the same one as on every other router.
 
-**This is new.** It was tried on one model, a **hAP ax³**, in real matches, with the
-files put on the router by hand. The line that gets them straight from GitHub can only
-be tried once a version is out. If something doesn't work on yours, a debug report
-(**Debug…** on the map page) as a GitHub issue helps.
+**This is new** in 1.5.4. So far it was tried on one model, a **hAP ax³**, in real
+matches, with the files put on the router by hand. The line that gets them straight from
+GitHub has not been tried on a router yet: if it doesn't work on yours, there is the way
+by hand. Either way a debug report (**Debug…** on the map page) as a GitHub issue helps.
 
 **[mikrotik/README.md](mikrotik/README.md)** has all of it: what you need, installing
 (also by hand), updating, removing, and everything LobbyFence adds to the router. In
@@ -1133,9 +1136,7 @@ also catches consoles that always play from the same port.
 Work down this list - the side panel shows most of it:
 
 1. **Service running?** The panel should say *Running · rules loaded*. If it
-   says *Not running*, press **Start LobbyFence**. (Versions before this one
-   didn't start the service after installing, so Save & Apply had no effect
-   until a reboot - re-run the installer.)
+   says *Not running*, press **Start LobbyFence**.
 2. **Device seen?** The panel shows *Device at …*. For phones and tablets pick
    the device by its MAC address: phones use several IPv4/IPv6 addresses and
    change them. On an iPhone set *Private Wi-Fi Address* to *Fixed* (or *Off*)
@@ -1203,7 +1204,8 @@ window (or `lobbyfence debug clear`) forgets them once the problem is solved.
 From the command line: `lobbyfence debug > /tmp/lf-debug.txt` (on FreshTomato
 and DD-WRT `/jffs/lobbyfence/lobbyfence debug`, on Merlin
 `/jffs/addons/lobbyfence/lobbyfence debug`, on UniFi OS
-`/data/lobbyfence/lobbyfence debug`).
+`/data/lobbyfence/lobbyfence debug`, on a MikroTik
+`/container/shell lobbyfence cmd="lobbyfence debug"`).
 
 ## Automatic reports
 
@@ -1252,9 +1254,10 @@ now* sends one. From the command line: `lobbyfence reports auto off` (also
 ## Narrowing a zone to its game's real ports (Ports…)
 
 Some games don't use the ports their maker publishes - Apex Legends' matches,
-for example, were seen on 10200 and 10600 - so the Any game and Apex Legends
-presets take every UDP port. That also catches other games and apps on the
-same device. **Ports…** (next to *Change…* under the zone's game) fixes that:
+for example, were seen on 10200 and 10600. So *Any game*, and a game whose ports
+nobody has measured yet, starts with every UDP port. That also catches other games
+and apps on the same device. **Ports…** (next to *Change…* under the zone's game)
+fixes that:
 
 1. Play a few matches with the zone on (the router notes the server ports the
    device used on every learning pass with game traffic, for 30 days).
@@ -1508,7 +1511,8 @@ lobbyfence diag                     what the map shows and why (servers missing?
 lobbyfence debug [clear]            the debug report; "clear" forgets the crash records
 ```
 
-`/etc/init.d/lobbyfence start|stop|restart|status_report` manage the service.
+On OpenWrt `/etc/init.d/lobbyfence start|stop|restart|status_report` manage the
+service.
 
 ## Things to know
 
@@ -1583,13 +1587,15 @@ lobbyfence debug [clear]            the debug report; "clear" forgets the crash 
   jsDelivr) and runs inside the router's admin page, so the page checks it
   first: each file's SHA-256 must match the published 6.15.0 release, or it
   is not run (a CDN serving changed code can't take over your router page).
-  On FreshTomato and Merlin the page's requests need the router's login; on
-  DD-WRT LobbyFence's own small web server (LAN address only, port 8055)
-  needs a 128-bit token that only the signed-in Status > My Page hands out.
+  On FreshTomato and Merlin the page's requests need the router's login, on
+  UniFi OS UniFi's. On DD-WRT (LAN address only, port 8055) and on a MikroTik
+  LobbyFence's own small web server needs a 128-bit token: on DD-WRT only the
+  signed-in Status > My Page hands it out, on a MikroTik it is in the address the
+  installer shows. [SECURITY.md](SECURITY.md) has the details.
   Settings that end up as arguments of other programs (`geo_url`,
   `lag_dev`, `data_dir`) are checked first, and the debug report hides keys
   and passwords in addresses (`key=`, `token=`, ...).
-* **Firmware upgrades:** your settings and learned servers are kept
+* **Firmware upgrades** on OpenWrt and GL.iNet: your settings and learned servers are kept
   (`/lib/upgrade/keep.d/lobbyfence`). The program itself is not part of the
   firmware, so after upgrading run the install command again - your zones,
   regions and servers are all still there.
